@@ -65,6 +65,19 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   CA's, a death that doesn't fall clearly or doesn't end low, and what the add-on's look report and detail-level
   check found (`unit_checks.json` in the art folder). Warnings never block a build.
 
+## Unit editor: a general wearing your model (added by a separate AI, builder "d8", roadmap D8 part P0)
+
+- A unit copied from a general that gets its own model (section 7) shows **Who wears it**: *the general* (set when
+  you tick "Give this unit its own model"), *his bodyguards*, or *both*. A general's unit is the general plus his
+  bodyguards; the general is the unit's officer (land_units.officers -> land_units_officers.officer_1 ->
+  battle_personalities, whose `variant` is his model). With *the general*, the pack gets that chain copied under the
+  unit's key (`land_units_officers` `<key>`, `battle_personalities` and `variants` `<key>_general`, at CA's general
+  scale) and the bodyguards keep the copied unit's look; nothing of CA's changes. Older specs without the choice
+  build as before (bodyguards). Generals on chariots or horses are refused for now; a legendary lord's bigger
+  skeleton (humanoid01s2) gives a warning. Files: `hero_creator.py`; `py test_hero.py` tests it with fakes.
+  Not yet tested in game. Design and next parts (portraits, one-figure heroes, campaign portraits):
+  `docs/designs/d8.md`.
+
 ## Known limits
 
 Direct references only (variant to model chain not followed yet). Art files live in game packs, not the

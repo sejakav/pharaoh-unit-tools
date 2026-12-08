@@ -210,7 +210,8 @@ function spec() {
     if (u.kind !== 'change' && u.art && (u.art.folder || '').trim()) { o.art = { folder: u.art.folder.trim(), mode: u.art.mode || 'whole' };
       if ((u.art.skin || []).length || (u.art.mode === 'parts' && Array.isArray(u.art.skin))) o.art.skin = [...u.art.skin];   // parts: an empty list means no skin (else the parts list's)
       if (u.art.mode === 'parts' && u.art.keep_others) o.art.keep_others = true;
-      if (u.art.decals) o.art.decals = true; }
+      if (u.art.decals) o.art.decals = true;
+      if (u.art.wearer) o.art.wearer = u.art.wearer; }   // a general's unit: who wears the model (separate AI "d8", hero_creator.py)
     if (u.kind !== 'change' && u.card) {   // unit card (separate AI); none given: the default (cardMode)
       const m = u.card.mode;
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
@@ -495,6 +496,7 @@ function artHtml(u) {
         <option value="armour" ${a.mode === 'armour' ? 'selected' : ''}>armour only</option>
         <option value="parts" ${a.mode === 'parts' ? 'selected' : ''}>parts, with versions</option></select></div>
       <div class="hint" id="artmodehint">${esc(ART_MODES[ART_MODES[a.mode] ? a.mode : 'whole'])}</div>
+      ${wearerHtml(u)}
       ${a.mode === 'parts' ? `<label title="Off: the game's body slots the parts don't fill are emptied (section 8 can still fill them). On: they keep the copied unit's parts">
         <input type="checkbox" id="artkeep" ${a.keep_others ? 'checked' : ''}> keep the copied unit's parts in the slots yours don't fill</label>` : ''}
       <div id="artinfo" style="margin-top:8px">${u._artInfo ? (u._artInfo.parts_mode ? artPartsHtml(u._artInfo, u) : artInfoHtml(u._artInfo, u)) : ((a.skin || []).length
@@ -524,10 +526,24 @@ const artInfoHtml = (i, u) => `<div class="msg ${i.warnings.length ? 'warn' : 'g
     <input type="checkbox" data-skin="${esc(s)}" ${((u.art || {}).skin || []).includes(s) ? 'checked' : ''}> ${esc(s)} is skin</label>`).join('')}
     <label title="CA's face paint and tattoo marks, placed for a human body. On another shape they land in odd places; off, the skin keeps its blood and mud without them">
     <input type="checkbox" id="artdecals" ${(u.art || {}).decals ? 'checked' : ''}> keep CA's face paint and tattoos on the skin</label></div>`;
+// ---- who wears a general's own model (added by a separate AI, builder "d8"; see hero_creator.py, D8 P0) ----
+const isGeneralUnit = u => (srcInfo[u.clone_from] || {}).caste === 'lord';
+function wearerHtml(u) {
+  if (!isGeneralUnit(u) || !u.art) return '';
+  const w = u.art.wearer || 'bodyguards', opt = (v, t) => `<option value="${v}" ${w === v ? 'selected' : ''}>${t}</option>`;
+  return `<div class="row"><label>Who wears it</label><select id="artwearer">
+      ${opt('general', 'the general')}${opt('bodyguards', 'his bodyguards')}${opt('both', 'the general and his bodyguards')}</select></div>
+    <div class="hint">A general's unit is the general and his bodyguards. "The general": only the figure under the banner
+      wears your model (the unit card shows him); the bodyguards keep ${esc((srcInfo[u.clone_from] || {}).name || 'the copied unit')}'s look.
+      Generals on chariots or horses can't wear it yet.</div>`;
+}
 function wireArt(u) {
   if (!$('#arton')) return;
-  $('#arton').onchange = e => { u.art = e.target.checked ? { folder: '', mode: 'whole', skin: [] } : null; u._artInfo = null; renderEditor(); scheduleCheck(); };
+  $('#arton').onchange = e => { u.art = e.target.checked ? { folder: '', mode: 'whole', skin: [] } : null; u._artInfo = null;
+    if (u.art && isGeneralUnit(u)) u.art.wearer = 'general';   // a general's unit: the general wears it (separate AI "d8")
+    renderEditor(); scheduleCheck(); };
   if (!$('#artdir')) return;
+  if ($('#artwearer')) $('#artwearer').onchange = e => { u.art.wearer = e.target.value; scheduleCheck(); };   // separate AI "d8"
   $('#artdir').oninput = e => { u.art.folder = e.target.value; u._artInfo = null; $('#artinfo').innerHTML = ''; scheduleCheck(); };
   $('#artmode').onchange = e => { u.art.mode = e.target.value; u._artInfo = null; if (u.art.mode === 'parts') delete u.art.skin; renderEditor(); scheduleCheck(); };
   if ($('#artkeep')) $('#artkeep').onchange = e => { u.art.keep_others = e.target.checked; scheduleCheck(); };
