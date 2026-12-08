@@ -600,7 +600,9 @@ function wireArt(u) {
     crewOnArt(u);   // a chariot's crew wear it, or go back to CA's (separate AI "chariot", D10 P0)
     renderEditor(); scheduleCheck(); };
   if (!$('#artdir')) return;
-  if ($('#artwearer')) $('#artwearer').onchange = e => { u.art.wearer = e.target.value; scheduleCheck(); };   // separate AI "d8"
+  if ($('#artwearer')) $('#artwearer').onchange = e => { u.art.wearer = e.target.value;
+    if ((CHAR[u.clone_from] || {}).general) { crewOnArt(u); renderEditor(); }   // round 9 (separate AI, breakup): his crew follow
+    scheduleCheck(); };   // separate AI "d8"
   wireCampFigure(u);   // D9 P0 map figure (separate AI "d9")
   $('#artdir').oninput = e => { u.art.folder = e.target.value; u._artInfo = null; $('#artinfo').innerHTML = ''; scheduleCheck(); };
   $('#artmode').onchange = e => { u.art.mode = e.target.value; u._artInfo = null; if (u.art.mode === 'parts') delete u.art.skin; renderEditor(); scheduleCheck(); };
@@ -630,13 +632,15 @@ async function ensureChariot(u) {
   finally { charLoading = false; }
   renderEditor();
 }
-const crewOf = u => { const d = CHAR[u.clone_from]; return d && d.kind === 'chariot' && !d.general ? d.roles || [] : []; };
+const crewOf = u => { const d = CHAR[u.clone_from]; return d && d.kind === 'chariot' ? d.roles || [] : []; };   // round 9 (separate AI, breakup): a general's crew too
 const crewChoice = (u, r) => { const c = (u.crew || {})[r.personality]; return !c || c === 'ca' ? 'ca' : c === 'unit' ? 'unit' : 'folder'; };
 function crewOnArt(u) {   // section 7 ticked on: every crew role wears it; ticked off: roles wearing it go back to CA's
   const roles = crewOf(u); if (!roles.length) return;
   u.crew = u.crew || {};
-  roles.forEach(r => { if (u.art && !u.crew[r.personality]) u.crew[r.personality] = 'unit';
-    if (!u.art && u.crew[r.personality] === 'unit') delete u.crew[r.personality]; });
+  // round 9 (separate AI, breakup): on a general's chariot the crew are his bodyguards: they wear it unless "the general" alone does
+  const on = u.art && !((CHAR[u.clone_from] || {}).general && (u.art.wearer || 'bodyguards') === 'general');
+  roles.forEach(r => { if (on && !u.crew[r.personality]) u.crew[r.personality] = 'unit';
+    if (!on && u.crew[r.personality] === 'unit') delete u.crew[r.personality]; });
 }
 const roleName = r => esc(r.label) + (r.weapon ? ` (${esc(r.weapon)})` : '');
 function crewFolderHtml(u, r) {
@@ -687,17 +691,17 @@ function chariotHtml(u) {
     const look = r.look_read ? ` (wears ${r.worn.map(esc).join(', ') || 'nothing'}; holds ${r.held.map(esc).join(', ') || 'nothing'})` : '';
     return `<div style="margin:8px 0"><b>${roleName(r)}</b>: moves with CA's <code>${esc(r.animations)}</code> animations${r.skeleton ? ' on ' + esc(r.skeleton) : ''};
       looks like <code>${esc(r.look)}</code>${look}; stands at ${esc(r.attach || 'the chariot\'s crew place')}.
-      ${d.general ? '' : `<div class="row"><label>Look</label><select data-crew="${k}">
+      ${`<div class="row"><label>Look</label><select data-crew="${k}">
         <option value="ca" ${ch === 'ca' ? 'selected' : ''}>CA's</option>
         <option value="unit" ${ch === 'unit' ? 'selected' : ''} ${u.art ? '' : 'disabled'}>your model (section 7)${u.art ? '' : ' – turn section 7 on'}</option>
         <option value="folder" ${ch === 'folder' ? 'selected' : ''}>a folder of its own…</option></select></div>
-      ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${crewAnimHtml(u, r)}`}</div>`; }).join('');
+      ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${d.general ? '' : crewAnimHtml(u, r)}`}</div>`; }).join('');   // round 9 (breakup): a general's crew keep CA's clips
   const o = d.others, g = d.general_figure;
   return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
       </div>${horseHtml(u, d)}${horseClipsHtml(u, d)}
     ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
-    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}.${u.art && ['general', 'both'].includes(u.art.wearer) ? ' <b>He wears your model (section 7).</b>' : ''} A general's crew keep CA's looks for now.</div>` : ''}
+    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}.${u.art && ['general', 'both'].includes(u.art.wearer) ? ' <b>He wears your model (section 7).</b>' : ''} His crew below can wear your model too (with "his bodyguards" or "the general and his bodyguards" they do); they keep CA's animations.</div>` : ''}
     ${roles}
     ${o ? `<div>The other ${o.count} on each chariot are the unit's own figure: CA's <code>${esc(o.animations)}</code> animations, look <code>${esc(o.look)}</code>${u.art ? ' (your model, section 7)' : ''}.</div>` : ''}
     ${warns}
@@ -787,7 +791,10 @@ function chariotBodyHtml(u) {
           Import CA Chariot) and keep the bones where they are. CA's units keep CA's chariot. Not yet tested in game.
           <!-- round 8 (separate AI, chariottex): your textures and your wreck -->
           Your own textures (Export Chariot Body with "My own textures") and your wreck (Export Wreck) are used when they are in this
-          folder; otherwise CA's. Your wreck is used only if it is the same kind of model as CA's wreck of this chariot. The break-up stays CA's.</div></div>` : ''}</div>`;
+          folder; otherwise CA's. Your wreck is used only if it is the same kind of model as CA's wreck of this chariot.
+          <!-- round 9 (separate AI, breakup) -->
+          Your break-up (Export Break-up: your chariot cut into CA's flying pieces) is used when it was cut by this chariot's
+          break-up and its pieces fit CA's; otherwise CA's pieces fly.</div></div>` : ''}</div>`;
 }
 function wireChariotBody(u) {
   const sel = document.querySelector('[data-cbody]');

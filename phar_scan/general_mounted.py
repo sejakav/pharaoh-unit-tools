@@ -20,7 +20,8 @@ figure each (officers A_blank_record): the rider IS the unit's figure. Both hors
 apply() runs just before hero_creator.apply. For 'chariot' and 'rider' generals whose wearer is the general (or both)
 it copies the officer chain under the unit's key, crew-shaped:
   land_units_officers  <key>          CA's officers row, officer_1 -> <key>_general, CA's crew group KEPT (the crew
-                                      keep their looks; dressing a general's crew is not part of this)
+                                      keep their looks; round 9: unit_chariot.apply dresses the crew roles the spec
+                                      names, and points this row's crew group at its copy)
   battle_personalities <key>_general  CA's general: his crew table or rider table, his crew place, his entity;
                                       variant -> <key>_general
   variants             <key>_general  his CA variant row (his scale) wearing a definition made from HIS CA look with
@@ -185,7 +186,7 @@ def apply(gdb, files, u, rows, art_files, log, warns):
                      f"(figure {pers['key']} copied as {pers_key}, from his CA look {pers.get('variant')}{keeps}). "
                      f"The chariot {src_land.get('engine')}, its horses and his {pers.get('man_animations_table')} "
                      "animations stay CA's")
-        if off.get('additional_personalities'):
+        if off.get('additional_personalities') and not uchar.wanted(u):   # round 9 (breakup): unless you dress them
             notes.append(f"his crew ({off['additional_personalities']}) keep CA's looks on every chariot")
     else:
         notes.append(f"The general wears your model in the saddle (figure {pers['key']} copied as {pers_key}, from his "
@@ -196,10 +197,10 @@ def apply(gdb, files, u, rows, art_files, log, warns):
         for r in mine:
             r['variant'] = src_v or r['variant']
         notes.append(f"the rest of the unit keeps {u['clone_from']}'s look")
-    elif k == 'chariot':
+    elif k == 'chariot' and not uchar.wanted(u):   # round 9 (separate AI, breakup): the crew can be dressed now
         warns.append(f"{key}: 'the general and his bodyguards' on a general's chariot: the general wears your model, but "
-                     "his chariot crew keep CA's looks (each crewman is a role of his own; dressing a general's crew "
-                     "comes later)")
+                     "his chariot crew keep CA's looks (each crewman is a role of his own: pick who wears it under "
+                     "Chariot and crew)")
     if gen_v.get('scale') not in (None, '', own_v.get('scale')):
         try:
             notes.append(f"the general is drawn at CA's general scale {float(gen_v['scale']):.2f}")

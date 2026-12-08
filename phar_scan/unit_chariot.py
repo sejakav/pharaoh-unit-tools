@@ -396,9 +396,10 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
             warns.append(f"{key}: no chariot crew wears your model (Chariot and crew: pick who wears it); the crew "
                          "keep CA's look")
         return {}
-    if src.get('caste') == 'lord':
-        raise uc.Problem(f"{key}: {u.get('clone_from')} is a general's chariot; dressing or animating its crew comes "
-                         "later. Copy a regular chariot unit, or keep the crew's CA look and animations.")
+    general = src.get('caste') == 'lord'
+    if general and anims:   # round 9 (separate AI, breakup): a general's crew can be dressed; their clips come later
+        raise uc.Problem(f"{key}: {u.get('clone_from')} is a general's chariot; animating its crew comes later. Keep the "
+                         "crew's CA animations (their looks can be yours).")
     land = _one(rows.get('land_units', []), 'key', key)
     if land is None:
         raise uc.Problem(f"{key}: the copied unit's rows are missing")
@@ -416,7 +417,11 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     if unknown:
         raise uc.Problem(f"{key}: {', '.join(unknown)} is not one of {u.get('clone_from')}'s crew roles "
                          f"({', '.join(p['key'] for p in pers)})")
-    if key in gdb.keys_of('land_units_officers', 'key') or _one(rows.get('land_units_officers', []), 'key', key):
+    # round 9 (separate AI, breakup): on a general's chariot whose general wears the model, general_mounted.apply
+    # already copied the officers row under the key (officer_1 -> <key>_general); the crew group goes into that row
+    own_off = _one(rows.get('land_units_officers', []), 'key', key) if general and log.get('mounted_general') else None
+    if key in gdb.keys_of('land_units_officers', 'key') or (own_off is None and _one(rows.get('land_units_officers', []),
+                                                                                       'key', key)):
         raise uc.Problem(f"{key}: the game already has an officers record called {key}; give the unit another key")
     if key in gdb.keys_of(JUNC, 'group'):
         raise uc.Problem(f"{key}: the game already has a crew group called {key}; give the unit another key")
@@ -480,9 +485,14 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
         if miss:
             warns.append(f"{key}: CA's look {template.rsplit('/', 1)[-1]} names files the game doesn't have "
                          f"({', '.join(sorted(miss)[:3])}); the crew copy keeps them as CA's does")
-    rows.setdefault('land_units_officers', []).append(dict(off, key=key, additional_personalities=key))
+    if own_off is not None:   # round 9 (separate AI, breakup): the general's own copy (he keeps wearing your model)
+        own_off['additional_personalities'] = key
+    else:
+        rows.setdefault('land_units_officers', []).append(dict(off, key=key, additional_personalities=key))
     land['officers'] = key
     notes.append("Chariot crew: " + '; '.join(dressed) + (f"; the {', the '.join(kept)} keep{'s' if len(kept) == 1 else ''} "
                  "CA's look" if kept else '') + f". Crew group {group} copied as {key}; the chariot, its horses and "
-                 + ("the other crew's animations stay CA's" if anims else "the crew's animations stay CA's"))
+                 + ("the other crew's animations stay CA's" if anims else "the crew's animations stay CA's")
+                 + (f"; the general ({(own_off or off).get('officer_1')}) rides with them in his own place" if general
+                    and off.get('officer_1') else ''))   # round 9 (separate AI, breakup): a general's chariot crew
     return out
