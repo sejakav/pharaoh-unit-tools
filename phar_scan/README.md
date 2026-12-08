@@ -128,8 +128,10 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   unit gets its own crew group and officers row (`<key>`). Section 7's files are reused, not copied. The chariot,
   horses and the crew's animations stay CA's; nothing of CA's changes.
 - Men must be a multiple of the crew per chariot; the number of chariots follows Men.
-- Refused for now: dressing the crew of a general's chariot (an own model on a horseman unit is allowed since the
-  cavalry section below). Own chariot bodies and horses: see "Your own chariot body" below and the horse
+- A general's chariot: his crew can wear your model too (round 9, a separate AI, builder "breakup"): with "his
+  bodyguards" or "the general and his bodyguards" every crew role is set to your model, with "the general" they keep
+  CA's (pick per role). Their animations stay CA's (animating a general's crew is refused for now). An own model on a
+  horseman unit is allowed since the cavalry section below. Own chariot bodies and horses: see "Your own chariot body" below and the horse
   section. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
   fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
 - **The crew's own animations** (added by a separate AI, builder "chariot2", D10 P1). Each crew role also has
@@ -156,6 +158,11 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   another skeleton or past its bones, a general's chariot, rows that don't name a model file. Files:
   `unit_chariot_body.py`; `py test_chariot_body.py` tests it with fakes. Design: `docs/designs/chariotbody.md`. Not
   tested in game; first read the Chariot body line on a chariot unit, since the model rows were never read here.
+  **Your break-up** (round 9, a separate AI, builder "breakup"; `unit_chariot_breakup.py`, `py test_chariot_breakup.py`,
+  design `docs/designs/breakup.md`): when the folder holds the add-on's Export Break-up output (`<name>_destruct.*`),
+  it is used if it was cut by this chariot's own break-up and every piece is one CA's clip flies: your break-up model
+  and byte copies of CA's clip (and break-up skeleton and .meta where CA has them) go in under the unit key and the
+  engine row's destruct_model / destruct_anim point at them. Otherwise CA's pieces fly, with a warning.
 
 - **Horse clips of your own** (added by a separate AI, builder "horseanim", D10 P3 part P1). Under the horse line,
   **Horse clips: CA's / your clips** with **Use my clips** fills the horse's actions by role (stand, idles, walk, trot,

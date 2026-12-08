@@ -33,7 +33,7 @@ general; his crew keep CA's looks ("dressing a general's crew comes later"), and
 1. CA's break-up comes from the folder Import CA Chariot read (chariot.json next to the model: break_up_file,
    break_up_anim_file, written by Copy chariot for Blender since round 8). No change to Import CA Chariot.
 2. **Break-up Pieces** (one click): your chariot meshes, at rest, are cut by CA's pieces: each face goes to the CA
-   bone whose piece (at frame 0, moved back 0.6 m) is nearest its centre; a loose part whose faces mostly (80 %) pick
+   bone whose piece surface (at frame 0, moved back 0.6 m) is nearest its centre; a loose part whose faces mostly (80 %) pick
    one bone goes whole to it. One object per bone in the collection "Your break-up", named `piece 07`, with the
    custom property `tw_breakup_bone` = 7 (type -1 to keep a piece still). Each piece is keyed to fly as CA's clip
    (frame 1 = your chariot, then CA's flight): play the timeline to watch. You may edit faces, separate (P) or join

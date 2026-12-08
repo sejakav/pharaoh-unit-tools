@@ -13,8 +13,8 @@ flown by destruct_anim `<model>_destruct.anim`, then leaves the wreck. Measured 
   from the live mesh;
 - CA's wreck is the break-up's last frame (32 of 33), so the wreck shares that frame too.
 
-make_pieces(): your chariot meshes (at rest) cut by CA's pieces: each face goes to the CA bone whose piece (frame 0,
-moved back by SHIFT) is nearest its centre; a loose part whose faces mostly pick one bone goes whole to it. One object
+make_pieces(): your chariot meshes (at rest) cut by CA's pieces: each face goes to the CA bone whose piece surface
+(frame 0, moved back by SHIFT) is nearest its centre; a loose part whose faces mostly pick one bone goes whole to it. One object
 per bone in the collection "Your break-up", custom property tw_breakup_bone = the bone (-1: stays), keyed to fly as
 CA's clip (timeline frame 1 = your chariot) as a preview.
 
@@ -28,13 +28,14 @@ Game axes as the rest of the add-on: game (x, y, z) -> armature (-x, -z, y) (ani
 from __future__ import annotations
 
 import json
+import struct
 from pathlib import Path
 
 import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
-from mathutils.kdtree import KDTree
+from mathutils.bvhtree import BVHTree
 
 from . import chariot_body as cb, chariot_tex, chariot_wreck as cw, rmv2
 from .anim_export import C, read_anim
@@ -104,14 +105,18 @@ def read_ca(info: dict) -> dict:
     on the live chariot, in armature space)."""
     f = ca_files(info)
     model = rmv2.read(f["model"].read_bytes())
-    anim = read_anim(f["clip"].read_bytes())
-    if not anim["bones"] or not anim["frames"] or all(t is None and q is None for fr in anim["frames"] for t, q in fr):
+    try:
+        anim = read_anim(f["clip"].read_bytes())
+    except (ValueError, IndexError, struct.error) as exc:
+        raise BreakupError(f"CA's break-up clip {f['clip'].name} can't be read ({exc}); CA's break-up stays")
+    # CA's 13 empty clips: no bones (54 bytes), or one bone held still with no frames of motion (120 bytes)
+    if not anim["bones"] or len(anim["frames"]) < 2:
         raise BreakupError(f"CA's break-up clip {f['clip'].name} is empty: on this chariot nothing flies apart (13 of "
                            "CA's chariots are so). CA's break-up stays")
     worlds = clip_worlds(anim)
     n = len(anim["bones"])
     shift = np.asarray(SHIFT)
-    pts, owners = [], []
+    pts, owners, tris, tri_owner, off = [], [], [], [], 0
     for p in model.lods[0].parts:
         if p.material.vertex_type != rmv2.VERTEX_STATIC:
             raise BreakupError(f"CA's break-up part {p.material.name} is not a static part (layout "
@@ -124,6 +129,11 @@ def read_ca(info: dict) -> dict:
             v = v @ G[:3, :3].T + G[:3, 3]
         pts.append(from_game(v - shift))
         owners += [b if 0 <= b < n else -1] * len(v)
+        t = p.indices.reshape(-1, 3).astype(np.int64)
+        t = t[(t < len(v)).all(1)]
+        tris.append(t + off)
+        tri_owner += [b if 0 <= b < n else -1] * len(t)
+        off += len(v)
     first = model.lods[0].parts[0] if model.lods[0].parts else None
     lod = model.lods[0]
     tpl = {"skeleton": model.skeleton, "skeleton_raw": model.skeleton_raw,
@@ -133,6 +143,8 @@ def read_ca(info: dict) -> dict:
            "part_name": first.material.name if first else "building_piece01_destruct01_ani"}
     return {"files": f, "bones": n, "frames": worlds, "fps": anim["fps"], "points": np.concatenate(pts) if pts else
             np.zeros((0, 3)), "owners": np.asarray(owners, np.int64), "template": tpl,
+            "tris": np.concatenate(tris) if tris else np.zeros((0, 3), np.int64),
+            "tri_owners": np.asarray(tri_owner, np.int64),
             "used": sorted({p.material.matrix_index for p in model.lods[0].parts})}
 
 
@@ -163,12 +175,13 @@ def _islands(me) -> np.ndarray:
     return np.array([find(p.vertices[0]) for p in me.polygons], np.int64)
 
 
-def labels(me, to_arm: Matrix, kd: KDTree, owners: np.ndarray) -> np.ndarray:
-    """CA's bone for every face of `me` (nearest CA piece to the face's centre; loose parts mostly on one bone whole)."""
+def labels(me, to_arm: Matrix, bvh: BVHTree, owners: np.ndarray) -> np.ndarray:
+    """CA's bone for every face of `me` (the CA piece whose surface is nearest the face's centre; a loose part whose
+    faces mostly pick one bone goes whole to it)."""
     lab = np.empty(len(me.polygons), np.int64)
     for i, poly in enumerate(me.polygons):
-        _c, k, _d = kd.find(to_arm @ poly.center)
-        lab[i] = owners[k]
+        _loc, _n, k, _d = bvh.find_nearest(to_arm @ poly.center)
+        lab[i] = owners[k] if k is not None else -1
     isl = _islands(me)
     for iid in np.unique(isl):
         sel = isl == iid
@@ -210,10 +223,10 @@ def make_pieces(context, rig, objects=None, preview=True, hide=False) -> tuple:
               if o.type == "MESH" and o.data.polygons and PIECE not in o]
     if not meshes:
         raise BreakupError("no chariot meshes on the rig to cut into pieces")
-    kd = KDTree(len(ca["points"]))
-    for i, p in enumerate(ca["points"]):
-        kd.insert(Vector(p), i)
-    kd.balance()
+    if not len(ca["tris"]):
+        raise BreakupError("CA's break-up has no faces to cut your chariot by")
+    bvh = BVHTree.FromPolygons([tuple(p) for p in ca["points"]], [tuple(int(i) for i in t) for t in ca["tris"]],
+                               all_triangles=True)
     old = pieces_of(rig)
     _remove(old)
     col = _collection(context, rig)
@@ -227,7 +240,7 @@ def make_pieces(context, rig, objects=None, preview=True, hide=False) -> tuple:
             base = _baked_copy(context, o, f"__tw_breakup_{o.name}")
             temps.append(base)
             to_arm = to_rig @ base.matrix_world
-            lab = labels(base.data, to_arm, kd, ca["owners"])
+            lab = labels(base.data, to_arm, bvh, ca["tri_owners"])
             for bone in sorted(set(lab.tolist())):
                 me = base.data.copy()
                 bm = bmesh.new()

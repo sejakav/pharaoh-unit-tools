@@ -4443,6 +4443,319 @@ def c_horse_archer(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+# ----------------------------------------------------------------------------- check 48 (added by a separate AI, breakup)
+
+def _breakup_fixture(folder, fx, rmv2, cw, write_anim, empty=False):
+    """CA's break-up of the check-38 chariot, made here in CA's measured format (no CA files needed): 4 static pieces
+    (body, left wheel, right wheel, pole) whose frame 0 is the live chariot moved 0.6 m forward, matrix index = bone,
+    positions around the pivot; a 3-frame clip that lifts, spins and scatters them (the left wheel starts turned 180
+    degrees about y, as many of CA's pieces do). Returns (frames as game 4x4 per bone, CA's model)."""
+    import numpy as np
+    from mathutils import Matrix, Quaternion, Vector as V
+    idx = {n: i for i, (n, _p) in enumerate(fx["bones"])}
+    groups = [("body", 0), ("wheel_left_0", 1), ("wheel_right_0", 2), ("pole_0", 3)]
+    pos, tri = {b: [] for _n, b in groups}, {b: [] for _n, b in groups}
+    for q in fx["ca"].lods[0].parts:
+        t = q.indices.reshape(-1, 3)
+        for name, b in groups:
+            sel = q.vertices["bone"][:, 0] == idx[name]
+            keep = sel[t].all(1)
+            remap = np.cumsum(sel) - 1
+            tri[b].append(remap[t[keep]] + sum(len(x) for x in pos[b]))
+            pos[b].append(q.vertices["pos"][sel, :3].astype(np.float64))
+    s = V((0.0, 0.0, 0.6))
+
+    def G(t, axis=(0, 1, 0), deg=0.0):
+        return Matrix.Translation(V(t)) @ Quaternion(V(axis), math.radians(deg)).to_matrix().to_4x4()
+    f0 = [G(s), G((0.82, 0.37, 0.6), (0, 1, 0), 180), G(s), G((0.0, 0.6, 2.2))]
+    f1 = [Matrix.Translation(V((0, 0.5, 0))) @ m for m in f0]
+    f1[1] = f1[1] @ G((0, 0, 0), (1, 0, 0), 90)
+    f2 = [G((0.4, -0.2, 0.8), (0, 0, 1), 10), G((2.0, 0.05, 0.6), (0, 0, 1), 90), G((-2.0, 0.05, 0.2), (0, 0, 1), -90),
+          G((0.5, 0.0, 3.0), (0, 1, 0), 30)]
+    frames = [f0, f1, f2]
+    m = rmv2.Model(version=7, skeleton="building")
+    lod = rmv2.Lod(distance=1000.0, level=0, quality=2, pad=b"\0\0\0")
+    for _n, b in groups:
+        x = np.concatenate(pos[b]) + np.array(s)
+        A = np.array(f0[b].inverted())
+        y = x @ A[:3, :3].T + A[:3, 3]
+        pv = (y.min(0) + y.max(0)) / 2
+        v = np.zeros(len(y), cw.STATIC_DTYPE)
+        v["pos"][:, :3] = (y - pv).astype(np.float16)
+        v["pos"][:, 3] = 1.0
+        p = rmv2.Part(material_type=68, shader_name=b"default_dry\0")
+        p.material = rmv2.Material(vertex_type=0, name="building_piece01_destruct01_ani")
+        p.material.textures = [(rmv2.TEX_DIFFUSE, "warmachines/chariot/test_chariot/tex/test_chariot_01_diffuse.dds")]
+        p.material.matrix_index = b
+        p.material.transform = np.asarray(pv, "<f4").tobytes() + rmv2.Material.identity_transform()[12:]
+        p.raw_vertices, p.vertex_count = v.tobytes(), len(v)
+        p.indices = np.concatenate(tri[b]).ravel().astype("<u2")
+        lod.parts.append(p)
+    m.lods.append(lod)
+    folder = Path(folder)
+    (folder / "test_chariot_01_destruct.rigid_model_v2").write_bytes(rmv2.write(m))
+
+    def tq(M):
+        t, q, _s = M.decompose()
+        return (tuple(t), (q.x, q.y, q.z, q.w))
+    write_anim(folder / "test_chariot_01_destruct.anim", "building", [("building_piece01_destruct01_anim", -1)] * 4,
+               [[tq(M) for M in fr] for fr in (frames[:1] if empty else frames)], fps=20)   # empty: held still, as CA's
+    return frames, m
+
+
+def _near(a, b):
+    """Distance from every point of a to the nearest point of b (metres)."""
+    import numpy as np
+    from mathutils.kdtree import KDTree
+    kd = KDTree(len(b))
+    for i, x in enumerate(b):
+        kd.insert(Vector(x), i)
+    kd.balance()
+    return np.array([kd.find(Vector(x))[2] for x in a])
+
+
+@check("48 chariot break-up: your pieces on CA's flight")
+def c_chariot_breakup(name):
+    """Added by a separate AI (round 9, builder "breakup"; docs/designs/breakup.md). The CA-shaped chariot of check 38
+    with a CA-style break-up made here (4 static pieces, frame 0 = the chariot moved 0.6 m forward, a 3-frame clip) in
+    its chariot.json. Break-up Pieces: the body, both wheels and the pole each go to their CA piece, keyed to fly
+    (frame 3 = CA's last frame). Export Break-up: CA's format (header "building", CA's one level at 1000 m, parts
+    68/static, matrix index = bone, parent -1, no attach points, CA's part name), and every vertex placed by the clip's
+    first frame (t + R (v + pivot)) lies on the chariot moved 0.6 m (under 2 mm); the wreck where the pieces land =
+    the pieces at the last frame (under 5 mm) and is marked as the break-up's; Export Wreck's posed wreck now carries
+    the 0.6 m and is never replaced by Export Break-up; one click without pieces makes them (hidden); a bone number
+    outside CA's clip and an empty CA clip are refused. With CA_REAL_DIR: every real chariot whose break-up is found
+    (chariot.json, or <model>_destruct.* anywhere under it) is cut from CA's own chariot and exported: frame 0 lies on
+    CA's live model (median under 1 cm), CA's bones covered, and the landing wreck compared with CA's wreck."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    import shutil
+    cb = importlib.import_module(ADDON + ".core.chariot_body")
+    cbu = importlib.import_module(ADDON + ".core.chariot_breakup")
+    cw = importlib.import_module(ADDON + ".core.chariot_wreck")
+    rmv2 = importlib.import_module(ADDON + ".core.rmv2")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    problems, notes, t0 = [], [], time.time()
+    p = fresh()
+    src = OUT / "check_breakup_ca"
+    if src.exists():
+        shutil.rmtree(src)
+    fx = _chariot_fixture(src, rmv2, ae.write_anim)
+    frames, ca_bu = _breakup_fixture(src, fx, rmv2, cw, ae.write_anim)
+    man = {"file": "test_chariot_01.rigid_model_v2", "tech": "tech/test_chariot_01.anim", "engine": "test_engine",
+           "model": "warmachines/chariot/test_chariot/test_chariot_01.rigid_model_v2",
+           "break_up": "warmachines/chariot/test_chariot/test_chariot_01_destruct.rigid_model_v2",
+           "break_up_anim": "warmachines/chariot/test_chariot/test_chariot_01_destruct.anim",
+           "break_up_file": "test_chariot_01_destruct.rigid_model_v2",
+           "break_up_anim_file": "test_chariot_01_destruct.anim"}
+    (src / "chariot.json").write_text(json.dumps(man), encoding="utf-8")
+    r = bpy.ops.tw_bridge.import_ca_chariot(filepath=str(src / "chariot.json"))
+    rig = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+    if r != {"FINISHED"} or rig is None:
+        return log("FAIL", name, f"Import CA Chariot: {r}")
+    live = np.concatenate([q.vertices["pos"][:, :3].astype(np.float64) for q in fx["ca"].lods[0].parts])
+    shift = np.array(cbu.SHIFT)
+    # (a) Break-up Pieces
+    select_only([rig], rig)
+    r = bpy.ops.tw_bridge.chariot_breakup_pieces()
+    pieces = cbu.pieces_of(rig)
+    want = {0: (0, 0.75, -0.1), 1: (0.82, 0.37, 0), 2: (-0.82, 0.37, 0), 3: (0, 0.6, 1.6)}   # CA piece centres (game)
+    got = {}
+    for o in pieces:
+        n = len(o.data.vertices)
+        co = np.zeros(n * 3)
+        o.data.vertices.foreach_get("co", co)
+        g = ae.C.inverted().to_3x3()
+        gp = co.reshape(n, 3) @ np.array(g).T
+        got.setdefault(int(o[cbu.PIECE]), []).append(gp)
+    centres = {b: ((np.concatenate(v).min(0) + np.concatenate(v).max(0)) / 2) for b, v in got.items()}
+    if r != {"FINISHED"} or sorted(got) != [0, 1, 2, 3] or \
+            any(np.linalg.norm(centres[b] - np.array(c)) > 0.05 for b, c in want.items() if b in centres):
+        problems.append(f"pieces: {r}, bones {sorted(got)}, centres { {b: c.round(2).tolist() for b, c in centres.items()} }")
+    wl = next((o for o in pieces if int(o[cbu.PIECE]) == 1), None)
+    if wl is not None and wl.animation_data and wl.animation_data.action:
+        bpy.context.scene.frame_set(3)
+        M = rig.matrix_world.inverted() @ wl.matrix_world
+        want3 = cbu.to_armature(Matrix_of(frames, 2, 1, shift))
+        err = max(abs(a - b) for ra, rb in zip(M, want3) for a, b in zip(ra, rb))
+        bpy.context.scene.frame_set(1)
+        if err > 1e-3:
+            problems.append(f"preview: the left wheel at frame 3 is {err:.4f} off CA's last frame")
+    else:
+        problems.append("preview: the left wheel piece is not keyed")
+    # (b) Export Break-up
+    folder = Path(p.output_dir) / "chariot"
+    for f in folder.glob("check_bu*"):
+        f.unlink()
+    select_only([rig], rig)
+    r = bpy.ops.tw_bridge.export_chariot_breakup(name="check_bu")
+    bf = folder / "check_bu_destruct.rigid_model_v2"
+    if r != {"FINISHED"} or not bf.is_file():
+        return log("FAIL", name, f"Export Break-up: {r}; " + "; ".join(problems))
+    m = rmv2.read(bf.read_bytes())
+    bj = json.loads((folder / "check_bu_destruct.json").read_text(encoding="utf-8"))
+    kinds = {(q.material_type, q.material.vertex_type, q.material.parent_matrix_index, len(q.material.attachments),
+              q.material.name) for q in m.lods[0].parts}
+    if m.skeleton != "building" or [(l.distance, l.level) for l in m.lods] != [(1000.0, 0)] or \
+            kinds != {(68, 0, -1, 0, "building_piece01_destruct01_ani")} or \
+            sorted({q.material.matrix_index for q in m.lods[0].parts}) != [0, 1, 2, 3] or bj["bones"] != 4:
+        problems.append(f"format: {m.skeleton!r}, levels {[(l.distance, l.level) for l in m.lods]}, kinds {kinds}")
+    placed, landed = [], []
+    for q in m.lods[0].parts:
+        v = np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)
+        y = v["pos"][:, :3].astype(np.float64) + np.frombuffer(q.material.transform[:12], "<f4")
+        G0 = np.array(frames[0][q.material.matrix_index])
+        GL = np.array(frames[-1][q.material.matrix_index])
+        placed.append(y @ G0[:3, :3].T + G0[:3, 3])
+        landed.append(y @ GL[:3, :3].T + GL[:3, 3])
+        bb = np.array(q.bbox)
+        if np.abs(bb[:3] - y.min(0)).max() > 2e-3 or np.abs(bb[3:] - y.max(0)).max() > 2e-3:
+            problems.append(f"part bbox {bb.round(3)} is not stored + pivot")
+            break
+    placed, landed = np.concatenate(placed), np.concatenate(landed)
+    d0 = _near(placed - shift, live)
+    if d0.max() > 0.002:
+        problems.append(f"frame 0 is not the chariot moved 0.6 m: up to {d0.max() * 1000:.1f} mm off")
+    # (c) the wreck where they land
+    wj_path = folder / "check_bu_destroyed.json"
+    wj = json.loads(wj_path.read_text(encoding="utf-8")) if wj_path.is_file() else {}
+    if wj.get("source") != "break-up":
+        problems.append(f"landing wreck: {wj.get('source')!r}")
+    else:
+        w = rmv2.read((folder / "check_bu_destroyed.rigid_model_v2").read_bytes())
+        wp = np.concatenate([np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)["pos"][:, :3].astype(np.float64)
+                             + np.frombuffer(q.material.transform[:12], "<f4") for q in w.lods[0].parts])
+        dl = _near(wp, landed)
+        if dl.max() > 0.005 or w.skeleton != "building" or wj.get("shift") != [0.0, 0.0, 0.0]:
+            problems.append(f"landing wreck: up to {dl.max() * 1000:.1f} mm from the pieces' last frame, {w.skeleton!r}")
+        notes.append(f"break-up {len(m.lods[0].parts)} parts on 4 bones, frame 0 within {d0.max() * 1000:.2f} mm of the "
+                     f"chariot +0.6 m; wreck where they land within {dl.max() * 1000:.2f} mm")
+    # (d) Export Wreck (posed) carries the 0.6 m and is not replaced by Export Break-up
+    rig.data.pose_position = "REST"
+    select_only([rig], rig)
+    r = bpy.ops.tw_bridge.export_chariot_wreck(name="check_bu")
+    wj = json.loads(wj_path.read_text(encoding="utf-8"))
+    w = rmv2.read((folder / "check_bu_destroyed.rigid_model_v2").read_bytes())
+    wp = np.concatenate([np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)["pos"][:, :3].astype(np.float64)
+                         + np.frombuffer(q.material.transform[:12], "<f4") for q in w.lods[0].parts])
+    dw = _near(wp - shift, live)
+    if r != {"FINISHED"} or wj.get("shift") != [0.0, 0.0, 0.6000000238418579] and wj.get("shift") != [0.0, 0.0, 0.6] \
+            or dw.max() > 0.005:
+        problems.append(f"Export Wreck: shift {wj.get('shift')}, standing wreck {dw.max() * 1000:.1f} mm off the chariot +0.6 m")
+    res = cbu.export_breakup(bpy.context, rig, folder, "check_bu")
+    if not (res.get("wreck") or {}).get("skipped") or \
+            json.loads(wj_path.read_text(encoding="utf-8")).get("source") == "break-up":
+        problems.append(f"Export Break-up replaced Export Wreck's wreck: {res.get('wreck')}")
+    # (e) one click without pieces; a bad bone number
+    cbu._remove(cbu.pieces_of(rig))
+    res = cbu.export_breakup(bpy.context, rig, folder, "check_bu1", wreck=False)
+    col = bpy.context.view_layer.layer_collection.children.get(f"{cbu.COLLECTION} ({rig.name})")
+    if not res.get("made_pieces") or res["bones_used"] != [0, 1, 2, 3] or col is None or not col.hide_viewport \
+            or (folder / "check_bu1_destroyed.json").exists():
+        problems.append(f"one click: made {res.get('made_pieces')}, bones {res.get('bones_used')}, hidden "
+                        f"{col.hide_viewport if col else None}")
+    pc = cbu.pieces_of(rig)[0]
+    pc[cbu.PIECE] = 9
+    try:
+        cbu.export_breakup(bpy.context, rig, folder, "check_bu2")
+        problems.append("a piece on bone 9 (CA's clip has 4) was not refused")
+    except cbu.BreakupError:
+        pass
+    # (f) an empty CA clip: refused
+    src2 = OUT / "check_breakup_empty"
+    if src2.exists():
+        shutil.rmtree(src2)
+    fx2 = _chariot_fixture(src2, rmv2, ae.write_anim)
+    _breakup_fixture(src2, fx2, rmv2, cw, ae.write_anim, empty=True)
+    (src2 / "chariot.json").write_text(json.dumps(man), encoding="utf-8")
+    fresh()
+    bpy.ops.tw_bridge.import_ca_chariot(filepath=str(src2 / "chariot.json"))
+    rig2 = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+    try:
+        cbu.make_pieces(bpy.context, rig2)
+        problems.append("an empty CA break-up clip was not refused")
+    except cbu.BreakupError as exc:
+        notes.append(f"empty clip refused: '{str(exc)[:40]}...'")
+    # (g) CA's real chariots (optional)
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    if real and real.is_dir():
+        done = []
+        for cj0 in sorted(real.rglob("chariot.json")):
+            man0 = json.loads(cj0.read_text(encoding="utf-8"))
+            mstem = Path(man0.get("file", "x")).stem
+            bfile = (cj0.parent / man0["break_up_file"]) if man0.get("break_up_file") else \
+                next(iter(sorted(real.rglob(f"{mstem}_destruct.rigid_model_v2"))), None)
+            if bfile is None or not bfile.is_file() or not bfile.with_suffix(".anim").is_file():
+                done.append(f"{cj0.parent.name}: no break-up found")
+                continue
+            tmpd = OUT / "check_real_breakup_src" / cj0.parent.name
+            if tmpd.exists():
+                shutil.rmtree(tmpd)
+            shutil.copytree(cj0.parent, tmpd)
+            shutil.copy(bfile, tmpd / bfile.name)
+            shutil.copy(bfile.with_suffix(".anim"), tmpd / bfile.with_suffix(".anim").name)
+            (tmpd / "chariot.json").write_text(json.dumps(dict(man0, break_up_file=bfile.name,
+                                                               break_up_anim_file=bfile.with_suffix(".anim").name)),
+                                               encoding="utf-8")
+            fresh()
+            bpy.ops.tw_bridge.import_ca_chariot(filepath=str(tmpd / "chariot.json"))
+            rg = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+            if rg is None:
+                problems.append(f"{cj0.parent.name}: import failed")
+                continue
+            out = OUT / "check_real_breakup" / cj0.parent.name
+            stem = mstem[:40]
+            try:
+                rs = cbu.export_breakup(bpy.context, rg, out, stem)
+            except cbu.BreakupError as exc:
+                done.append(f"{mstem}: refused ({str(exc)[:30]}...)")
+                continue
+            ca = cbu.read_ca(cb.rig_info(rg))
+            mm = rmv2.read(Path(rs["path"]).read_bytes())
+            pts = []
+            for q in mm.lods[0].parts:
+                y = np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)["pos"][:, :3].astype(np.float64) + \
+                    np.frombuffer(q.material.transform[:12], "<f4")
+                G0 = np.array(ca["frames"][0][q.material.matrix_index])
+                pts.append(y @ G0[:3, :3].T + G0[:3, 3])
+            pts = np.concatenate(pts)[::5] - shift
+            lv = rmv2.read((tmpd / man0["file"]).read_bytes())
+            lp = np.concatenate([q.vertices["pos"][:, :3].astype(np.float64) for q in lv.lods[0].parts
+                                 if q.vertices is not None])
+            d = _near(pts, lp)
+            if np.median(d) > 0.01:
+                problems.append(f"{mstem}: our break-up's frame 0 is {np.median(d) * 1000:.1f} mm (median) off CA's chariot")
+            ca_bones = [b for b in ca["used"] if b >= 0]
+            wv = ""
+            caw = next(iter(sorted(real.rglob(f"{mstem}_destroyed.rigid_model_v2"))), None)
+            if caw is not None and (rs.get("wreck") or {}).get("path"):
+                A = rmv2.read(caw.read_bytes())
+                B = rmv2.read(Path(rs["wreck"]["path"]).read_bytes())
+                pa = np.concatenate([np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)["pos"][:, :3].astype(np.float64)
+                                     + np.frombuffer(q.material.transform[:12], "<f4") for q in A.lods[0].parts])
+                pb = np.concatenate([np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)["pos"][:, :3].astype(np.float64)
+                                     + np.frombuffer(q.material.transform[:12], "<f4") for q in B.lods[0].parts])
+                dw = _near(pb[::5], pa)
+                wv = f", landing wreck {np.median(dw) * 1000:.0f} mm from CA's"
+                if np.median(dw) > 0.1:
+                    problems.append(f"{mstem}: the wreck where your pieces land is {np.median(dw):.2f} m (median) from CA's")
+            done.append(f"{mstem}: {len(rs['bones_used'])}/{len(ca_bones)} bones, frame 0 {np.median(d) * 1000:.2f} mm{wv}")
+        notes.append("real: " + "; ".join(done) if done else f"no chariot.json under {real}")
+    else:
+        notes.append("CA_REAL_DIR not set: real chariots skipped")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+def Matrix_of(frames, f, b, shift):
+    """The preview's expected game move of piece b at clip frame f: T(-s) G_f G_0^-1 T(s)."""
+    from mathutils import Matrix as M
+    s = M.Translation(Vector(tuple(shift)))
+    return s.inverted() @ frames[f][b] @ frames[0][b].inverted() @ s
+
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
