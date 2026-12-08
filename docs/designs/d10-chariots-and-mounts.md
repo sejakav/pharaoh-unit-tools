@@ -1,0 +1,170 @@
+# D10 Chariots and mounts: horses, chariot crews and rider timing (design and measurements)
+
+Builder d10 (a separate AI, Claude), 8 Dec 2026. Design and measurement only: no feature code. Throwaway scripts were
+in /tmp/d10 (not in the repository). Sources: the Assembly Kit db (land_units, main_units, battle_entities,
+battle_skeletons, battle_animations_table, land_units_officers, unit_variants, variants), CA's animation tables
+(animation_tables.animpack, 178 tables), the 19 rider clips and 565 rider timing files in ca_samples, the pack index
+(417,407 file names), schema_ph_dyn.ron and AssetEditor's rider tool (Editors/RiderAnimationEditor).
+
+## 1. The problem
+The tools make foot soldiers. A layperson who wants "my own chariot archers" or "my own horsemen" meets three new
+things: a second body (the horse, on its own skeleton), a vehicle (the chariot, a model with its own skeleton and its
+own crew slots), and timing between two bodies (a rider has to move with the horse step for step). Get any of these
+wrong and the crew floats beside the chariot, or the rider slides off the saddle.
+
+## 2. What was measured
+**How the units are built (land_units, 140 Pharaoh chariot units, 12 Pharaoh cavalry units).**
+- Chariot, e.g. `phar_main_nat_low_egyptian_chariots`: category war_machine, class chariot_mis; `engine`
+  phar_main_egy_seneny_light_chariots (battlefield_engines), `num_engines` 28, `mount` phar_gen_egy_horse_medium with
+  `num_mounts` 2 (horses per chariot), `articulated_record` phar_chariot_medium, `man_entity` phar_charioteer,
+  `man_animation` hu1_wm_chariot01_sword_and_bow2. main_units.num_men 56 = 2 crew per chariot. Across Pharaoh:
+  121 units have 2 crew per chariot, 18 have 3, 1 has 4; all have 2 horses.
+- The crew are not the unit's unit_variants model. That row points at a stand-in (here
+  phar_main_nat_low_lower_egyptian_militia). Each crew role has its own variant (`<unit>_bow`, `<unit>_whip`; 61
+  `_whip` variants), and no Assembly Kit table we have references them. The schema shows where they go:
+  **battle_personalities** (key, man_animations_table, variant, battle_entity, **rider_attachment_point**, ...),
+  reached through land_units_officers.additional_personalities (= the unit key for every chariot) and
+  land_units_additional_personalities_groups_junctions. So each crew member is a "personality" with its own
+  animation table, its own look and a named attach bone on the chariot. battlefield_engines (model, variant,
+  battle_entity, rider_attachment_point, draught_attachment_point, destroyed/destruct model and anim) and mounts
+  (animation, entity, variant) are built the same way. These tables are in data.pack but not in the Assembly Kit
+  extract here, so their rows still have to be read (step M0 below).
+- Cavalry, e.g. `phar_map_fac_ash_assur_horsemen`: `mount` phar_map_horse_medium_meso, `num_mounts` 60, `man_animation`
+  hu1_centa_hr1_warhorse_lance_sword_shield, no engine. Here the rider IS the unit_variants model.
+- battle_entities: the chariot, its horses and its "articulation" are separate entities (phar_chariot_medium:
+  run 10.3, charge 12.8 m/s, radius 1.7; phar_chariot_horse_medium; phar_chariot_medium_articulation: radius 2.5,
+  mass 150). The crew is phar_charioteer (type man). The editor already warns that a mounted unit's speed belongs to
+  the mount (unit_creator.py:206).
+
+**Skeletons.** battle_skeletons:
+- **humanoid01 / humanoid01s**: crew and riders. They have the same nodes; the add-on's built-in rig is humanoid01s
+  (75 bones).
+- **horse01**: category mount, quadruped, footsteps on 4 toes, filter "wing_, barding_, tail_". Its file
+  is 7,157 bytes against 4,868 for humanoid01's 72 bones, so roughly 100 bones (estimated from size).
+- **chariot01**: category engine, locomotion wheeled; nodes root, wheel_left_, wheel_right_ and articulation node
+  pivot_0. Its file is 492 bytes, so about 5 bones.
+- Each chariot model also carries its own skeleton, e.g. warmachines/chariot/phar_chariots_base/tech/phar_chariots_base_01.anim
+  (2,593 bytes, roughly 30 bones, which must include the crew and horse attach bones).
+- Other skeletons the game has but Pharaoh's chariots don't use: oxen01 (the sea-peoples oxen chariot), camel01 and
+  tombchariot01.
+
+**Animation tables (animpack .bin has a `mount` column).**
+- Horse tables are on horse01: hr1_warhorse (78 slots: stand, walk, trot, canter, gallop, charge, turns, deaths,
+  attacks, jumping attack) and **hr1_warhorse_draught** (47 slots, for chariot horses: no trot, one draught attack).
+- Rider tables are on humanoid01s with mount = hr1_warhorse: 10 tables, stacked from hu1_empire_base +
+  sword_and_shield + hu1_empire_rider_base + the weapon fragment. About 470 rows, of which about 65 are rider slots;
+  the rest is the on-foot set.
+- Chariot crew tables are on humanoid01s with **no mount**: hu1_wm_chariot01_{whip, sword_and_bow, sword_and_bow2,
+  spear, javelin, shield}, each about 165 rows. The crew-specific slots are:
+  - all: 1 stand, 32-36 idles (from rider/chariot01/...).
+  - bow and javelin: fire in 4 directions at 2311/2314/2317/2320.
+  - spear: attacks at 565-568.
+  - shield: shield-up at 1598/1604-1606.
+  - The rest (walk, run, deaths, knock-downs, falls) are ordinary foot clips.
+- All rows name skeleton humanoid01, which is what our tools already write.
+
+**Two ways of riding (measured on CA's clips; AssetEditor's RiderAttachmentConverter names them).**
+| clip | animroot | hips height | travel | verdict |
+|---|---|---|---|---|
+| hu1_wm_chariot01_bow2_stand_01 (5.20 s) | origin, every frame | 0.91 m (same as a foot stand) | 0 | **attached**: glued to a chariot bone |
+| hu1_hr1_sps_rider1_walk_01 (1.30 s) | starts 0.59 m forward, moves | 1.64-1.68 m (saddle) | 1.71 m | **synchronized** with the horse |
+| rider trot / canter / gallop (0.8 / 0.7 / 0.7 s) | moves | 1.49-1.72 m | 2.53 / 3.62 / 6.70 m | synchronized |
+| hu1_hr1_lancer_rider1_charge_01 (0.70 s) | moves | 1.50-1.65 m | 6.70 m (9.6 m/s) | synchronized |
+
+So a chariot crewman is a foot soldier standing still on a moving floor. A rider carries the horse's own path and
+length in his clip.
+
+**Rider and horse slots pair up.** Rider/horse:
+- walk 2001/42, trot 2002/43, canter 2007/53, gallop 2008/54, charge 2015/128
+- combat idles 2112-2116/482-486, attacks 2127-2131/505-511, jumping attack 2152/530
+- stand deaths 2190-2193/230-233, walk/canter/gallop deaths 2210/250, 2215/255, 2220/260
+
+Alternatives pair in row order: the "sandstorm" walk is the 2nd row in both 42 and 2001.
+
+**Timing tags.** Same families as foot clips; the only tag found in rider files but never in 17,470 foot timing
+files is BLEND_OVERRIDE.
+- Chariot bow fire: FIRE_POS at 1.617 / 1.728 / 1.813 / 1.590 s for directions 1-4, identical across 9 CA variants.
+  WEAPON_ON 0.37-1.60 s. ANIMATED_PROP (the bow string).
+- Chariot javelin fire: 1.57-1.83 s.
+- Chariot spear: IMPACT_POS 0.61-1.37 s, landing 1.8-2.9 m out to the side or back, off the chariot.
+- Horse-archer fire: fwd 2.347 s, bwd 2.289 s, left 1.45 s, right 1.69 s.
+- Lance attacks: impact about 0.65 s at 2.3-2.9 m ahead; the jumping attack at 8.05 m.
+
+**Chariot model parts (pack index, chariot.pack, 41 chariot folders, 22 Pharaoh).** Each has:
+- <name>.rigid_model_v2 (phar_main_egyptian_chariot_01: 883 KB)
+- _destroyed.rigid_model_v2, plus _destruct.rigid_model_v2 with _destruct.anim (the break-up)
+- tech/<name>.anim + .bone_inv_trans_mats (its skeleton)
+- 3 materials (part1-3 "weighted2"), textures (diffuse/normal/specular, props, feathers), sometimes a .wsmodel
+
+Horses are variantmodels/horse01/<armour or coat>/*.rigid_model_v2 (48 models); each mount names a variant such as
+phar_gen_egy_horse_medium.
+
+## 3. What a custom chariot or cavalry unit needs, and what the tools can reuse
+| part | reuse | new work |
+|---|---|---|
+| crew / rider look | the add-on's parts pipeline on humanoid01s, unchanged | editor writes the crew's battle_personalities rows (or the cavalry unit_variants row) |
+| crew clips (stand, idles, fire, spear) | B1/B2 own clips, D6 fire retiming (same FIRE_POS/WEAPON_ON/ANIMATED_PROP) | an "attached" export: animroot pinned to origin, no travel |
+| rider clips | retargeting, timing retime | "synchronized" export: take animroot path and length from the CA rider clip being replaced; keep hips in the saddle |
+| horse, chariot, horse clips | keep CA's | horse01 rig profile, quadruped clips, chariot model with tech skeleton (later, if ever) |
+
+## 4. Phased plan
+- **M0, measure (S, editor, read-only).** For a CA unit with an engine or mount, the editor reads battlefield_engines,
+  mounts, battle_personalities and the personality groups from the packs and shows the crew. It is the first piece
+  built because the rows behind several later steps are only known by schema.
+- **P0, reskin the crew or rider (M).** Copy a CA chariot or cavalry unit; give each crew role (or the rider) the user's
+  parts. For chariots: new variants plus copies of the unit's personality rows pointing at them, with a new group
+  key. Chariot, horses, tables and clips stay CA's. Unit size: keep num_men = crew x num_engines (2 or 3).
+- **P1, crew clips (M).** Own stand/idle/fire clips for the fighting crewman's table. The add-on exports them
+  "attached": animroot at origin, feet at 0, travel 0. They are retimed like D6. The driver keeps CA's whip table.
+- **P2, rider clips (M-L).** Own rider clips. The animroot track and length come from the CA rider clip of the same
+  slot (which already matches CA's horse clip). The body comes from the user's clip, hips held at saddle height.
+  Alternatives keep CA's count and order per paired slot.
+- **P3, later.**
+  - Horse looks: a horse01 rig profile; armour parts on CA horses.
+  - Custom horse clips: no Mixamo source for quadrupeds.
+  - A custom chariot body: tech skeleton with attach bones, destroyed/destruct models and break-up clip.
+  - Each needs its own design.
+
+## 5. What a layperson sees
+- **Editor, M0/P0.** Pick a CA chariot unit to copy. Its page shows:
+  - "Crew per chariot: driver (whip), archer (bow)". Each role has a "Look: CA's / my parts folder" picker.
+  - "Chariot and horses: CA's".
+  - For cavalry: "Rider: my parts", "Horse: CA's".
+- **Add-on, P1/P2.** One new choice on the clip set: "Foot soldier / Chariot crew (stands on the chariot) / Rider
+  (sits on a horse)". The add-on pins or syncs the root by itself. The preview shows the crewman on a flat box at
+  CA's platform height, or the rider over a saddle marker.
+
+## 6. How each part is checked
+- **M0:** editor test with fakes. A chariot unit lists 2 roles with their tables (whip, bow) and variants. An unknown
+  table layout reports, not crashes.
+- **P0:**
+  - Fakes: new personality/variant rows; no CA row changed.
+  - num_men check: it is an error if num_men isn't crew x num_engines.
+  - In game: the crew stand on the CA chariot wearing the user's parts; the chariot drives and shoots.
+- **P1:**
+  - Kit check, "attached clip": animroot at (0,0,0) with identity rotation on every frame, travel under 1 cm, hips
+    0.8-1.0 m like CA's 0.91 m.
+  - FIRE_POS retimed to the user's release.
+  - In game: arrows leave at the release, from the platform.
+- **P2:**
+  - Kit check, "synchronized clip": length equals the CA rider clip's; the animroot track matches CA's within 1 cm
+    on every frame; hips stay within 0.1 m of CA's saddle height.
+  - In game: the rider stays seated at walk, trot, canter, gallop and charge, and on deaths.
+
+## 7. Risks and unknowns (need an in-game test)
+1. **Where the crew look comes from.** The schema and naming say battle_personalities; whether a mod's new personality
+   rows and group are honoured, or the game ties them to CA's keys, is untested (P0's first test).
+2. **Attach bones.** The attach bone names live in battle_personalities / battlefield_engines rows and the
+   chariot's tech skeleton. Neither has been read yet (M0).
+3. **Rider pairing.** It is inferred from names and row order. If the game pairs by something else, a rider clip
+   set must keep CA's alternative count and order exactly (P2's design already does).
+4. **Our clips:**
+   - It is untested whether an attached crew clip with a small root drift is tolerated, or clamped by the game.
+   - It is untested whether the game fixes the rider's height from the clip (measured: yes, hips are in the clip)
+     or from mounts / variants mount_scale (all 1 for the units checked).
+5. **Horse timing.** CA's horse clips weren't in the local samples. Horse lengths are taken to equal the paired
+   rider clips (as AssetEditor's tool assumes). This should be confirmed by reading hr1_walk_01 etc. on the user's PC.
+6. **Animation tables.** Chariot crew tables have no mount column, so the editor's Tables.sources already offers them
+   (it skips only mounted tables). Rider tables are skipped today and would need that rule relaxed for P2. Side note: this means a foot unit can
+   today be offered a chariot crewman's stand or idle as a source (same skeleton, no mount); harmless but odd, and
+   worth filtering out (tables named *_wm_chariot01_*).
