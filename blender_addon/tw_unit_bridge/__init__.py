@@ -890,6 +890,8 @@ def _detail_check(context, props, out, stem, mode, kinds=None):
     Returns (report line, whether it warns). Never fails the export."""
     from .core import lod_check
     res = lod_check.run_for_export(context, out, stem, mode, kinds)
+    from .core import unit_report   # A7 (separate AI): kept beside the parts for the unit editor's checks
+    unit_report.save(out, "detail", unit_report.detail_entry(res))
     props.detail_check_line = res["line"]
     props.detail_check_flat = ", ".join(res["flat"])
     try:
@@ -1069,6 +1071,9 @@ class TWBRIDGE_OT_look_report(bpy.types.Operator):
         rows = look.report(obs, int(props.texture_size))
         txt = bpy.data.texts.get("TW Look Report") or bpy.data.texts.new("TW Look Report")
         txt.clear(); txt.write(look.report_text(rows))
+        if props.output_dir:   # A7 (separate AI): kept beside the parts for the unit editor's checks
+            from .core import unit_report
+            unit_report.save(_out_dir(props) / "textures", "look", unit_report.look_entry(rows))
         props.issues.clear()
         flags = 0
         for r in rows:

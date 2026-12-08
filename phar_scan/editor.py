@@ -16,6 +16,8 @@ import unit_card as ucard   # unit cards (added by a separate AI, see unit_card.
 import unit_card_render as ucr   # cards rendered from the unit in Blender (same)
 import unit_look as ulook   # a unit's look mixed from the game's parts (same)
 import unit_anim as uanim   # a unit's own animation table (same)
+import unit_checks as uchecks   # checks before building (same, A7)
+import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -26,6 +28,7 @@ OUT = os.path.join(HERE, 'out')
 SPECS = os.path.join(HERE, 'units')
 CARDS = os.path.join(OUT, 'cards')   # pictures made into unit cards (unit_card.py, separate AI)
 CARD_JOBS = os.path.join(OUT, 'card_jobs')   # what Blender renders a card from, while it does
+PREVIEWS = os.path.join(OUT, 'previews')   # clip previews rendered in Blender (separate AI, anim_preview.py, A4)
 SCHEMA = os.path.join(HERE, 'schema_ph_dyn.ron')
 
 STAT_GROUPS = [  # (group, [(table.field, label, hint)])
@@ -1560,6 +1563,10 @@ class Data:
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
+                    if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
+                        warns += uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
+                    if getattr(self, '_preview_want', None) == u.get('key'):   # clip previews (separate AI, anim_preview.py, A4)
+                        self._preview_got = apv.gather(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, self._anim_tables)
                     def render_card(u=u, rows=rows):   # unit card rendered in Blender (separate AI): only on a build or Render card now
                         cid, notes = ucr.render(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, CARDS, CARD_JOBS, OUT,
                                                 do_render=build or getattr(self, '_render_now', None) == u.get('key'),
@@ -2027,6 +2034,44 @@ class Data:
             out.sort(key=lambda x: (not x['units'], x['table']))
             return out
 
+    # ---- clip previews (added by a separate AI, anim_preview.py, roadmap A4) ----
+    def _previews(self):
+        if getattr(self, '_pv', None) is None:
+            self._pv = apv.Previews(OUT, PREVIEWS, CARD_JOBS)
+        return self._pv
+
+    @staticmethod
+    def _preview_stamp(spec, key):
+        """What the unit's previews depend on: its part of the mod and the files in its clips and art folders."""
+        u = next((x for x in spec.get('units', []) if x.get('key') == key), None)
+        stamp = [u]
+        for folder in ((u or {}).get('anim') or {}).get('clips'), ((u or {}).get('art') or {}).get('folder'):
+            if folder and os.path.isdir(folder):
+                stamp.append(sorted((e.name, e.stat().st_mtime, e.stat().st_size) for e in os.scandir(folder) if e.is_file()))
+        return json.dumps(stamp, sort_keys=True, default=str)
+
+    def anim_preview(self, body):
+        """Start (or find) the preview of one action of a unit: {id, state, info}. The unit's models and table are
+        gathered by a check of the mod, kept until the unit or its folders change."""
+        key, spec = body.get('key') or '', body.get('spec') or {}
+        if not uc.KEY_RE.match(key):
+            raise uc.Problem('give the unit a key first')
+        stamp = self._preview_stamp(spec, key)
+        cache = getattr(self, '_pv_units', None) or {}
+        self._pv_units = cache
+        if cache.get(key, (None,))[0] != stamp:
+            self._preview_want, self._preview_got = key, None
+            try:
+                res = self.run(spec)
+            finally:
+                self._preview_want = None
+            if not self._preview_got:
+                mine = [p for p in res.get('problems', []) if key in p]
+                raise uc.Problem((mine or res.get('problems') or ['the unit could not be read for its preview'])[0])
+            cache[key] = (stamp, self._preview_got)
+        job, blobs, pid, info = apv.make_job(cache[key][1], int(body.get('slot')), int(body.get('pick') or 0))
+        return self._previews().request(job, blobs, pid, info)
+
     def look_unit(self, key):
         with self.lock:
             u = self._look_cat().unit(key)
@@ -2133,6 +2178,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {'error': str(exc)})
             if u.path == '/api/anim/sources':
                 return self._send(200, DATA_OBJ.anim_sources(q['table'], q['slot']))
+            if u.path == '/api/anim/preview/status':   # clip previews (separate AI, A4)
+                return self._send(200, DATA_OBJ._previews().status(q.get('id', '')))
+            if u.path == '/api/anim/preview/img':
+                try:
+                    return self._send(200, DATA_OBJ._previews().image(q.get('id', '')), 'image/png')
+                except uc.Problem:
+                    return self._send(404, b'', 'image/png')
             if u.path == '/api/cards':   # unit cards (separate AI)
                 return self._send(200, DATA_OBJ.cards_list())
             if u.path == '/api/card/own':
@@ -2213,6 +2265,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_parts(body))
             if self.path == '/api/card/render':   # unit cards (separate AI)
                 return self._send(200, DATA_OBJ.card_render(body))
+            if self.path == '/api/anim/preview':   # clip previews (separate AI, A4)
+                return self._send(200, DATA_OBJ.anim_preview(body))
             if self.path == '/api/card/save':   # unit cards (separate AI)
                 return self._send(200, DATA_OBJ.card_save(body))
             if self.path == '/api/art/check':
