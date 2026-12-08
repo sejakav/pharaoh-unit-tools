@@ -78,4 +78,6 @@ def auto_align_source_to_target(source_arm: bpy.types.Object, target_arm: bpy.ty
         "scale_factor": round(scale_factor, 4),
         "offset": [round(offset.x, 3), round(offset.y, 3), round(offset.z, 3)],
         "stood_up": stood_up,
+        "bones": bone_matcher.describe(source_arm, profile)[0],
+        "bones_asked": bool(getattr(profile, "match", None) and profile.match.ask_user),
     }

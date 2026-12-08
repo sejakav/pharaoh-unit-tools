@@ -4,6 +4,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerProperty, StringProperty
 from mathutils import Vector
 
+from . import bone_match_ui   # D7: other animation sources (separate AI)
 from .bridge import ae_bridge
 from .core import anim_export, batch_retargeter, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 
@@ -13,7 +14,8 @@ def _is_armature(self, obj):
 
 
 def _profile(props) -> dict:
-    return profile_loader.load_skeleton_profile(bpy.path.abspath(props.custom_skeleton_map) if props.custom_skeleton_map else "")
+    prof = profile_loader.load_skeleton_profile(bpy.path.abspath(props.custom_skeleton_map) if props.custom_skeleton_map else "")
+    return bone_match_ui.with_user_choice(props, prof)   # D7: the user's answer to "please check the bones"
 
 
 def _fps(props) -> int:
@@ -100,13 +102,20 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     )
     asset_editor_exe: StringProperty(name="AssetEditor.exe", description="Optional, for the Launch button", subtype="FILE_PATH")
 
-    source_armature: PointerProperty(name="Source Rig (Mixamo)", type=bpy.types.Object, poll=_is_armature)
+    source_armature: PointerProperty(name="Source Rig", type=bpy.types.Object, poll=_is_armature,
+                                     description="The character or clip to take from: Mixamo, Unreal, Character "
+                                                 "Creator, VRoid, Rigify, Biped, BVH mocap ... (bones are matched automatically)")
     target_armature: PointerProperty(name="Target Rig (TW)", type=bpy.types.Object, poll=_is_armature)
     custom_skeleton_map: StringProperty(
         name="Skeleton Map JSON",
         description="Optional bone map. Blank = built-in Mixamo -> Warhammer III humanoid01",
         subtype="FILE_PATH",
     )
+    # D7 (separate AI): the user's answer when the automatic bone match asked them to check it
+    bone_match_user: StringProperty(options={"HIDDEN"})
+    bone_match_list: CollectionProperty(type=bone_match_ui.TWBoneMatchItem)
+    bone_match_show_list: BoolProperty(options={"HIDDEN"})
+    bone_match_filling: BoolProperty(options={"HIDDEN", "SKIP_SAVE"})
     match_rest_pose: BoolProperty(
         name="Match TW Rest Pose",
         description="Measure motion from the TW rig's rest stance (A-pose) instead of Mixamo's T-pose, so arms don't sit ~30 deg low",
@@ -257,7 +266,7 @@ class _RigOperator:
 
     def rigs(self, props, need_source=True):
         if (need_source and not props.source_armature) or not props.target_armature:
-            self.report({"ERROR"}, "Assign the Source Rig (Mixamo) and Target Rig (TW) first.")
+            self.report({"ERROR"}, "Assign the Source Rig and Target Rig (TW) first.")
             return False
         return True
 
@@ -316,7 +325,12 @@ class TWBRIDGE_OT_auto_align(_RigOperator, bpy.types.Operator):
             stats = rig_aligner.auto_align_source_to_target(props.source_armature, props.target_armature, _profile(props))
         except (profile_loader.BoneMapError, FileNotFoundError) as exc:
             return self.fail(exc)
-        self.report({"INFO"}, f"Aligned: turned {stats['yaw_delta_deg']} deg, scaled {stats['scale_factor']}x.")
+        msg = f"Aligned: turned {stats['yaw_delta_deg']} deg, scaled {stats['scale_factor']}x."
+        if stats.get("stood_up"):   # D7
+            msg += " The rig was lying down; it now stands."
+        if stats.get("bones_asked"):
+            msg += " Bones matched by shape: please check them under Source Rig."
+        self.report({"WARNING"} if stats.get("bones_asked") else {"INFO"}, msg)
         return {"FINISHED"}
 
 
@@ -336,10 +350,10 @@ class TWBRIDGE_OT_export_bone_map(_RigOperator, bpy.types.Operator):
             saved = profile_loader.export_resolved_profile(
                 [b.name for b in props.source_armature.data.bones],
                 [b.name for b in props.target_armature.data.bones],
-                _profile(props),
+                bone_match_ui.bone_matcher.profile_for_source(props.source_armature, _profile(props)),   # D7: this rig's names
                 _out_dir(props) / f"bonemap_{gltf_exporter.safe_stem(props.target_armature.name)}.json",
             )
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, profile_loader.BoneMapError) as exc:
             return self.fail(exc)
         props.custom_skeleton_map = str(saved)
         self.report({"INFO"}, f"Saved bone map to {saved}")
@@ -458,7 +472,7 @@ class TWBRIDGE_OT_retarget_anim(_RigOperator, bpy.types.Operator):
 class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
     bl_idname = "tw_bridge.batch_retarget"
     bl_label = "Batch Retarget Folder"
-    bl_description = "Retarget every Mixamo .fbx/.glb in the folder onto the TW rig and export one .glb per clip"
+    bl_description = "Retarget every .fbx/.glb/.bvh clip in the folder onto the TW rig and export one .glb per clip"
 
     def execute(self, context):
         props = context.scene.tw_bridge
@@ -486,6 +500,7 @@ class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
         if bad:
             msg += f" {bad[0]['clip']}: {bad[0].get('reason', bad[0]['status'])}"
         notes = next((r["prop_notes"] for r in ok if r.get("prop_notes")), [])
+        notes = notes + [r["bones_note"] for r in ok if r.get("bones_note")][:1]   # D7: matched by shape
         if notes:
             msg += " " + "; ".join(notes)
             bad = bad or notes
@@ -1061,7 +1076,7 @@ class _Panel:
 
 
 class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
-    bl_label = "1. Mixamo -> TW Rig"
+    bl_label = "1. Character -> TW Rig"
     bl_idname = "TWBRIDGE_PT_rigging"
 
     def draw(self, context):
@@ -1070,6 +1085,7 @@ class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
         box.prop(props, "game")
         box.prop(props, "weapon_set", text="Weapons")
         box.prop(props, "source_armature")
+        bone_match_ui.draw_status(box, context, props)   # D7: how the bones were matched
         box.prop(props, "target_armature")
         box.prop(props, "custom_skeleton_map")
         box.prop(props, "match_rest_pose")
@@ -1212,6 +1228,7 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
 CLASSES = (
     TWPartSettings,
     TWBridgeIssueItem,
+    *bone_match_ui.CLASSES,
     TWBridgeSettings,
     TWBRIDGE_OT_validate,
     TWBRIDGE_OT_fix_weights,

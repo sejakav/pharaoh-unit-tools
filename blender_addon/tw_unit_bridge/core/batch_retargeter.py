@@ -3,9 +3,9 @@ from pathlib import Path
 
 import bpy
 
-from . import anim_export, gltf_exporter, profile_loader, retargeter, rig_aligner
+from . import anim_export, bone_matcher, gltf_exporter, profile_loader, retargeter, rig_aligner
 
-SUPPORTED_EXTS = {".fbx", ".glb", ".gltf"}
+SUPPORTED_EXTS = {".fbx", ".glb", ".gltf", ".bvh"}   # .bvh: D7, added by a separate AI
 _TRACKED = ("objects", "meshes", "armatures", "materials", "images", "textures", "node_groups",
             "actions", "collections", "cameras", "lights", "curves")
 
@@ -27,6 +27,13 @@ def _import_clip(filepath: Path) -> list[bpy.types.Object]:
     before = set(bpy.data.objects)
     if filepath.suffix.lower() == ".fbx":
         bpy.ops.import_scene.fbx(filepath=str(filepath))
+    elif filepath.suffix.lower() == ".bvh":   # D7 (separate AI): mocap files; the scene takes the file's frame rate
+        try:
+            bpy.ops.import_anim.bvh.get_rna_type()
+        except (AttributeError, KeyError):   # Blender's own BVH add-on switched off
+            import addon_utils
+            addon_utils.enable("io_anim_bvh", default_set=False)
+        bpy.ops.import_anim.bvh(filepath=str(filepath), update_scene_fps=True, update_scene_duration=False)
     else:
         bpy.ops.import_scene.gltf(filepath=str(filepath))
     return [o for o in bpy.data.objects if o not in before]
@@ -54,7 +61,7 @@ def batch_retarget_folder(
     <out_dir>/pharaoh, with clips.json listing them for the unit editor."""
     clip_files = sorted(p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
     if not clip_files:
-        raise FileNotFoundError(f"No .fbx, .glb or .gltf clips found in {input_dir}")
+        raise FileNotFoundError(f"No .fbx, .glb, .gltf or .bvh clips found in {input_dir}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     scene = context.scene
@@ -79,11 +86,12 @@ def batch_retarget_folder(
                 if src is None:
                     results.append({"clip": clip.name, "status": "SKIPPED", "reason": "no animated armature in file"})
                     continue
-                rig_aligner.auto_align_source_to_target(src, target_arm, profile)
+                clip_profile = bone_matcher.profile_for_source(src, profile)   # D7: each clip's own rig
+                rig_aligner.auto_align_source_to_target(src, target_arm, clip_profile)
                 in_place = (profile_loader.infer_clip_in_place(clip.stem, profile, default_in_place)
                             if auto_detect_in_place else default_in_place)
                 stats = retargeter.retarget_action_to_tw_rig(
-                    context=context, source_arm=src, target_arm=target_arm, profile=profile,
+                    context=context, source_arm=src, target_arm=target_arm, profile=clip_profile,
                     action_name=f"{clip.stem}_TW", extract_root_motion=extract_root_motion, in_place=in_place,
                     match_rest_pose=match_rest_pose, props_follow_hands=props_follow_hands, source_fps=source_fps,
                     tw_fps=tw_fps, weapon_set=weapon_set,
@@ -97,7 +105,10 @@ def batch_retarget_folder(
                     context, out_dir, clip.stem, export_animations=True, game_skeleton=game_skeleton)
                 res = {"clip": clip.name, "status": "OK", "output_glb": str(glb), "frames": stats["frames"],
                        "source_fps": source_fps, "fps": tw_fps, "source_range": stats["source_range"], "in_place": in_place,
-                       "skeleton_marker": marker, "prop_notes": stats["prop_notes"]}
+                       "skeleton_marker": marker, "prop_notes": stats["prop_notes"],
+                       "bones": bone_matcher.describe(src, clip_profile)[0]}
+                if getattr(clip_profile, "match", None) is not None and clip_profile.match.ask_user:
+                    res["bones_note"] = f"{clip.name}: bones matched by shape - check the result"
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",

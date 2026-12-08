@@ -311,6 +311,8 @@ class MatchResult:
     shape_ok: bool = False
     repaired: int = 0
     by_names: int = 0                               # core slots whose bone the names chose
+    by_user: bool = False                           # the user's own choice (Swap / the list) replaced the matcher's
+    confirmed: bool = False                         # the user pressed Looks right
     # filled by the shape pass
     left: tuple = (1.0, 0.0, 0.0)
     side_of: object = None
@@ -696,9 +698,11 @@ def apply_user_slots(res: MatchResult, user: dict, names: set, confirmed: bool) 
     if user:
         res.slots = {k: v for k, v in user.items() if v in names}
         res.confidence = {k: 1.0 for k in res.slots}
+        res.by_user = True
     if confirmed:
         res.ask_user = False
         res.overall = 1.0
+        res.confirmed = True
     return res
 
 
@@ -803,7 +807,8 @@ def profile_for_source(source_arm, profile: dict, user: dict | None = None) -> d
     - a rig whose names look like Mixamo's (CMU/BVH 'Hips', 'Spine', 'LeftArm') keeps it only if the skeleton's
       shape agrees (CMU puts 'Spine' on another bone);
     - anything else gets the built-in map rewritten onto its own bones (an AutoProfile).
-    `user` = {"fingerprint", "slots", "confirmed"} from the panel (Looks right / Swap / the list) for this rig.
+    `user` = {"fingerprint", "slots", "confirmed"} from the panel (Looks right / Swap / the list) for this rig;
+    the add-on also passes it inside the profile as "_bone_match_user" (so Batch Retarget gets it too).
     """
     if isinstance(profile, AutoProfile):
         if profile.fingerprint == fingerprint(source_arm):
@@ -813,6 +818,7 @@ def profile_for_source(source_arm, profile: dict, user: dict | None = None) -> d
         base = profile
     if not is_mixamo_keyed(base):
         return base
+    user = user or base.get("_bone_match_user")
     names = [b.name for b in source_arm.data.bones]
     fp = fingerprint(names)
     user = user if user and user.get("fingerprint") == fp else None
@@ -844,6 +850,8 @@ def describe(source_arm, profile: dict) -> tuple[str, str]:
         n = len(profile.get("direct_map", {}))
         if profile.match is not None and profile.match.ask_user:
             return f"Matched by shape - please check ({n} bones)", "ERROR"
+        if profile.match is not None and (profile.match.by_user or profile.match.confirmed):
+            return f"Bones matched, checked by you ({n} bones)", "CHECKMARK"
         what = f"{fam}, {n} bones" if fam else f"{n} bones"
         return f"Bones matched automatically ({what})", "CHECKMARK"
     if is_mixamo_keyed(profile):
