@@ -19,3 +19,7 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Missile weapon types, fire-loop and shot-line checks](missile2.md) (round 3) | D6, A8 | S + S |
 | [The general on the campaign map: measurements and plan](d9.md) (round 5, P0 built) | D9 | L, in parts P0-P3 (P0 S) |
 | [Fire while moving, shooting-stance transitions, Join Clips, sling cords](missile3.md) (round 5) | D6 P2/P3 | M |
+| [Heroes and generals: measurements and plan](d8.md) (round 3, P0 and P2 built) | D8 | M, in parts P0-P4 |
+| [General portraits: copy or render](portrait.md) (round 4) | D8 P1 | S |
+| [The general's own clips; his portrait and card in the campaign](general2.md) (round 5) | D8 P3 | M |
+| [Cavalry: riders in your model, rider clips seated on CA's](cavalry.md) (round 5) | D10 P2 | M |

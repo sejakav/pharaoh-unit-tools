@@ -2754,7 +2754,7 @@ def c_chariot_crew(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
-@check("33 rider clips (Clip is for: Rider)")
+@check("33 rider clips (Who moves: Rider)")
 def c_rider(name):
     """Added by a separate AI (builder "cavalry", roadmap D10 P2b, docs/designs/cavalry.md). A Mixamo walk exported
     with "Clip is for: Rider" is written seated: the animroot stays at the origin (no travel), the hips sit at the
