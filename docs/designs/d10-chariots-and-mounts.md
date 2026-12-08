@@ -270,3 +270,29 @@ fire copies (FIRE_POS within reach of CA's bearing, release fitted, bow string p
 personality and table rows, refusals, CA rows unchanged, older specs unchanged. In game: the archer stands on the
 chariot (no sliding off), shoots in all four directions with the arrow leaving the bow at the release; the driver
 still whips with CA's clips.
+
+## Measured on CA's own rows and files (round 7, builder "realdata", a separate AI)
+From the editor's read-out of 10 chariot units on the user's PC (8 Dec 2026, real data.pack) and six chariots and six
+horse looks copied for Blender. Details: chariotbody.md and horse.md ("Measured on CA's own files").
+- **Crews.** engine_type Generic_No_Crew_Rotate everywhere; battle_entity phar_chariot_light/medium/heavy; crew roles
+  are type autonomous_rider at ap_crewposition_0 (always the whip/driver), _1, _2 (and _3 on the oxen chariot).
+  Role names seen: bow, whip, spearman, javelin, archer, shield, bowman, shieldbearer, bowman_1/bowman_2,
+  swordsman1..3, and CA's own typo 'wip' (Mycenaean driver) with 'spearmen'. All now read in plain words
+  (Archer 1/2, Swordsman 1..3, Driver).
+- **The oxen chariot has 4 real roles**, not 2 roles + 2 of the unit's own figure (the round 4 guess): the whip and
+  three swordsmen, and the swordsmen use the FOOT table hu1_basic_sword_and_shield (dirk and shield). So crew tables
+  are not always hu1_wm_chariot01_*. The crew clips (P1) now handle a foot-table crewman: his own actions are its stand,
+  standing and combat idles and standing attacks (in CA's sample tables: 1, 32-41, 482-496, 505-514); walking,
+  running and charging stay CA's. Before, Use my clips said he had "no chariot crew actions".
+- **The general's chariot.** The Hittite general's unit has 48 men on 16 chariots (3 each), 3 crew roles (bowman
+  ap2, shieldbearer ap1, whip ap0) and the general as officer_1. The read-out counted the general on every chariot and
+  warned "3 crew roles and a general, more than the 3 men on each chariot": false. The general rides one chariot, in a
+  crewman's place (the read-out names whose, by his attach point); the per-chariot count is the roles. Untested in
+  game which crewman he replaces when the attach points don't say.
+- **Horses.** 2 per chariot on hr1_warhorse_draught; the oxen on ox1_oxen_draught (oxen01, still refused for your own
+  model). Chariot horse stand-ins troy_gen_horse_imposter_light/_dark; the cavalry swap (man imposter on the horse,
+  horse imposter on the rider) confirmed as CA has it.
+- **Chariot body rows.** One model row (range 0) per engine, the model holding 4 LODs; wreck <model>_destroyed,
+  break-up <model>_destruct; articulated records phar_chariot_light/medium/heavy and phar_sea_chariot_oxen;
+  crew_attach (rider_attachment_point) empty and horse_attach ap_draughtposition on the engine row.
+Tests: phar_scan/test_realdata.py (33 checks, fakes shaped as these rows), kit check 40.

@@ -428,8 +428,8 @@ bone names and pose are only in the game's files), so it reads it from the game'
 
 1. In the unit editor, on a copied horsemen or chariot unit ("Rider and horse" / "Chariot and crew"), press
    **Copy CA's horse for Blender**: CA's horse (models, textures), `horse01.anim` and a `parts.json`.
-2. Panel 1: **Add Rig from Skeleton File**, pick that `horse01.anim`: the horse rig, bones where CA's horse has them,
-   becomes the Target Rig.
+2. Panel 1: **Add Pharaoh Horse Rig** (round 7, built in), or **Add Rig from Skeleton File** with that `horse01.anim`:
+   the horse rig, bones where CA's horse has them, becomes the Target Rig.
 3. **Import CA Model** with that `parts.json` (as reference), put your horse over CA's (move, scale), select it and
    **Weights from CA Body**: it bends like CA's horse.
 4. **Export Pharaoh Unit**: the model on horse01 (4 LODs), textures and a far-away stand-in (a cut-down copy; the
@@ -439,6 +439,25 @@ bone names and pose are only in the game's files), so it reads it from the game'
 
 Any other game skeleton file works the same way (the rig keeps the file's bone order, which is how a model names its
 bones). Retargeting Mixamo clips still needs the soldier rig; horse clips stay CA's.
+
+## Checked on CA's real chariots and horses (added by a separate AI, builder "realdata", round 7)
+
+Design and facts: docs/designs/realdata.md and the "Measured on CA's own files" sections of chariotbody.md and
+horse.md. Six real chariots and twelve real horse models were read (facts only; no CA file ships with the add-on).
+
+- **Add Pharaoh Horse Rig** (panel 1, under Add Rig from Skeleton File): the horse skeleton horse01 (99 bones) from
+  numbers the add-on now carries (`profiles/skeletons/horse01_rig.json`), the same rig Add Rig from Skeleton File builds
+  from CA's horse01.anim. Step 2 of "Your own horse" no longer needs the copied file.
+- **Chariot weights.** CA's chariots use 2 bone weights per vertex but store only the first; the second is 255 minus it.
+  Import CA Chariot and Import CA Model now read them so: the pole joint's blended vertices (about 1 %) keep their
+  split. Before, they came in wholly on one bone (or split wrong on the Hittite chariot). All six chariots now go
+  Import CA Chariot -> Export Chariot Body with every weight, bone, LOD distance and triangle count as CA's.
+- **Horse export.** A model on horse01 gets CA's horse distances 15 / 30 / 45 / 1000 m and CA's horse attach points;
+  CA's horse models round-trip on the built-in rig (bones and weights within 1/255). Weights from CA Body takes a
+  cavalry horse's coat (CA's "horse" slot) as the body, not its reins.
+- Check 40: always tests the one-byte blend rule and the built-in horse rig; with the new setting `CA_REAL_DIR` (the
+  folder the unit editor's Copy chariot / Copy CA's horse for Blender wrote) it round-trips every chariot and horse
+  found there (INFO when not set).
 
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 

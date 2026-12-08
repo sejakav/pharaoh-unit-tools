@@ -132,3 +132,33 @@ P0: M (editor S-M, add-on S). Risks and open questions:
   the scene has no table for (before, it silently read its bones as humanoid01s'); `_far_away` uses the cut-down
   copy for non-humanoid rigs (the shapes stand-in is a man's: it gave 24 triangles on a test quadruped).
 - Not built: a built-in horse01 rig (needs the PC's horse01.anim once), "Fit to CA's horse", horse clips (P1).
+
+## Measured on CA's own files (round 7, builder "realdata", a separate AI)
+horse01.anim (two identical copies) and 12 CA horse models from 6 horse looks, read from the user's game on 8 Dec 2026.
+**Confirmed.** 99 bones (the size formula was right). The 26 names from battle_skeletons are there; the rest: spine_0..2,
+neck_0..4, head, jaw, ear_left/right_0, eyelid_left/right_0, nose_0, tail_0..5, the legs (leg_*_0..2, foot_*, toe_*_0
+hind; clav_*, upperarm_*, lowerarm_*, hand_*, finger_middle_*_0/1 front), then armour and barding (armor_back_0,
+barding_back/front_*, chest_*, armor_chest_0) and a whole winged-horse set (wing_*, feather_* : 46-98). Bind pose:
+root 1.40 m up, head 1.84 m up and 0.78 m ahead of the origin, hooves 0.09 m up.
+**New facts.** CA's horse models use bones 0-44 only (body, legs, neck, head, tail; never the armour, barding or wing
+bones); 16-44 bones each. LODs 15 / 30 / 45 m and a last at 1000 m (armour, reins) or 10000 m (bare horses, manes);
+LOD0/1 weighted4, LOD2/3 weighted2; every model carries the attach block root, spine_1, spine_2, head, clav_left,
+clav_right. Triangles at LOD0: bare horse 3,852, mane-and-coat 3,956, armour 5,326-6,624, trappings 2,240-3,721,
+reins 1,636-7,186.
+Look slots: chariot horses [body, trappings] (Pharaoh), [body, Skin, trappings] (Troy heavy: the reins sit in "Skin"),
+[body, Skin] (Thracian); cavalry [reins, horse] and [horse, reins] (the coat in "horse").
+**What changed.**
+- Built-in rig: `profiles/skeletons/horse01_rig.json` (numbers only: names, parents, the bind pose as the file stores
+  it) and **Add Pharaoh Horse Rig** (panel 1). It builds exactly the rig Add Rig from Skeleton File builds from CA's file
+  (0.0 mm on all 99 heads and tails, same parents and order), so the copied horse01.anim is no longer needed.
+- Round trip on all 12 models (Import CA Model as your mesh on the built-in rig -> Export Pharaoh Unit): skeleton
+  horse01, bone indices in horse01's order, every vertex's bones and weights within 0.7/255 of CA's (each CA vertex
+  against our vertices at its place: CA has co-located vertices with different weights, up to 755 pairs on the reins).
+- Export on horse01 now uses CA's horse distances 15/30/45/1000 m (was the soldier's 10/20/30/500) and CA's horse attach
+  block (was the soldier's list cut to 5 names in another order). Shares stay the add-on's 100/55/27/12 % (CA's horses:
+  100/50-65/19-27/3-12 %).
+- Weights from CA Body: a cavalry look's coat is in the "horse" slot, which now counts as the body (before, with no
+  "body" slot, the reins were taken as a source too). Import CA Model as your mesh accepts the horse slot as Body.
+- Editor: your horse goes in CA's body or horse slot, keeping CA's slot name and order; every other slot (trappings,
+  Skin, reins) is emptied. Before, a [reins, horse] look got a new Body slot added after two emptied ones. The page
+  names the slot and what is emptied; messages point at Add Pharaoh Horse Rig.

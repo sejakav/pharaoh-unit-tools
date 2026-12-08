@@ -250,7 +250,7 @@ def weights(v: np.ndarray) -> np.ndarray:
 
     weighted2 (2 bones): only the FIRST weight byte counts; the second weight is 255 minus it. Measured on six of CA's
     Pharaoh chariots: blended vertices read e.g. bones (2, 25), bytes (127, 0) on five chariots and (191, 255) on the
-    Hittite one, whose unblended vertices also carry 255 in the second byte; only "second = 255 - first" makes all of
+    Hittite one, whose every vertex carries 255 (or 85) in the second byte; only "second = 255 - first" makes all of
     them sane. A file whose two bytes already sum to 255 (the add-on's own export) reads the same either way.
     weighted4 (4 bones): the four bytes, made to sum to 1 (CA's horses sum to 254-255)."""
     w = np.asarray(v["weight"]).astype(np.float64) / 255.0

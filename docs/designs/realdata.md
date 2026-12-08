@@ -14,7 +14,7 @@ builds in game, every guess is checked against CA's real files and corrected.
 ## 2. First measurement (enough to plan; the full list goes into the docs' "measured" sections)
 - **Chariot weights are one byte, not two.** CA's chariot vertices are weighted2 (vertex type 3, material 65). On the
   blended vertices (pole joint, about 1 % of them) the bytes read e.g. bones (2, 25), weights (127, 0): the second
-  weight byte is 0 on five chariots and 255 on the Hittite one (also on its unblended vertices). So the game takes
+  weight byte is 0 on five chariots and 255 (85 on a few) on every vertex of the Hittite one. So the game takes
   the second weight as 255 minus the first (0.50/0.50, 0.75/0.25, 0.90/0.10); the second byte is not read. Our
   import read both bytes: a blended vertex came in wholly on the first bone (5 chariots) or with the wrong split
   (Hittite). Export writes (w, 255 - w), right under either reading; kept.
