@@ -593,8 +593,9 @@ function animHtml(u) {
         : `CA's: ${a.count} clip${a.count === 1 ? '' : 's'} <span class="hint">(${a.clips.map(esc).join(', ')}${a.count > a.clips.length ? '…' : ''})</span>`;
       const kind = animKindNote(u, a, x);
       return `<div class="row"><label title="slot ${a.slot}">${esc(a.label)}</label><span style="flex:1">${what}${kind}</span>
+        <button data-aprev="${a.slot}" title="A short looping grey picture of the unit doing this action, made in Blender">Preview</button>
         <button data-aslot="${a.slot}">${u._aslot === a.slot ? 'Close' : 'Change…'}</button>${x ? ` <button data-areset="${a.slot}">Reset</button>` : ''}</div>`
-        + (u._aslot === a.slot ? animPicker(u, base, a) : '');
+        + aprevHtml(u, a) + (u._aslot === a.slot ? animPicker(u, base, a) : '');
     }).join('');
     return `<div class="row"><label>${esc(title)}</label><span style="flex:1">${acts.length} action${acts.length === 1 ? '' : 's'}${changed ? `, <b>${changed} changed</b>` : ''}</span>
       <button data-acat="${esc(c)}">${open ? 'Hide' : 'Show'}</button></div>${rowsH}`;
@@ -660,6 +661,75 @@ function wireAnim(u) {
     scheduleCheck(); if (f) { OWNCLIPS[f] = null; renderEditor(); loadOwnClips(f); } else renderEditor(); };
   const f = u.anim && u.anim.clips;
   if (f && !(f in OWNCLIPS)) { OWNCLIPS[f] = null; loadOwnClips(f); }
+  wireAprev(u, ANIMU[u.clone_from]);   // clip previews (separate AI, A4)
+}
+
+// ---------------- clip previews (added by a separate AI, see anim_preview.py, roadmap A4) ----------------
+// Each action that plays your own clip gets a short looping grey picture of the unit doing it, made in Blender in the
+// background (the page stays usable); any other action on demand (Preview). The blow's frames have a red border.
+const APREV = {};   // 'unit key|slot' -> {state: asking | working | ready | error | closed, id, info, error, pick}
+let aprevTimer = null;
+document.head.insertAdjacentHTML('beforeend', `<style>.aprev-spin{display:inline-block;width:12px;height:12px;border:2px solid #888;
+  border-top-color:transparent;border-radius:50%;animation:aprevspin 0.9s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes aprevspin{to{transform:rotate(360deg)}}</style>`);
+const aprevKey = (u, slot) => u.key + '|' + slot;
+function aprevHtml(u, a) {
+  const p = APREV[aprevKey(u, a.slot)];
+  if (!p || p.state === 'closed') return '';
+  const box = inner => `<div class="row" style="margin-left:24px;align-items:flex-start;gap:12px">${inner}
+    <button data-aprevclose="${a.slot}" title="Hide the preview">×</button></div>`;
+  const i = p.info || {};
+  if (p.state === 'asking' || p.state === 'working')
+    return box(`<span class="hint" style="flex:1"><span class="aprev-spin"></span>${p.state === 'asking' ? 'Gathering the unit…'
+      : `Making the preview of ${esc(i.clip || 'the clip')} in Blender (about half a minute; you can carry on meanwhile)…`}</span>`);
+  if (p.state !== 'ready') return box(`<span class="hint" style="flex:1">${esc(p.error || 'The preview could not be made.')}</span>`);
+  const hits = i.impacts || [];
+  const blow = hits.length ? `${hits.length > 1 ? `${hits.length} blows at ${hits.map(t => t.toFixed(2)).join(', ')} s` : `blow at ${hits[0].toFixed(2)} s`}:
+      the red-framed picture, held a moment; red marks on the strip below` : (/attack/.test(a.category) ? '<b>no blow</b> in its timing file' : '');
+  return box(`<img src="/api/anim/preview/img?id=${encodeURIComponent(p.id)}" width="180" height="240" alt="preview"
+      style="background:#ccc;border-radius:4px;image-rendering:auto">
+    <span class="hint" style="flex:1">${esc(i.clip || '')}${i.own ? ' (yours)' : " (CA's)"}, ${i.seconds} s${blow ? '; ' + blow : ''}.<br>
+      Played in place: the stripes move under the soldier at the clip's own pace, so feet that slide against them slide in battle.
+      ${i.count > 1 ? `<br><button data-aprevnext="${a.slot}">Next clip (${i.pick + 2 > i.count ? 1 : i.pick + 2} of ${i.count})</button>` : ''}</span>`);
+}
+async function aprevStart(u, slot, pick, auto) {
+  const k = aprevKey(u, slot);
+  if (auto && APREV[k] && APREV[k].state === 'closed') return;
+  APREV[k] = { state: 'asking', pick: pick || 0 };
+  renderEditor();
+  let r;
+  try { r = await api('/api/anim/preview', { spec: spec(), key: u.key, slot, pick: pick || 0 }); }
+  catch (e) { r = { state: 'error', error: e.message }; }
+  if (APREV[k] && APREV[k].state === 'closed') return;
+  APREV[k] = Object.assign(r, { pick: pick || 0 });
+  renderEditor();
+  aprevPoll();
+}
+function aprevPoll() {
+  if (aprevTimer || !Object.values(APREV).some(p => p.state === 'working')) return;
+  aprevTimer = setTimeout(async () => {
+    aprevTimer = null;
+    let changed = false;
+    for (const p of Object.values(APREV).filter(p => p.state === 'working' && p.id)) {
+      try { const r = await api('/api/anim/preview/status?id=' + encodeURIComponent(p.id));
+        if (r.state !== 'working') { Object.assign(p, r, { info: Object.assign({}, p.info, r.info) }); changed = true; } }
+      catch (e) { /* the editor may be busy with a check; ask again */ }
+    }
+    if (changed) renderEditor();
+    aprevPoll();
+  }, 1500);
+}
+function wireAprev(u, base) {
+  if (!u.key) return;
+  document.querySelectorAll('[data-aprev]').forEach(b => b.onclick = () => aprevStart(u, +b.dataset.aprev, 0));
+  document.querySelectorAll('[data-aprevclose]').forEach(b => b.onclick = () => { APREV[aprevKey(u, +b.dataset.aprevclose)] = { state: 'closed' }; renderEditor(); });
+  document.querySelectorAll('[data-aprevnext]').forEach(b => b.onclick = () => { const s = +b.dataset.aprevnext, p = APREV[aprevKey(u, s)] || {};
+    aprevStart(u, s, ((p.info && p.info.pick) || 0) + 1); });
+  if (!base || base.error || !u._aopen) return;   // your clips in the open group: previewed without asking
+  const ch = animSlots(u);
+  const want = base.actions.filter(a => a.category === u._aopen && ch[a.slot] && ch[a.slot].own && !APREV[aprevKey(u, a.slot)]);
+  want.forEach(a => { APREV[aprevKey(u, a.slot)] = { state: 'asking', pick: 0 }; });   // one request at a time
+  if (want.length) (async () => { for (const a of want) await aprevStart(u, a.slot, 0, true); })();
 }
 
 // ---------------- the shared library folder (roadmap A3, added by a separate AI, builder ux) ----------------

@@ -45,6 +45,26 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - `packindex.py`: reads pack file lists (PFH5/PFH6), following RPFM's reader.
 - `assets.py`: the file and model-chain checks, with a built-in self-test that plants broken references.
 
+## Unit editor: previews and checks before building (added by a separate AI, roadmap A4 and A7)
+
+- **Preview** (section 10, beside each action): a short looping grey picture of the unit doing that action, 240x320
+  at 10 frames a second, made in Blender (the one that renders unit cards) in the background while you carry on.
+  Actions that play your own clips get one by themselves when you open their group; any other action on request.
+  The clip is the one the build puts in the unit's table (yours after speed matching), with the blows of its timing
+  file: the blow's picture has a red border and stays a moment longer, and red marks on the strip along the bottom
+  show where the blows fall. The soldier is played in place over a ground of stripes that moves at the clip's own
+  pace, so feet that slide against the stripes slide in battle. Previews are kept in `out/previews/`, named after
+  everything that went into them, and made again only when the unit, its clips or the renderer change.
+  Files: `anim_preview.py` (jobs, cache, background), `anim_png.py` (the animated PNG, standard library only),
+  `card_render_blender.py` (the job kind `clip`). `py test_anim_preview.py <parts folder> <skeleton.anim>
+  <clip.anim>` tests the Blender side on its own.
+- **Checks before building** (`unit_checks.py`): plain warnings in the check list, with what to do, for each new
+  unit that plays your clips or has your art: a walk or run made in place or played much faster or slower than
+  made, feet slipping while planted (against CA's clip in that action), hands or legs through the shield or kilt
+  (numbers the Blender add-on writes into clips.json), an attack without a blow or with a guessed blow far from
+  CA's, a death that doesn't fall clearly or doesn't end low, and what the add-on's look report and detail-level
+  check found (`unit_checks.json` in the art folder). Warnings never block a build.
+
 ## Known limits
 
 Direct references only (variant to model chain not followed yet). Art files live in game packs, not the

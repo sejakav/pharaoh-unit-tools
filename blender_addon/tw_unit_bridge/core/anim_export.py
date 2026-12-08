@@ -32,6 +32,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 from .skirt_clear import skirt_clear
 from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summary as cloth_summary   # D5, separate AI
+from . import clip_checks   # A7 (separate AI)
 
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -405,6 +406,7 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
                                      role=role_of(Path(out_path).stem) if role is None else role)
         info["pads"] = pad_follow(bones, frames, bind, keep=keyed & set(PAD_BONES))
         info["cloth_note"] = cloth_summary(info["cape"], info["pads"])
+    info["checks"] = clip_checks.measure(bones, frames)   # A7 (separate AI): shield and kilt, for the unit editor
     role = role_of(Path(out_path).stem) if role is None else role
     if role == "death":   # v0.7.0 (A1): which way it falls, for the editor's death actions
         info["fall"] = fall_direction(bones, frames)
@@ -522,6 +524,8 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["returned_m"] = round(info["returned_m"], 3)
         if info.get("fall"):   # v0.7.0
             old[f]["fall"] = info["fall"]
+        if info.get("checks"):   # A7 (separate AI): what goes through the shield or the kilt
+            old[f]["checks"] = info["checks"]
         if info.get("weapon"):   # v0.7 (D1, separate AI): the weapon bones it holds and their docking, for timing files
             old[f]["weapon"] = info["weapon"]
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
