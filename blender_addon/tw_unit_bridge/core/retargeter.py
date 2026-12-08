@@ -186,6 +186,8 @@ def retarget_action_to_tw_rig(
     finally:
         scene.frame_set(orig_frame)
     new_action.use_frame_range = True  # the clip's own range, so exporters and the timeline use exactly it
+    if prop_follow:   # v0.7 (D1, separate AI): which weapon set the clip was baked with, for clips.json
+        new_action["tw_weapon_set"] = weapon_set or ""
     new_action.frame_start, new_action.frame_end = tgt_first, tgt_first + n_frames - 1
 
     return {

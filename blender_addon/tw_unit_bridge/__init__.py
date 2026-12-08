@@ -538,6 +538,8 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
             info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return)
+            if "tw_weapon_set" in act:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor's timing files
+                info["weapon"] = weapon_sets.clip_weapon(_profile(props), act["tw_weapon_set"])
             anim_export.write_clips_list(folder, [info])
         except Exception as exc:
             self.report({"ERROR"}, f"Export failed: {exc}")

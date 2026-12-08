@@ -380,6 +380,8 @@ def write_clips_list(folder, infos: list) -> Path:
                           impact_root=[round(x, 5) for x in info["impact_root"]])
         if info.get("returned_m"):
             old[f]["returned_m"] = round(info["returned_m"], 3)
+        if info.get("weapon"):   # v0.7 (D1, separate AI): the weapon bones it holds and their docking, for timing files
+            old[f]["weapon"] = info["weapon"]
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")

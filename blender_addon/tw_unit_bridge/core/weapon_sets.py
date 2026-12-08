@@ -321,3 +321,36 @@ def place_props(frames: list[dict], follow: dict, rules: dict, fps: float = 20.0
         for k, m in enumerate(placed):
             out[k][prop] = m
     return out, notes
+
+
+HAND_DOCKS = {"hand_right": ("DOCK_EQPT_RHAND", "RHAND_POSE"), "hand_left": ("DOCK_EQPT_LHAND", "LHAND_POSE")}
+GRIP_POSE = 3      # AssetEditor's KnownPoseId: 0 RELAX, 1 FLAT, 2 CLENCH, 3 GRIP, 4 HALF_OPEN, 5 THUMB_GRIP, 6-9 CUSTOM
+
+
+def clip_weapon(profile: dict, set_key: str) -> dict:
+    """v0.7 (D1, separate AI). What a clip baked with this set holds, for the unit editor's timing files (clips.json):
+    {'set', 'bones': {weapon bone: hand}, 'dock': {DOCK_EQPT_RHAND/LHAND: prop id}, 'hand_poses': {RHAND_POSE/
+    LHAND_POSE: pose id}, 'two_handed'}. Dock prop ids are 1-based (be_prop_N is N + 1), as in CA's timing files.
+    Only bones held at a measured grip count; a set without any gives {}."""
+    try:
+        ws = get_set(profile, set_key)
+    except ValueError:
+        return {}
+    bones, dock, poses, two = {}, {}, {}, False
+    for prop, rule in ws.get("follow", {}).items():
+        hand = rule.get("hand", "")
+        if "grip" not in rule or hand not in HAND_DOCKS or not prop.startswith("be_prop_"):
+            continue
+        bones[prop] = hand
+        dock[HAND_DOCKS[hand][0]] = int(prop.rsplit("_", 1)[1]) + 1
+        poses[HAND_DOCKS[hand][1]] = GRIP_POSE
+        if rule.get("two_hand"):
+            two = True
+            poses[HAND_DOCKS.get(rule["two_hand"].get("other", "hand_left"), HAND_DOCKS["hand_left"])[1]] = GRIP_POSE
+    if not bones:
+        return {}
+    table = ws.get("docking", {})
+    for k in list(dock) + list(poses):
+        if k in table:
+            (dock if k.startswith("DOCK") else poses)[k] = table[k]
+    return {"set": set_key, "bones": bones, "dock": dock, "hand_poses": poses, "two_handed": two}

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import bpy
 
-from . import anim_export, gltf_exporter, profile_loader, retargeter, rig_aligner
+from . import anim_export, gltf_exporter, profile_loader, retargeter, rig_aligner, weapon_sets
 
 SUPPORTED_EXTS = {".fbx", ".glb", ".gltf"}
 _TRACKED = ("objects", "meshes", "armatures", "materials", "images", "textures", "node_groups",
@@ -103,6 +103,8 @@ def batch_retarget_folder(
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",
                                                     attacks_return=attacks_return)
+                    if props_follow_hands:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor
+                        info["weapon"] = weapon_sets.clip_weapon(profile, weapon_set)
                     res["anim"] = info
                 results.append(res)
             except Exception as exc:  # keep going; report per clip
