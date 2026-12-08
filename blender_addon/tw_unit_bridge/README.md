@@ -78,6 +78,30 @@ generated rig's DEF bones), CMU-style BVH mocap, or a rig with meaningless bone 
 - Rest-pose matching now decides what a limb is from the game skeleton, so rigs whose own tree differs from
   Mixamo's (Biped thighs on the spine, deform-only Rigify) no longer tilt the body. Mixamo results are unchanged.
 
+## Charge attacks and several blows (added by a separate AI, v0.7, roadmap D2 and D3)
+
+- **Leaping charge attacks.** An attack whose soldier ends 1 m or more forward (Mixamo's sword-and-shield attack
+  leaps 3.3 m) is now written twice: `<name>_jump.anim` keeps the leap (role `jump attack`), and `<name>.anim` has
+  the travel taken off as before (role `attack`). CA's jumping (charge) attacks all travel 2.5 to 4.4 m, and feet
+  slide 0.3 m with the leap kept against 1.6 m with it taken off. The unit editor puts `_jump` clips in CA's
+  jumping attacks (slots 530-533) and the in-place one in the standing attacks. A name with jump, leap, lunge or
+  "charge attack" also makes a clip a `jump attack`; its travel is kept.
+- **Several blows.** Every marker whose name starts with IMPACT is a blow: duplicate the IMPACT marker (Blender
+  names the copy IMPACT.001) for a second swing. The one named IMPACT is the main blow. `clips.json` gets
+  `impacts` (seconds), `impact_roots`, `main` and `travel_m`; `impact` stays the main blow for older editors. The
+  unit editor fits CA's timing piecewise through every blow; a blow CA's clip has no partner for gets a copy of CA's
+  damage point and swing sounds.
+- **Guess Impacts** (the Guess button beside Mark Impact Here) puts the guessed blows on the timeline as IMPACT,
+  IMPACT.001... markers, so you can see them, drag them or delete one. The guess now follows the weapon set's own
+  weapon bone (be_prop_0 for two-handed and spear sets) and skips the first and last 0.1 s: on CA's 55 attacks the
+  median error went from 0.056 s to 0.041 s, and 46 of 55 are within 0.1 s (36 before). A second blow counts when
+  it swings at least 65% as fast as the main one, is at least 0.5 s from it, the weapon slows down in between, and
+  it moves forward or down (a wind-up goes back and up). A kick is not found; mark it yourself.
+- Check 23 tests the markers, the `_jump` copy and Guess Impacts. The unit editor's side has its own test,
+  `py test_anim_timing.py` in phar_scan, run on the samples "Extract animation samples.bat" writes: every CA timing
+  file reads and writes back byte for byte, and blows pair as described. Not yet tested in game: whether a second
+  IMPACT_POS deals damage or only plays the hit.
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.

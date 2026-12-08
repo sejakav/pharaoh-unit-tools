@@ -573,7 +573,8 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         folder.mkdir(parents=True, exist_ok=True)
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
-            info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return)
+            info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return,
+                                             weapon_bone=anim_export.weapon_bone_for(_profile(props), props.weapon_set))
             if "tw_weapon_set" in act:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor's timing files
                 info["weapon"] = weapon_sets.clip_weapon(_profile(props), act["tw_weapon_set"])
             anim_export.write_clips_list(folder, [info])
@@ -582,6 +583,10 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
             return {"CANCELLED"}
         miss = f"; bones the rig lacks kept their bind pose: {', '.join(info['missing'][:4])}" if info["missing"] else ""
         hit = (f"; blow lands at {info['impact']:.2f} s ({info['impact_how']})" if "impact" in info else "")
+        if len(info.get("impacts", [])) > 1:   # v0.7 (D3, separate AI)
+            hit = f"; {len(info['impacts'])} blows at {', '.join(f'{x:.2f}' for x in info['impacts'])} s ({info['impact_how']})"
+        if info.get("jump"):   # v0.7 (D2, separate AI)
+            hit += f"; also {Path(info['jump']['path']).name}, its {info['jump']['travel_m']:.1f} m leap kept (role: jump attack)"
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
         self.report({"WARNING"} if miss else {"INFO"},
                     f"Wrote {name}.anim: {info['frames']} frames, {info['seconds']:.2f} s, travels {info['speed']:.2f} m/s "
@@ -608,6 +613,37 @@ class TWBRIDGE_OT_mark_impact(bpy.types.Operator):
         act.pose_markers.new(anim_export.IMPACT_MARKER).frame = context.scene.frame_current
         secs = (context.scene.frame_current - act.frame_range[0]) / anim_export.FPS
         self.report({"INFO"}, f"Impact marked at frame {context.scene.frame_current} ({secs:.2f} s into {act.name}).")
+        return {"FINISHED"}
+
+
+class TWBRIDGE_OT_guess_impacts(bpy.types.Operator):
+    """Added by a separate AI (v0.7, roadmap D3)."""
+    bl_idname = "tw_bridge.guess_impacts"
+    bl_label = "Guess Impacts"
+    bl_description = ("Put markers where the blows seem to land (IMPACT, then IMPACT.001 for a second blow...), from "
+                      "the fastest swings of the weapon set's weapon. Drag or delete them on the timeline if a guess "
+                      "looks wrong; the export uses the markers")
+
+    def execute(self, context):
+        props = context.scene.tw_bridge
+        arm = props.target_armature
+        act = arm.animation_data.action if arm and arm.animation_data else None
+        if act is None:
+            self.report({"ERROR"}, "The Target Rig (TW) needs an active action.")
+            return {"CANCELLED"}
+        bones, frames, _info = anim_export.sample_action(context, arm, act)
+        ks, main = anim_export.guess_impacts(bones, frames, anim_export.weapon_bone_for(_profile(props), props.weapon_set))
+        if not ks:
+            self.report({"WARNING"}, "No blow found (the rig has no weapon bone, or the clip is too short).")
+            return {"CANCELLED"}
+        for m in [m for m in act.pose_markers if m.name.strip().upper().startswith(anim_export.IMPACT_MARKER)]:
+            act.pose_markers.remove(m)
+        f0 = int(round(act.frame_range[0]))
+        order = [main] + [i for i in range(len(ks)) if i != main]     # the main blow is IMPACT, the others IMPACT.001...
+        for n, i in enumerate(order):
+            act.pose_markers.new(anim_export.IMPACT_MARKER if n == 0 else f"{anim_export.IMPACT_MARKER}.{n:03d}").frame = f0 + int(ks[i] + 0.5)
+        self.report({"INFO"}, f"{len(ks)} blow{'s' if len(ks) > 1 else ''} marked at "
+                              f"{', '.join(f'{k / anim_export.FPS:.2f}' for k in ks)} s; the main one is IMPACT.")
         return {"FINISHED"}
 
 
@@ -1248,6 +1284,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
         if props.game == "PHARAOH":   # v0.6.0
             row = box.row(align=True)
             row.operator("tw_bridge.mark_impact", icon="MARKER_HLT")
+            row.operator("tw_bridge.guess_impacts", text="Guess", icon="MARKER")   # v0.7 (D3)
             row.prop(props, "attacks_return", text="Attacks Return")
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
 
@@ -1382,6 +1419,7 @@ CLASSES = (
     TWBRIDGE_OT_export_pharaoh_anim,
     TWBRIDGE_OT_add_pharaoh_rig,
     TWBRIDGE_OT_mark_impact,
+    TWBRIDGE_OT_guess_impacts,
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

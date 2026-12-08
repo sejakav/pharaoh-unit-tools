@@ -234,6 +234,14 @@ def apply_clip(context, arm, clip: dict, name: str):
 
 IMPACT_MARKER = "IMPACT"
 WEAPON_BONE = "be_prop_1"      # the right hand's weapon in Pharaoh's one-hand sets
+# D2/D3 (v0.7, separate AI, design notes/d23): several blows, the weapon set's own bone, travelling attacks
+JUMP_ROLE = "jump attack"
+JUMP_MIN_M = 1.0               # an attack whose root ends this far forward is a jumping (charge) attack
+EDGE_S = 0.10                  # the guess skips the clip's first and last 0.1 s (where the game blends clips)
+PEAK_SHARE = 0.65              # another blow swings at least this share of the main blow's speed,
+MIN_GAP_S = 0.5                # ... at least this long after or before every other blow,
+DIP_SHARE = 0.3                # ... with the weapon slowing below this share of the slower of the two in between,
+TOWARD_MIN = 0.25              # ... and moving forward or down ((forward - up) / speed), not back and up (a wind-up)
 
 
 def _worlds(bones, fr):
@@ -245,26 +253,87 @@ def _worlds(bones, fr):
     return {n: W[i] for i, (n, _p) in enumerate(bones)}
 
 
+def impact_markers(action) -> list:
+    """D3 (separate AI): every pose marker whose name starts with IMPACT (Blender names copies IMPACT.001 and so on),
+    in time order: [(frame, name)]."""
+    return sorted((m.frame, m.name) for m in getattr(action, "pose_markers", [])
+                  if m.name.strip().upper().startswith(IMPACT_MARKER))
+
+
+def weapon_bone_for(profile: dict, weapon_set: str) -> str:
+    """D3 (separate AI): the weapon set's own weapon bone (its right_weapon slot; be_prop_0 for two-handed and spear
+    sets), or WEAPON_BONE when the set has none."""
+    try:
+        from . import weapon_sets
+        return weapon_sets.slot_bone(profile, weapon_set, "right_weapon") or WEAPON_BONE
+    except (ValueError, KeyError, TypeError):
+        return WEAPON_BONE
+
+
+def _weapon_track(bones, frames, bone):
+    """The weapon bone's place against the soldier's root, every frame (game axes)."""
+    rel = []
+    for fr in frames:
+        W = _worlds(bones, fr)
+        rel.append((W["animroot"].inverted() @ W[bone]).to_translation())
+    return rel
+
+
+def guess_impacts(bones, frames, weapon_bone=None) -> tuple[list, int]:
+    """D3 (separate AI): (fractional frames of each blow in time order, index of the main blow), or ([], 0).
+    The main blow is the middle of the step where the weapon moves fastest against the root, in the first 80% of the
+    clip, skipping its first and last EDGE_S. Another fast swing is a blow too when it is PEAK_SHARE as fast, MIN_GAP_S
+    away from every other blow, the weapon slows below DIP_SHARE in between, and it moves forward or down. Measured on
+    CA's 55 attacks with impacts: median error 0.041 s, 46 within 0.1 s; both blows of CA's two-blow clip found."""
+    names = [n for n, _p in bones]
+    bone = weapon_bone if weapon_bone in names else WEAPON_BONE
+    if bone not in names or "animroot" not in names or len(frames) < 4:
+        return [], 0
+    rel = _weapon_track(bones, frames, bone)
+    sp = [(rel[i + 1] - rel[i]).length * FPS for i in range(len(rel) - 1)]
+    n = len(sp)
+    e = min(int(EDGE_S * FPS), max(0, n // 4))
+    last = max(e + 1, int((n + 1) * 0.8))
+    main = max((sp[i], i) for i in range(e, min(last, n)))[1]
+    top = sp[main]
+    sm = [(sp[max(0, i - 1)] + 2 * sp[i] + sp[min(n - 1, i + 1)]) / 4 for i in range(n)]
+    edge = max(1, e)
+    peaks = [i for i in range(edge, n - edge) if sm[i] >= sm[i - 1] and sm[i] >= sm[i + 1]]
+    got = [main]
+    for i in sorted(peaks, key=lambda i: -sm[i]):
+        k = max(range(max(0, i - 1), min(n, i + 2)), key=lambda q: sp[q])      # the fastest raw step there
+        if top <= 0 or sp[k] < PEAK_SHARE * top or any(abs(k - j) < MIN_GAP_S * FPS for j in got):
+            continue
+        if any(min(sm[min(k, j):max(k, j) + 1]) > DIP_SHARE * min(sp[k], sp[j]) for j in got):
+            continue
+        d = rel[k + 1] - rel[k]
+        if (d.z - d.y) / max(d.length, 1e-6) < TOWARD_MIN:      # game axes: +z forward, +y up
+            continue
+        got.append(k)
+    got.sort()
+    return [k + 0.5 for k in got], got.index(main)
+
+
+def impact_frames(action, bones, frames, frame_start, weapon_bone=None) -> tuple[list, int, str]:
+    """D3 (separate AI): (frames into `frames` of each blow, in time order; the main blow's index; 'marked' or
+    'guessed'). Markers named IMPACT, IMPACT.001... win: the one named exactly IMPACT is the main blow, else the
+    first. Without markers the blows are guessed (guess_impacts)."""
+    marks = impact_markers(action)
+    if marks:
+        ks = [max(0, min(len(frames) - 1, int(round(f - frame_start)))) for f, _n in marks]
+        main = next((i for i, (_f, n) in enumerate(marks) if n.strip().upper() == IMPACT_MARKER), 0)
+        return ks, main, "marked"
+    ks, main = guess_impacts(bones, frames, weapon_bone)
+    return ks, main, "guessed" if ks else ""
+
+
 def impact_frame(action, bones, frames, frame_start):
     """(frame into frames, may be fractional; 'marked' or 'guessed'). A pose marker named IMPACT on the action wins;
     else the middle of the step where the weapon moves fastest against the soldier's root, in the first 80% of the
-    clip. On CA's hu1_sws_attack_01 that guess is frame 16.5, CA's own impact 16.6 (0.828 s)."""
-    for m in getattr(action, "pose_markers", []):
-        if m.name.strip().upper() == IMPACT_MARKER:
-            return max(0, min(len(frames) - 1, int(round(m.frame - frame_start)))), "marked"
-    names = [n for n, _p in bones]
-    if len(frames) < 4:
-        return None, ""
-    worlds = [_worlds(bones, fr) for fr in frames]
-    for bone in (WEAPON_BONE, "be_prop_0"):   # v0.7 (D1, separate AI): two-handed weapons are on be_prop_0
-        if bone not in names:
-            continue
-        rel = [(W["animroot"].inverted() @ W[bone]).to_translation() for W in worlds]
-        last = max(2, int(len(frames) * 0.8))
-        speeds = [((rel[i + 1] - rel[i]).length, i) for i in range(1, last)]
-        if max(speeds)[0] > 1e-5:   # a weapon bone the clip does not move (not held) tells nothing
-            return max(speeds)[1] + 0.5, "guessed"
-    return None, ""
+    clip. On CA's hu1_sws_attack_01 that guess is frame 16.5, CA's own impact 16.6 (0.828 s).
+    Since v0.7 (D3) the main blow of impact_frames, kept for older callers."""
+    ks, main, how = impact_frames(action, bones, frames, frame_start)
+    return (ks[main], how) if ks else (None, "")
 
 
 def fall_direction(bones, frames) -> str:
@@ -314,10 +383,14 @@ def keyed_bones(action) -> set:
 
 
 def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=True, role=None,
-                  attacks_return=True) -> dict:
+                  attacks_return=True, weapon_bone=None) -> dict:
     """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
     None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
-    where they start."""
+    where they start.
+    v0.7 (D2/D3, separate AI): every blow (markers IMPACT, IMPACT.001..., or guessed with weapon_bone, the weapon
+    set's own bone) goes into info['impacts']; an attack whose root ends JUMP_MIN_M or more forward is also written
+    as <name>_jump.anim with its travel kept, role 'jump attack' (info['jump'], the same keys); a 'jump attack'
+    (by name) keeps its travel."""
     bones, frames, info = sample_action(context, arm, action, skeleton)
     if skirt:   # D4: the kilt's back panel kept out of the legs, unless the action keys it itself
         keep = keyed_bones(action) & set(SKIRT_PANEL)
@@ -326,14 +399,43 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
     role = role_of(Path(out_path).stem) if role is None else role
     if role == "death":   # v0.7.0 (A1): which way it falls, for the editor's death actions
         info["fall"] = fall_direction(bones, frames)
-    marked = any(m.name.strip().upper() == IMPACT_MARKER for m in getattr(action, "pose_markers", []))
-    if role == "attack" or marked:
+    marked = bool(impact_markers(action))
+    if role in ("attack", JUMP_ROLE) or marked:
+        ks, main, how = impact_frames(action, bones, frames, int(round(action.frame_range[0])), weapon_bone)
+        fwd, along = _forward_travel(frames)
+        if role == "attack" and fwd >= JUMP_MIN_M and fwd >= 0.7 * along:   # D2: a travelling attack, kept as a leap
+            jump = dict(info, role=JUMP_ROLE, travel_m=fwd)
+            jump_path = Path(out_path).with_name(Path(out_path).stem + "_jump.anim")
+            _blows(jump, frames, ks, main, how)
+            info["jump"] = _write_info(jump, skeleton, bones, frames, jump_path)
         if attacks_return and role == "attack":
             info["returned_m"] = end_at_start(frames)
-        k, how = impact_frame(action, bones, frames, int(round(action.frame_range[0])))
-        if k is not None:
-            t, q = frames[min(len(frames) - 1, int(k + 0.5))][0]
-            info.update(impact=k / FPS, impact_how=how, impact_root=[*t, *q])
+        _blows(info, frames, ks, main, how)
+    return _write_info(info, skeleton, bones, frames, out_path)
+
+
+def _forward_travel(frames) -> tuple[float, float]:
+    """D2 (separate AI): (metres the root ends forward of its start (+z), metres along the ground in all)."""
+    if len(frames) < 2:
+        return 0.0, 0.0
+    t0, t1 = frames[0][0][0], frames[-1][0][0]
+    return t1[2] - t0[2], math.hypot(t1[0] - t0[0], t1[2] - t0[2])
+
+
+def _blows(info, frames, ks, main, how):
+    """D3 (separate AI): the blows into info: impacts (seconds), impact_roots (the root there, for the game's
+    IMPACT_POS), main, travel_m; impact / impact_root stay the main blow (for older unit editors)."""
+    if not ks:
+        return
+    roots = []
+    for k in ks:
+        t, q = frames[min(len(frames) - 1, int(k + 0.5))][0]
+        roots.append([*t, *q])
+    info.update(impact=ks[main] / FPS, impact_how=how, impact_root=roots[main], impacts=[k / FPS for k in ks],
+                impact_roots=roots, main=main, travel_m=max(0.0, _forward_travel(frames)[0]))
+
+
+def _write_info(info, skeleton, bones, frames, out_path) -> dict:
     size = write_anim(out_path, skeleton, bones, frames, FPS)
     root = [fr[0][0] for fr in frames]
     travel = math.dist(root[0], root[-1]) if len(root) > 1 else 0.0
@@ -359,9 +461,17 @@ def safe(name: str) -> str:
     return keep.strip("_") or "clip"
 
 
+JUMP_WORDS = ("jump", "leap", "lunge")   # D2 (separate AI): with an attack word, a jumping (charge) attack
+
+
 def role_of(name: str) -> str:
     n = name.lower()
-    return next((role for role, words in ROLES if any(w in n for w in words)), "")
+    role = next((role for role, words in ROLES if any(w in n for w in words)), "")
+    spaced = n.replace("_", " ")
+    if ("lunge" in n or "charge attack" in spaced
+            or (role == "attack" and any(w in n for w in JUMP_WORDS))):   # D2: 'charge attack' would read as attack
+        return JUMP_ROLE
+    return role
 
 
 def role_by_travel(info: dict) -> str:
@@ -383,9 +493,10 @@ def write_clips_list(folder, infos: list) -> Path:
             old = {c["file"]: c for c in json.loads(path.read_text(encoding="utf-8")).get("clips", [])}
         except (ValueError, KeyError):
             old = {}
+    infos = [x for info in infos for x in ([info] + ([info["jump"]] if info.get("jump") else []))]   # D2: _jump copies
     for info in infos:
         f = Path(info["path"]).name
-        role = old.get(f, {}).get("role") or role_of(Path(f).stem) or role_by_travel(info)
+        role = old.get(f, {}).get("role") or info.get("role") or role_of(Path(f).stem) or role_by_travel(info)
         if role in ("walk", "run", "charge") and info.get("direction") != "forward":
             role = ""      # a walk backwards or sideways is not the unit's walk
         old[f] = {"file": f, "name": Path(f).stem, "seconds": round(info["seconds"], 3), "frames": info["frames"],
@@ -393,6 +504,11 @@ def write_clips_list(folder, infos: list) -> Path:
         if "impact" in info:   # v0.6.1: when the blow lands, and the root there (for the game's IMPACT_POS)
             old[f].update(impact=round(info["impact"], 3), impact_how=info["impact_how"],
                           impact_root=[round(x, 5) for x in info["impact_root"]])
+            if "impacts" in info:   # v0.7 (D3, separate AI): every blow, the main one's index, the forward travel
+                old[f].update(impacts=[round(x, 3) for x in info["impacts"]], main=info["main"],
+                              impact_roots=[[round(x, 5) for x in r] for r in info["impact_roots"]])
+        if "travel_m" in info:   # v0.7 (D2): how far the root ends forward of its start
+            old[f]["travel_m"] = round(info["travel_m"], 3)
         if info.get("returned_m"):
             old[f]["returned_m"] = round(info["returned_m"], 3)
         if info.get("fall"):   # v0.7.0

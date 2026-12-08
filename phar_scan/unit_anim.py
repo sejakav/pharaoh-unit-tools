@@ -38,9 +38,10 @@ TABLES = 'animations/animation_tables/animation_tables.animpack'
 GENERATED = {}          # table key -> .frg bytes built this run (the card renderer finds the stand pose there)
 OWN_FILES = {}          # game path -> .anim bytes of the units' own clips built this run (the card renderer reads them)
 CATEGORIES = (('stand', 'Standing'), ('idle', 'Idles'), ('walk', 'Walking'), ('run', 'Running'), ('charge', 'Charging'),
-              ('attack', 'Attacks'), ('death', 'Deaths'), ('celebrat', 'Celebrating'), ('', 'Other'))
+              ('jump attack', 'Charge attacks (jumping)'), ('attack', 'Attacks'), ('death', 'Deaths'), ('celebrat', 'Celebrating'), ('', 'Other'))
 MAIN = {'stand', 'idle', 'walk', 'run', 'charge', 'attack', 'death', 'celebrat'}
 CATEGORY_ORDER = ('death', 'celebrat', 'attack', 'charge', 'run', 'walk', 'idle', 'stand')   # first word found wins
+JUMP_ATTACK = 'jump attack'   # D2 (separate AI): CA's jumping (charge) attacks, slots 530-533 and 513; the role too
 
 
 # ---------------------------------------------------------------- the formats
@@ -162,6 +163,8 @@ class Tables:
             names = [clip_name(r['anim']) for r in rs]
             label = action_label(names[0])
             cat = next((c for c in CATEGORY_ORDER if c in label), '')
+            if 'jumping' in names[0].lower():   # D2: CA's jumping attacks travel 2.5 to 4.4 m; their own category
+                cat = JUMP_ATTACK
             out.append({'slot': slot, 'label': label, 'category': cat, 'count': len(rs), 'clips': names[:4]})
         return out
 
@@ -197,6 +200,8 @@ def action_label(clip):
     """'hu1_sws_run_01_slow' -> 'run slow': CA's file name without the skeleton and weapon prefixes and numbers."""
     words = clip.lower().split('_')
     k = next((i for i, w in enumerate(words[:4]) if w in ACTION_WORDS), min(2, len(words) - 1))
+    # D2 (separate AI): 'moving attack' (slots 525-527) and 'jumping attack' (530-533), not plain 'attack'
+    k = next((i for i, w in enumerate(words[:5]) if w in ('moving', 'jumping') and words[i + 1:i + 2] == ['attack']), k)
     words = [w for w in words[k:] if not w.isdigit()]
     return ' '.join(words) or clip
 
@@ -271,28 +276,63 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
                 parsed[field] = (path, anim_meta.read(files.read(path)))
             except (ValueError, struct.error, UnicodeDecodeError) as exc:
                 raise uc.Problem(f'{key}: could not read the timing file {path} of the clip it replaces ({exc})')
-    hit = next((anim_meta.impact(m) for _p, m in parsed.values() if anim_meta.impact(m)), None)
-    ca_hit = hit[0] if hit and hit[0] > 1e-6 else None   # 0/0 means 'the whole clip' (deaths), not a blow at the start
-    our_hit = info.get('impact')
-    if ca_hit is not None and our_hit is None:
-        log.setdefault('notes', []).append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark "
-                                           f"Impact Here); the blow of {clip_name(template['anim'])} was stretched to "
-                                           f"{ca_hit * our_len / ca_len:.2f} s")
+    # D3 (separate AI): every blow of CA's and of yours, paired; times stretch piecewise between the pairs
+    hold = next((fld for fld, (_p, m) in parsed.items() if anim_meta.impacts(m)), None)
+    ca_hits = [t for t, _e in anim_meta.impacts(parsed[hold][1])] if hold else []
+    our_hits = list(info.get('impacts') or ([info['impact']] if info.get('impact') is not None else []))
+    main = info.get('main', 0) if info.get('impacts') else 0
+    notes = log.setdefault('notes', [])
+    ca_name = clip_name(template['anim'])
+    if ca_hits and not our_hits:
+        notes.append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark Impact Here); the blow "
+                     f"of {ca_name} was stretched to {ca_hits[0] * our_len / ca_len:.2f} s")
+    ahead = None   # (yours, CA's): metres from the start to where the main blow lands
+    if ca_hits and our_hits:
+        m = parsed[hold][1]
+        other = next((mm for fld, (_p, mm) in parsed.items() if fld != hold), None)
+        _f, pairs, rep = anim_meta.retime_blows(m, ca_len, our_len, our_hits, main, snd=other)
+        roots = {}
+
+        def root(which, t):
+            if (which, t) not in roots:
+                roots[(which, t)] = _root_at(ca_anim if which == 'ca' else data, t)
+            return roots[(which, t)]
+        main_e = next((e for _c, ot, e in rep['moved'] if ot == our_hits[main]), rep['moved'][0][2] if rep['moved'] else None)
+        for ca_t, our_t, e in rep['moved'] + rep['added']:   # each blow lands at the same place against the root
+            before = anim_meta.vector(e)
+            anim_meta.set_vector(e, _move_impact(before, root('ca', ca_t), root('ours', our_t)))
+            if e is main_e:
+                after = anim_meta.vector(e)
+                ahead = (math.hypot(after[0], after[2]), math.hypot(before[0], before[2]))
+        if rep['dropped'] or rep['added'] or len(our_hits) > 1:
+            notes.append(f"Animations: {stem} has {len(our_hits)} blow{'s' if len(our_hits) > 1 else ''}, {ca_name} "
+                         f"{len(ca_hits)}" + (f"; {rep['dropped']} of CA's left out" if rep['dropped'] else '')
+                         + (f"; {len(rep['added'])} of yours copy CA's nearest blow (where it lands"
+                            f"{', and ' + str(rep['sounds']) + ' whoosh/hit sounds' if rep['sounds'] else ''})"
+                            if rep['added'] else ''))
+    else:
+        for _p, m in parsed.values():
+            anim_meta.retime(m, ca_len, our_len)
+    _kind_note(notes, stem, slot, ca_name, info, ahead)
     fields, out = {}, {}
-    ca_root = our_root = None
     for field, (path, m) in parsed.items():
-        anim_meta.retime(m, ca_len, our_len, ca_hit, our_hit)
-        if ca_hit is not None and our_hit is not None:
-            for e in m['entries']:
-                if e['tag'] in ('IMPACT_POS', 'IMPACT_DIRECTION_POS') and e['ver'] >= 10:
-                    if ca_root is None:
-                        ca_root, our_root = _root_at(ca_anim, ca_hit), _root_at(data, our_hit)
-                    anim_meta.set_vector(e, _move_impact(anim_meta.vector(e), ca_root, our_root))
         ext = next(x for x in ('.anm.meta', '.snd.meta', '.meta') if path.lower().endswith(x))
         new = f'{game_dir}/{stem}_slot{slot}{ext}'
         out[new] = anim_meta.write(m)
         fields[field] = new
     return fields, out
+
+
+def _kind_note(notes, stem, slot, ca_name, info, ahead):
+    """D2 (separate AI): a note when a clip goes into the wrong kind of attack action."""
+    jumping = 'jumping' in ca_name.lower()
+    if info.get('role') == JUMP_ATTACK and not jumping:
+        notes.append(f"Animations: {stem} travels {info.get('travel_m') or 0:.1f} m, but {ca_name} (slot {slot}) "
+                     f"stays in place; use its in-place copy{' ' + stem[:-5] if stem.endswith('_jump') else ''} there")
+    elif info.get('role') == 'attack' and jumping:
+        notes.append(f"Animations: {stem} stays in place, but CA's {ca_name} in slot {slot} leaps, so the soldier will "
+                     f"not leap there" + (f"; the blow lands {ahead[0]:.1f} m ahead where CA's lands {ahead[1]:.1f} m"
+                                          if ahead else '') + "; a clip that travels (its _jump copy) fits better")
 
 
 def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None):
@@ -366,11 +406,11 @@ def autofill(tables, base_key, clips):
             by_role.setdefault(c['role'], []).append(c)
     slots, lines = {}, []
     for role, title in (('stand', 'Standing'), ('walk', 'Walking'), ('run', 'Running'), ('charge', 'Charging'),
-                        ('attack', 'Attacking')):
+                        ('attack', 'Attacking'), (JUMP_ATTACK, 'Charge attacks (jumping)')):
         mine = by_role.get(role, [])
         if not mine:
             continue
-        hit = [a for a in acts if _plain(a, role)]
+        hit = [a for a in acts if (a['category'] == JUMP_ATTACK if role == JUMP_ATTACK else _plain(a, role))]   # D2
         for a in hit:
             slots[str(a['slot'])] = {'own': [c['file'] for c in mine], 'mode': 'replace'}
         if hit:

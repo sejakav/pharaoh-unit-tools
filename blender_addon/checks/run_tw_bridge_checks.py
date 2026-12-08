@@ -1612,6 +1612,95 @@ def c_detail_levels(name):
         + (f"; problems: {problems[:4]}" if problems else ""))
 
 
+@check("23 charge and multi-blow attacks")
+def c_multi_blow(name):
+    """Added by a separate AI (v0.7, roadmap D2/D3). Two markers (IMPACT.001, IMPACT) give clips.json two blows with
+    IMPACT the main one; an attack that travels forward is also written as <name>_jump.anim with the travel kept (role
+    'jump attack') beside the in-place one; Guess Impacts puts IMPACT markers where the export's guess puts the blows
+    (on an attack or slash from MIXAMO_CLIPS_DIR if there is one, else on the walk)."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    act.name = "check_blows_attack_TW"
+    f0 = int(act.frame_range[0])
+    act.pose_markers.new("IMPACT.001").frame = f0 + 5
+    act.pose_markers.new("IMPACT").frame = f0 + 15
+    select_only([tgt], tgt)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_anim()
+    folder = OUT / "anims" / "pharaoh"
+    listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+    entry, jump = listed.get("check_blows_attack.anim"), listed.get("check_blows_attack_jump.anim")
+    problems = []
+    if r != {"FINISHED"} or entry is None:
+        return log("FAIL", name, f"export {r}, in clips.json: {entry is not None}")
+    if entry.get("impacts") != [0.25, 0.75] or entry.get("main") != 1 or abs(entry.get("impact", -1) - 0.75) > 1e-3 \
+            or len(entry.get("impact_roots", [])) != 2:
+        problems.append(f"blows {entry.get('impacts')} main {entry.get('main')} impact {entry.get('impact')}")
+
+    def root_end(f):
+        clip = ae.read_anim((folder / f).read_bytes())
+        a, b = clip["frames"][0][0][0], clip["frames"][-1][0][0]
+        return b[2] - a[2], math.hypot(b[0] - a[0], b[2] - a[2])
+    fwd = entry.get("returned_m", 0.0)
+    travel = "the walk travels under 1 m, no _jump copy expected"
+    if fwd >= 1.0:   # the walk, named as an attack, travels: a jumping (charge) attack
+        if jump is None or not (folder / "check_blows_attack_jump.anim").exists():
+            problems.append("no _jump copy of a travelling attack")
+        else:
+            jf, _ = root_end("check_blows_attack_jump.anim")
+            _, gap = root_end("check_blows_attack.anim")
+            if jump.get("role") != "jump attack" or abs(jf - fwd) > 0.02 or abs(jump.get("travel_m", 0) - jf) > 0.01 \
+                    or gap > 0.01 or entry.get("role") != "attack" or jump.get("impacts") != [0.25, 0.75]:
+                problems.append(f"_jump copy: role {jump.get('role')}, ends {jf:.2f} m forward (source {fwd:.2f}), "
+                                f"travel_m {jump.get('travel_m')}; in-place copy ends {gap:.3f} m from its start")
+            travel = (f"{jump['file']} keeps the {jf:.2f} m of travel (role '{jump.get('role')}'), "
+                      f"{entry['file']} ends {gap * 100:.1f} cm from its start (role '{entry.get('role')}')")
+    elif jump is not None:
+        problems.append("a _jump copy of an attack that travels under 1 m")
+    # Guess Impacts: on an attack from the clips folder if there is one
+    clipdir = Path(MIXAMO_CLIPS_DIR) if MIXAMO_CLIPS_DIR else None
+    att = next((f for f in sorted(clipdir.iterdir()) if f.suffix.lower() == ".fbx" and ae.role_of(f.stem) == "attack"),
+               None) if clipdir and clipdir.is_dir() else None
+    on = "the walk"
+    if att is not None:
+        src2 = arm_of(import_any(att))
+        if src2.animation_data and src2.animation_data.action:
+            p.source_armature = src2
+            bpy.ops.tw_bridge.auto_align()
+            bpy.ops.tw_bridge.retarget_anim()
+            on = att.stem
+    act2 = tgt.animation_data.action
+    for m in list(act2.pose_markers):
+        act2.pose_markers.remove(m)
+    select_only([tgt], tgt)
+    g = bpy.ops.tw_bridge.guess_impacts()
+    bones, frames, _info = ae.sample_action(bpy.context, tgt, act2)
+    prof = importlib.import_module(ADDON + ".core.profile_loader").load_skeleton_profile(BONE_MAP_JSON)
+    ks, main = ae.guess_impacts(bones, frames, ae.weapon_bone_for(prof, p.weapon_set))
+    f2 = int(act2.frame_range[0])
+    marks = sorted((m.frame - f2, m.name) for m in act2.pose_markers)
+    want = sorted(int(k + 0.5) for k in ks)
+    if g != {"FINISHED"} or [f for f, _n in marks] != want or not marks \
+            or dict((n, f) for f, n in marks).get("IMPACT") != int(ks[main] + 0.5):
+        problems.append(f"Guess Impacts {g}: markers {marks}, guess {ks} (main {main})")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; markers IMPACT.001 + IMPACT: clips.json blows {entry.get('impacts')} s, main "
+        f"{entry.get('main')} (impact {entry.get('impact')} s); {travel}; Guess Impacts on {on}: "
+        f"{', '.join(f'{n} at {f / ae.FPS:.2f} s' for f, n in marks)}" + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

@@ -113,7 +113,8 @@ def batch_retarget_folder(
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",
-                                                    attacks_return=attacks_return)
+                                                    attacks_return=attacks_return,
+                                                    weapon_bone=anim_export.weapon_bone_for(profile, weapon_set))   # v0.7 (D3)
                     if props_follow_hands:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor
                         info["weapon"] = weapon_sets.clip_weapon(profile, weapon_set)
                     res["anim"] = info
