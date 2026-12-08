@@ -180,7 +180,7 @@ def import_chariot(context, path, name: str | None = None) -> tuple:
         ob.parent = rig
         ob.matrix_world = rig.matrix_world.copy()
         ob.modifiers.new("Armature", "ARMATURE").object = rig
-        w = v["weight"].astype(np.float64) / 255.0
+        w = rmv2.weights(v)   # round 7 (separate AI, realdata): weighted2 = first byte and 255 minus it, as the game
         groups = {}
         for k in range(v["bone"].shape[1]):
             for vi in np.nonzero(w[:, k] > 0)[0]:

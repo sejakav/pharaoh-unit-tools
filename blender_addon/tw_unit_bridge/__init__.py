@@ -9,6 +9,7 @@ from . import library_ui   # A3: the shared library folder (separate AI, builder
 from . import one_button      # A8, A9, A6: weapon type, Mixamo shopping list, one button per job (separate AI)
 from . import missile_ui   # D6: bows, slings and javelins (separate AI)
 from . import chariot_body_ui   # D10 P3: your own chariot body (separate AI, builder "chariotbody")
+from . import horse_rig_ui   # round 7 (separate AI, builder "realdata"): Add Pharaoh Horse Rig
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -1449,6 +1450,7 @@ class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
         if props.game == "PHARAOH" and props.target_armature is None:   # v0.7.0 (A2)
             box.operator("tw_bridge.add_pharaoh_rig", icon="ARMATURE_DATA")
         box.operator("tw_bridge.add_rig_from_skeleton", icon="FILE_FOLDER")   # D10 P3 (separate AI, builder "horse")
+        horse_rig_ui.draw(box)   # round 7 (separate AI, builder "realdata")
         box.prop(props, "custom_skeleton_map")
         box.prop(props, "match_rest_pose")
         row = box.row(align=True)
@@ -1632,6 +1634,7 @@ CLASSES = (
     TWBRIDGE_OT_guess_impacts,
     *missile_ui.CLASSES,   # D6
     *chariot_body_ui.CLASSES,   # D10 P3 (separate AI, chariotbody)
+    *horse_rig_ui.CLASSES,   # round 7 (separate AI, realdata)
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

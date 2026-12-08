@@ -243,3 +243,19 @@ def pack_unit(v: np.ndarray) -> np.ndarray:
 
 def unpack_unit(b: np.ndarray) -> np.ndarray:
     return b[:, :3].astype(np.float32) / 127.5 - 1.0
+
+
+def weights(v: np.ndarray) -> np.ndarray:
+    """Each vertex's bone weights as the game reads them, (n, k) floats summing to 1 (k = 2 or 4, same order as
+    v["bone"]). Added by a separate AI (round 7, builder "realdata"; docs/designs/realdata.md).
+
+    weighted2 (2 bones): only the FIRST weight byte counts; the second weight is 255 minus it. Measured on six of CA's
+    Pharaoh chariots: blended vertices read e.g. bones (2, 25), bytes (127, 0) on five chariots and (191, 255) on the
+    Hittite one, whose unblended vertices also carry 255 in the second byte; only "second = 255 - first" makes all of
+    them sane. A file whose two bytes already sum to 255 (the add-on's own export) reads the same either way.
+    weighted4 (4 bones): the four bytes, made to sum to 1 (CA's horses sum to 254-255)."""
+    w = np.asarray(v["weight"]).astype(np.float64) / 255.0
+    if w.ndim == 2 and w.shape[1] == 2:
+        return np.stack([w[:, 0], 1.0 - w[:, 0]], axis=1)
+    s = w.sum(axis=1, keepdims=True)
+    return np.where(s > 0, w / np.maximum(s, 1e-9), w)

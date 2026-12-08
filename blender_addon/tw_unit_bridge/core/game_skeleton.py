@@ -93,7 +93,44 @@ def layout(sk: dict) -> list:
 
 def build_rig(context, data: bytes, name: str | None = None):
     """A new armature object from a skeleton file's bytes, linked to the scene, with its marker and bone order."""
-    sk = read_skeleton(data)
+    return build_rig_from_skeleton(context, read_skeleton(data), name)
+
+
+# ---- round 7 (separate AI, builder "realdata"; docs/designs/realdata.md): built-in game skeletons
+BUILTIN_DIR = Path(__file__).resolve().parent.parent / "profiles" / "skeletons"
+
+
+def builtin_skeleton(skeleton: str) -> dict:
+    """A game skeleton the add-on carries (profiles/skeletons/<name>_rig.json: horse01 so far), as read_skeleton()
+    gives it: {'skeleton', 'bones': [(name, parent index)], 'bind': {name: ((x, y, z), (qx, qy, qz, qw))}}. The
+    file holds numbers only (bone names, parents and the bind pose as CA's skeleton file stores it), measured on the
+    real horse01.anim; no CA file ships."""
+    path = BUILTIN_DIR / f"{skeleton}_rig.json"
+    if not path.is_file():
+        raise ValueError(f"the add-on carries no {skeleton} skeleton (use Add Rig from Skeleton File)")
+    d = json.loads(path.read_text(encoding="utf-8"))
+    names = [b["name"] for b in d["bones"]]
+    bones = [(b["name"], names.index(b["parent"]) if b["parent"] else -1) for b in d["bones"]]
+    bind = {n: (tuple(t), tuple(q)) for n, (t, q) in d["bind"].items()}
+    return {"skeleton": d["skeleton"], "bones": bones, "bind": bind}
+
+
+def builtin_attachments(skeleton: str) -> list:
+    """The attach-point names CA's models on a built-in skeleton carry, in CA's order ([] if none known)."""
+    path = BUILTIN_DIR / f"{skeleton}_rig.json"
+    try:
+        return list(json.loads(path.read_text(encoding="utf-8")).get("attachments") or [])
+    except (OSError, ValueError):
+        return []
+
+
+def build_builtin_rig(context, skeleton: str = "horse01", name: str | None = None):
+    """The built-in skeleton as a rig: the same armature Add Rig from Skeleton File makes from CA's file."""
+    return build_rig_from_skeleton(context, builtin_skeleton(skeleton), name)
+
+
+def build_rig_from_skeleton(context, sk: dict, name: str | None = None):
+    """A new armature object from a read_skeleton()-shaped dict (round 7: split out of build_rig, unchanged)."""
     bones = layout(sk)
     arm = bpy.data.armatures.new(sk["skeleton"])
     obj = bpy.data.objects.new(name or f"TW Rig ({sk['skeleton']})", arm)
