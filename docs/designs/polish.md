@@ -56,3 +56,11 @@ it is opt-in or only corrects a wrong warning or wording. Nothing seen in game y
 
 Every editor self-test (phar_scan/test_*.py) and the whole kit (installed in the kit's own Blender, profile
 /tmp/blender_polish) are run at the end.
+
+## Build notes (8 Dec 2026)
+- All five parts built as above. Measured card render (one card job, Blender 5.3, figure's mean brightness old -> new):
+  Workbench 0.19 -> 0.33, Eevee 0.50 -> 0.69, Cycles 0.16 -> 0.68; faces against their shading normals 99.5% -> 0.5%.
+  Cycles now matches Eevee; nothing got darker. The clip previews (main_clip, grey Workbench, no custom normals) build
+  their meshes the same mirrored way and were left as they are (not asked for; a one-line follow-up).
+- Kit check 39 added; the whole kit passes (checks 1-28, 30, 32, 33, 36, 37, 39) after merging integrate/round1.
+  Editor self-tests all pass (test_rider.py 41, test_campaign_figure.py 48, test_horse.py 32 ...).
