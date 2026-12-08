@@ -263,3 +263,38 @@ wreck, refuses a missing texture / not-a-DDS, uses a matching wreck (destroyed_m
 with a warning on a format mismatch or an unreadable CA wreck; without textures or wreck the build is as before.
 In game (the user, later): the chariot shows your paint at all four distances; when destroyed, CA's pieces fly and
 your wreck stays on the field.
+
+**Measured after the addendum (round 8; CA's 41 chariot folders with wrecks and break-ups arrived mid-round).** The
+code follows these facts, not the guesses above.
+- Wrecks (all 49 `_destroyed` models read): bone-less static models, **header skeleton "building"** (48 of 49; one ""),
+  every part material 68 / vertex layout 0 (32 bytes), shader default_dry, flags 0, matrix index -1, no attach points,
+  the chariot's own five texture slots and int parameter, 1-4 parts per level (one per chariot material), 4 levels at
+  the chariot's 30/60/120/1000 (or 10000) m on 45. Vertex: position w **1**, uv2 0, colour 0, all w bytes 0; normal,
+  tangent and bitangent x/z-swapped against the weighted layout (agreement 0.78 / 0.96 swapped, 0.30 / 0.57 not).
+  **Each level's positions are stored around that level's bounding-box centre**, the centre being the pivot in the
+  material transform's first three floats (then three identity 3x4 matrices); the part's bounding box is in model
+  space. With the pivot added the wreck lies on the ground, wider than the chariot (debris). Wreck skeletons
+  (17): `building`, 0 bones. Export Wreck writes exactly this; kit check 42 found every real chariot's exported wreck
+  equal to CA's own in header, part kinds, shader, matrix index, attach points, levels and texture slots.
+- Textures: diffuse and specular BC3 sRGB with a DX10 header (DXGI 78), normal and mask DXT5, 2048 px, 12 mips; a small
+  feather sheet is DXT1 256 px. The add-on's writer already makes the same headers (checked byte fields and sizes).
+- Every readable CA chariot RMV2 (165) writes back byte for byte through our reader/writer, so the editor's texture
+  path rewrite touches nothing else.
+- Break-up (49 `_destruct` models): also static, header "building", material 68 / layout 0, 1 level (38) or 4 (11);
+  one part per flying piece whose **material matrix index is the bone** of the break-up skeleton (0..n-1; -1 = a
+  piece that stays); the skeleton (`tech/<model>_destruct.anim`, 16 of 49 have one; all bones named
+  `building_piece01_destruct01_anim`, no parents) equals the clip's first frame (14 of 14). Clips: 35 with data,
+  1.9-3.4 s at 20 fps. Frame-0 rotations vary (180 degrees about y on 400 bones, identity on 235, others). Placement,
+  checked on the Egyptian chariot's two wheels (they land at x = -1.316 and +1.316): **world = t + R (vertex + pivot)**
+  with (t, R) the bone's frame.
+
+**P1c, refined from the measurements (still a design; nothing written).** "Export Break-up": the chariot's loose parts
+(mesh islands, or pieces the user separates) are each given one of CA's break-up bones (the CA piece whose rest place
+t + R pivot is nearest, every bone used once where possible; extra islands share the nearest bone, bones left over get
+no part), each written as one static part with that matrix index, pivot p = the piece's centre expressed in the bone's
+frame (R^-1 (centre - t)) and vertices R^-1 (x - t) - p, one level at 1000 m like most of CA's; CA's clip and (where it
+has one) break-up skeleton byte-copied under the unit key; engine destruct_model / destruct_anim -> ours. Needs: the
+clip's first frame per bone (the add-on reads .anim already), the copied files (Copy chariot for Blender now copies
+them), and an in-game look at one chariot. Risks: pieces much larger than CA's fly oddly; 13 chariots have empty
+clips (no flight to reuse); where the break-up has no skeleton file the game must take the bones from the clip.
+Size M.
