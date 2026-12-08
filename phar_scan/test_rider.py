@@ -251,8 +251,8 @@ def t_table():
               and all(built[s]['anim'].endswith(f'_slot{s}.anim') for s in (2001, 2015, 2152))
               and len(ur.SEATED) == 3, str({s: built[s]['anim'] for s in (2001, 2015, 2152)}))
         notes = ' | '.join(log.get('notes', []))
-        check('build: notes say seated on CA\'s clip, and the A1 pace change is not applied',
-              notes.count('seated on CA') == 3 and 'played at' not in notes, notes[:600])
+        check('build: notes say seated on CA\'s clip; no A1 pace change, no "stays in place" note (the leap is CA\'s)',
+              notes.count('seated on CA') == 3 and 'played at' not in notes and 'stays in place' not in notes, notes[:600])
         metas = [p for p in own if p.endswith('meta')]
         check('build: CA\'s rider timing files copied for your clips (where the samples have them)',
               all(built[s]['meta'] in own or not built[s]['meta'] for s in (2001, 2015, 2152)), str(metas))

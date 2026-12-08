@@ -339,7 +339,10 @@ def seat_for_slot(files, key, name, data, template, slot, info, log):
         note += (f"; it plays {f:.1f} times faster to keep with the horse" if f > 1 else
                  f"; it plays {1 / f:.1f} times slower to keep with the horse")
     log.setdefault('notes', []).append(note)
-    return out, scaled_info(info, f), True
+    info = scaled_info(info, f)
+    if info.get('role') in ('attack', 'jump attack'):   # the leap (or not) is CA's path now, so it always fits
+        info['role'] = 'jump attack' if 'jumping' in ca_name.lower() else 'attack'
+    return out, info, True
 
 
 def is_rider_table(tables, key):
