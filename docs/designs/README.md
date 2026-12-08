@@ -17,3 +17,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Weapon types, Mixamo shopping lists, one button per job](presets.md) (round 2) | A8, A9, A6 | S + S + M |
 | [Chariots and mounts: measurements and plan](d10-chariots-and-mounts.md) (round 3, design only) | D10 | L, in phases M0, P0-P3 |
 | [Missile weapon types, fire-loop and shot-line checks](missile2.md) (round 3) | D6, A8 | S + S |
+| [The general on the campaign map: measurements and plan](d9.md) (round 5, P0 built) | D9 | L, in parts P0-P3 (P0 S) |

@@ -23,6 +23,7 @@ import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
+import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure wears the own model (separate AI, builder "d9")
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1632,6 +1633,10 @@ class Data:
                 except uc.Problem as e:
                     probs.append(str(e))
                 mark(f"General type {gspec.get('name') or gspec.get('key')}")
+            # ---- the general's campaign-map figure (added by a separate AI, builder "d9", unit_campaign_figure.py, D9 P0) ----
+            # after the units and general types: it follows every junction row that makes a general lead a ticked unit
+            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns)
+            mark('Campaign map figures')
             bkeys = set()
             for bspec in spec.get('buildings') or []:
                 try:
