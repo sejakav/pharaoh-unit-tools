@@ -1920,12 +1920,8 @@ class Data:
                 capture['rows'] = all_rows
             res = {'ok': not probs, 'problems': probs, 'warnings': sorted(set(warns)), 'log': logs}
             if build and not probs:   # A5 (separate AI, builder ux): never write a pack while the game runs
-                running, names, why = game_state.game_running(GAME)
-                if running:
-                    probs.append(game_state.RUNNING_MESSAGE.format(names=', '.join(names)))
+                if game_state.guard_build(GAME, probs, res['warnings']):
                     res['ok'] = False
-                elif running is None:
-                    res['warnings'].append(why[0].upper() + why[1:] + '. If the game is open, close it and build again.')
             if build and not probs:
                 path = os.path.join(DATA, mod + '.pack')
                 try:
@@ -2134,12 +2130,12 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, DATA_OBJ.anim_autofill(q['key'], q.get('dir', '')))
                 except uc.Problem as exc:
-                    return self._send(200, {'error': str(exc)})
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})   # A5: plain words
             if u.path == '/api/anim/clips':   # your own clips from Blender (separate AI)
                 try:
                     return self._send(200, DATA_OBJ.anim_clips(q.get('dir', '')))
                 except uc.Problem as exc:
-                    return self._send(200, {'error': str(exc)})
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})   # A5: plain words
             if u.path == '/api/anim/sources':
                 return self._send(200, DATA_OBJ.anim_sources(q['table'], q['slot']))
             if u.path == '/api/cards':   # unit cards (separate AI)
@@ -2303,6 +2299,7 @@ def main(open_browser=True, port=None, restart=False):
     if open_browser:
         webbrowser.open(url)
     srv.serve_forever()
+    srv.server_close()   # stopped by Restart editor for an open page.bat (A5): free the port at once
 
 
 TOKEN = ''

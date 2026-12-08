@@ -342,6 +342,7 @@ def install_command(blender, script, zip_path, phar_scan):
 def install_addon(blender, addon, phar_scan=HERE, run=None, tmp=None):
     """Install or update the add-on in Blender. Returns the TWSETUP result dict; raises SetupError."""
     tmp = tmp or tempfile.mkdtemp(prefix='twsetup_')
+    os.makedirs(tmp, exist_ok=True)
     zip_path = make_zip(addon, os.path.join(tmp, ADDON_ID + '.zip'))
     script = os.path.join(tmp, 'install_tw_unit_bridge.py')
     with open(script, 'w', encoding='utf-8') as fh:

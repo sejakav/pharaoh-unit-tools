@@ -66,3 +66,14 @@ def game_running(game_dir, platform=None, run=None):
 RUNNING_MESSAGE = ("The game is running ({names}), so the pack was not written. Close Total War: Pharaoh completely "
                    "(quit to the desktop, not just to the main menu), then click Build again. The game keeps mod packs "
                    "open while it runs and only looks for new ones when it starts.")
+
+
+def guard_build(game_dir, problems, warnings, check=None):
+    """Before a pack is written: add a problem when the game runs (the build then stops), or a warning when that
+    couldn't be checked. Returns the state (True, False or None). check is game_running, or a fake for tests."""
+    running, names, why = (check or game_running)(game_dir)
+    if running:
+        problems.append(RUNNING_MESSAGE.format(names=', '.join(names)))
+    elif running is None:
+        warnings.append(why[0].upper() + why[1:] + '. If the game is open, close it and build again.')
+    return running

@@ -12,20 +12,42 @@ and get a working unit. See the [roadmap](docs/roadmap.md) for what works today 
 | --- | --- |
 | `phar_scan/` | The unit editor (a local web page: `Unit Editor.bat`, `editor.py`, `editor.html`) and the toolkit behind it: unit, faction, campaign, building and battle-map creators, the game's file readers and writers, and design notes in `phar_scan/notes/`. |
 | `blender_addon/tw_unit_bridge/` | **Total War Unit Bridge**, a Blender add-on (Blender 4.5+; tested on 5.3): retarget Mixamo clips onto the Total War skeleton, export models, parts, looks, far-away stand-ins and the game's own animation files. |
-| `blender_addon/checks/` | The add-on's check script (17 checks) to run in your own Blender. |
+| `blender_addon/checks/` | The add-on's check script to run in your own Blender. |
 | `examples/leopard_guard/` | The script that built the Leopard Guard test unit (a model built from scratch on CA's body). |
 | `docs/` | The roadmap. |
 
 ## Setup
 
-1. **Python 3.10+** on Windows (`py` on the path). The toolkit uses the standard library only.
-2. **RPFM schema**: download `schema_ph_dyn.ron` from [rpfm-schemas](https://github.com/Frodo45127/rpfm-schemas)
+**The quick way (added by a separate AI, roadmap A11):**
+
+1. **Python 3.10+** on Windows, from [python.org](https://www.python.org/downloads/). The toolkit uses the standard
+   library only.
+2. **Put `phar_scan` inside the game folder**, next to `data`:
+   `...\steamapps\common\Total War PHARAOH DYNASTIES\phar_scan`, with `blender_addon` next to it (or in the folder
+   above it).
+3. **Double-click `phar_scan\Setup.bat`** (with Blender closed). It checks Python and the game folder, finds Blender
+   (registry, the program that opens `.blend` files, Program Files, Steam; the newest that the add-on supports),
+   installs or updates the Blender add-on in it and tells the add-on where the editor is, says where to download the
+   RPFM schema if it is missing, and puts a **Pharaoh Unit Editor** shortcut on the desktop. It never changes the
+   game's own files, and it is safe to run again: after an update of these tools, run it again to update the add-on.
+   `py setup.py --check` only looks and reports; `--blender "C:\...\blender.exe"` and `--addon <folder or zip>` point
+   it at the right ones if it guesses wrong.
+4. If Setup says so, download **`schema_ph_dyn.ron`** from [rpfm-schemas](https://github.com/Frodo45127/rpfm-schemas)
    into `phar_scan/`.
-3. **Put `phar_scan` inside the game folder**, next to `data`:
-   `...\steamapps\common\Total War PHARAOH DYNASTIES\phar_scan`. The tools find the game's packs from there.
-4. **Blender add-on**: zip `blender_addon/tw_unit_bridge` and install it in Blender (Edit → Preferences → Add-ons →
-   Install from Disk), or drop the folder into Blender's extensions folder.
-5. Start the editor with `phar_scan/Unit Editor.bat`. It opens in your browser at `http://127.0.0.1:<port>`.
+5. Start the editor with the desktop shortcut (or `phar_scan/Unit Editor.bat`). It opens in your browser at
+   `http://127.0.0.1:<port>`. If you closed the editor's window and the page is still open, **Restart editor for an
+   open page.bat** starts it again on the same port (nothing to type), stopping an editor still running there.
+
+**By hand:** steps 1, 2 and 4 above; then zip `blender_addon/tw_unit_bridge` and install it in Blender (Edit →
+Preferences → Add-ons → Install from Disk), and set the add-on's **Unit Editor Folder** preference to `phar_scan`.
+
+**Building while the game runs:** the editor refuses, and says so: close the game completely, then build. The game
+keeps enabled mod packs open and only looks for new ones when it starts. Problems the editor shows say what to do in
+plain words; the original message follows in brackets.
+
+**Where Blender saves:** with the add-on's **Save in Library** (on by default) each unit and clip set goes into its own
+folder in `<Output Folder>/library`, and the editor's sections 7 and 10 list them to pick from. Typed folders still
+work.
 
 ## What's not in this repository
 
