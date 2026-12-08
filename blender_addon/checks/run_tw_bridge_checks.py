@@ -877,21 +877,25 @@ def c_pharaoh_anim(name):
         bpy.context.scene.frame_set(f0 + k)
         want[k] = {b.name: (tgt.matrix_world @ b.matrix).copy() for b in tgt.pose.bones}
     back = ae.apply_clip(bpy.context, tgt, clip, "check_read_back")
+    in_clip = {n for n, _p in clip["bones"]}   # (name, parent) pairs; fixed 8 Dec 2026, it compared no bones before
     cm = deg = 0.0
+    compared = 0
     for k, mats in want.items():
         bpy.context.scene.frame_set(int(back.frame_range[0]) + k)
         for b in tgt.pose.bones:
-            if b.name not in mats or b.name not in clip["bones"]:
+            if b.name not in mats or b.name not in in_clip:
                 continue
+            compared += 1
             m = tgt.matrix_world @ b.matrix
             cm = max(cm, (m.translation - mats[b.name].translation).length * 100)
             a = m.to_quaternion().rotation_difference(mats[b.name].to_quaternion()).angle
             deg = max(deg, math.degrees(min(a, 2 * math.pi - a)))
     entry = next((c for c in listed if c["file"] == files[-1].name), None)
-    ok = clip["skeleton"] == "humanoid01" and len(clip["bones"]) == 72 and cm < 0.1 and deg < 0.1 and entry is not None
+    ok = clip["skeleton"] == "humanoid01" and len(clip["bones"]) == 72 and cm < 0.1 and deg < 0.1 and entry is not None \
+        and compared > 0
     log("PASS" if ok else "FAIL", name,
         f"{time.time() - t0:.1f}s; {files[-1].name}: {clip['skeleton']}, {len(clip['bones'])} bones, {n} frames at "
-        f"{clip['fps']:.0f} FPS; read back and replayed: bones within {cm:.3f} cm and {deg:.3f} deg; "
+        f"{clip['fps']:.0f} FPS; read back and replayed ({compared} bone poses compared): within {cm:.3f} cm and {deg:.3f} deg; "
         + (f"clips.json lists it ({entry['seconds']} s, {entry['speed']} m/s, role '{entry['role'] or 'none'}')" if entry else "not in clips.json"))
 
 
