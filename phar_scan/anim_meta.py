@@ -23,6 +23,12 @@ FIELDS = {
     # size is not checked; retiming touches only the times at bytes 4 to 12.
     ('TRANSFORM', 10): 'iiv3v4ff', ('SOUND_TRIGGER', 10): 'siv3', ('SOUND_TRIGGER', 11): 'siv3s',
 }
+# DOCK_EQPT_* version 15 (D3, separate AI, layout found by the D6 design): int, float, float, then an int count of
+# 32-byte keys, each starting with a float time in seconds from the entry's start ('N'). Checked on all 20,388
+# version 15 entries of CA's 16,418 timing files: the size matches, every key lies within its entry.
+DOCK_V15 = ('DOCK_EQPT_RHAND', 'DOCK_EQPT_LHAND', 'DOCK_EQPT_BACK', 'DOCK_EQPT_LWAIST', 'DOCK_EQPT_RWAIST')
+FIELDS.update({(t, 15): 'iffN' for t in DOCK_V15})
+KEY_BYTES = 32
 
 
 def _str(b, i):
@@ -50,6 +56,8 @@ def _size(b, i, fields):
             j += 4 * int(fields[k + 1]); k += 2; continue
         if c == 's':
             _, j = _str(b, j)
+        elif c == 'N':   # an int count, then that many 32-byte keys (DOCK_EQPT_* version 15)
+            j += 4 + KEY_BYTES * struct.unpack_from('<i', b, j)[0]
         else:
             j += 4
         k += 1
@@ -131,21 +139,13 @@ def impact(m):
 def retime(m, src_len, dst_len, src_hit=None, dst_hit=None):
     """Move every time from a clip of src_len seconds to one of dst_len. With an impact in both, times before it
     stretch to fit before the new impact and times after it to fit after; else everything stretches evenly.
-    0/0 ('the whole clip') stays."""
+    0/0 ('the whole clip') stays. Since D3 the keys inside DOCK_EQPT version 15 entries move too."""
     if src_hit is not None and dst_hit is not None and 0 < src_hit < src_len and 0 < dst_hit < dst_len:
-        def f(t):
-            if t <= src_hit:
-                return t * dst_hit / src_hit
-            return dst_hit + (min(t, src_len) - src_hit) * (dst_len - dst_hit) / (src_len - src_hit)
+        f = warp([(src_hit, dst_hit)], src_len, dst_len)
     else:
         def f(t):
             return min(t, src_len) * dst_len / src_len
-    for e in m['entries']:
-        t = times(e)
-        if t is None or (abs(t[0]) < 1e-6 and abs(t[1]) < 1e-6):
-            continue
-        set_times(e, f(t[0]), f(t[1]))
-    return m
+    return retime_map(m, f)
 
 
 def describe(m):
@@ -157,3 +157,155 @@ def describe(m):
             extra = ' at ' + ', '.join(f'{x:.2f}' for x in vector(e))
         rows.append(f"{e['tag']} v{e['ver']}" + (f' {t[0]:.3f}-{t[1]:.3f} s' if t else '') + extra)
     return rows
+
+
+# ---------------------------------------------------------------- several blows in one attack (roadmap D3)
+# Added 8 Dec 2026 by a separate AI (Claude, builder d23), design notes in the d23 design (approved 8 Dec 2026).
+# Of CA's 9,620 readable attack timing files 2,792 have one IMPACT_POS and 6 have two. Your clip's blows (the Unit
+# Bridge add-on's clips.json 'impacts') are paired with CA's: the same count k-th with k-th; one CA impact with your
+# main blow; else an order-keeping match by place in the clip. Times stretch piecewise between the pairs. A CA impact
+# with no partner is dropped; a blow of yours with no partner gets a copy of the nearest paired IMPACT_POS and of the
+# whoosh / hit sounds CA times just before that blow (on hu1_sws_attack_01: 0.13 s and 0.02 s before), shifted to it.
+import copy
+
+IMPACT_TAGS = ('IMPACT_POS',)          # Pharaoh's files have no IMPACT_DIRECTION_POS (0 of 9,620 timing files)
+BLOW_SOUNDS = ('Melee_Weapon_Whoosh', 'Melee_Weapon_Hit')   # sound names copied with an extra blow
+SOUND_LEAD = 0.35                      # a blow's sounds start at most this long before it
+
+
+def dock_keys(e):
+    """(offset of the key count, key count) of a DOCK_EQPT version 15 entry, or None."""
+    if (e['tag'], e['ver']) not in FIELDS or FIELDS[(e['tag'], e['ver'])] != 'iffN':
+        return None
+    j = _shared_end(e['body']) + 12
+    return j, struct.unpack_from('<i', e['body'], j)[0]
+
+
+def key_times(e):
+    """The key times (seconds from the entry's start) of a DOCK_EQPT version 15 entry; [] for other tags."""
+    k = dock_keys(e)
+    if not k:
+        return []
+    return [struct.unpack_from('<f', e['body'], k[0] + 4 + KEY_BYTES * i)[0] for i in range(k[1])]
+
+
+def impacts(m):
+    """Every IMPACT_POS with a time: [(seconds, entry)] in time order (0/0 'whole clip' ones left out)."""
+    out = [(times(e)[0], e) for e in m['entries'] if e['tag'] in IMPACT_TAGS and e['ver'] >= 2 and times(e)[0] > 1e-6]
+    return sorted(out, key=lambda x: x[0])
+
+
+def pair_blows(ca, ca_len, ours, our_len, main=None):
+    """Which of CA's impacts (seconds) goes with which of your clip's blows: [(ca index, our index)], in time order.
+    Same count: k-th with k-th. CA has one: it goes with your main blow (default the first). Else an order-keeping
+    match of as many pairs as the smaller count, closest by place in the clip (seconds / length)."""
+    m, n = len(ca), len(ours)
+    if not m or not n:
+        return []
+    if m == n:
+        return list(zip(range(m), range(n)))
+    if m == 1:
+        return [(0, main if main is not None and 0 <= main < n else 0)]
+    fa = [t / ca_len for t in ca]
+    fo = [t / our_len for t in ours]
+    best = {}
+
+    def go(i, j, left):   # cheapest order-keeping match of `left` pairs from CA's i-th and your j-th on
+        if left == 0:
+            return 0.0, []
+        if m - i < left or n - j < left:
+            return float('inf'), []
+        key = (i, j, left)
+        if key not in best:
+            c, rest = go(i + 1, j + 1, left - 1)
+            best[key] = min((c + abs(fa[i] - fo[j]), [(i, j)] + rest), go(i + 1, j, left), go(i, j + 1, left),
+                            key=lambda x: x[0])
+        return best[key]
+    return go(0, 0, min(m, n))[1]
+
+
+def warp(anchors, src_len, dst_len):
+    """Piecewise-linear time map through (0, 0), the paired (CA, yours) times and (src_len, dst_len)."""
+    pts = [(0.0, 0.0)] + sorted(anchors) + [(src_len, dst_len)]
+
+    def f(t):
+        t = min(max(t, 0.0), src_len)
+        for (a0, b0), (a1, b1) in zip(pts, pts[1:]):
+            if t <= a1:
+                return b0 if a1 - a0 < 1e-9 else b0 + (t - a0) * (b1 - b0) / (a1 - a0)
+        return dst_len
+    return f
+
+
+def retime_map(m, f):
+    """Move every time of a timing file through the map f; 0/0 ('the whole clip') stays. The keys of a DOCK_EQPT
+    version 15 entry (seconds from its start) move with it: new key = f(start + key) - f(start)."""
+    for e in m['entries']:
+        t = times(e)
+        if t is None:
+            continue
+        whole = abs(t[0]) < 1e-6 and abs(t[1]) < 1e-6
+        s0, s1 = (0.0, 0.0) if whole else (f(t[0]), f(t[1]))
+        k = dock_keys(e)
+        if k and k[1]:
+            body = bytearray(e['body'])
+            for i in range(k[1]):
+                at = k[0] + 4 + KEY_BYTES * i
+                old = struct.unpack_from('<f', body, at)[0]
+                if whole and abs(old) < 1e-6:
+                    continue
+                new = f(t[0] + old) - s0
+                struct.pack_into('<f', body, at, max(0.0, new if whole else min(new, s1 - s0)))
+            e['body'] = bytes(body)
+        if not whole:
+            set_times(e, s0, s1)
+    return m
+
+
+def sound_name(e):
+    """The sound event of a SOUND_TRIGGER entry ('' for other tags)."""
+    if e['tag'] != 'SOUND_TRIGGER' or e['ver'] < 10:
+        return ''
+    return _str(e['body'], _shared_end(e['body']))[0]
+
+
+def retime_blows(m, src_len, dst_len, our_hits, main=None, extra_land=True, snd=None):
+    """Retime a timing file holding CA's impacts (m) and its sound file (snd, optional) to a clip of dst_len seconds
+    with blows at our_hits (seconds). Returns (time map, pairs, report {'moved': [(CA t, your t, entry)], 'added':
+    [(CA t, your t, entry)], 'dropped': n, 'sounds': n}); the caller moves each IMPACT_POS's place to its new root."""
+    imp = impacts(m)
+    ca_hits = [t for t, _e in imp]
+    pairs = pair_blows(ca_hits, src_len, our_hits, dst_len, main)
+    f = warp([(ca_hits[i], our_hits[j]) for i, j in pairs], src_len, dst_len)
+    paired_ca = {i for i, _j in pairs}
+    report = {'moved': [], 'added': [], 'dropped': 0, 'sounds': 0}
+    for k, (_t, e) in enumerate(imp):
+        if k not in paired_ca:
+            m['entries'].remove(e)
+            report['dropped'] += 1
+    retime_map(m, f)
+    if snd is not None and snd is not m:
+        retime_map(snd, f)
+    for i, j in pairs:
+        report['moved'].append((ca_hits[i], our_hits[j], imp[i][1]))
+    if extra_land and pairs:
+        done = {j for _i, j in pairs}
+        for j, t_our in enumerate(our_hits):
+            if j in done:
+                continue
+            i, jj = min(pairs, key=lambda p: abs(our_hits[p[1]] - t_our))      # the nearest paired blow
+            shift = t_our - our_hits[jj]
+            c = copy.deepcopy(imp[i][1])
+            set_times(c, t_our, t_our)
+            m['entries'].append(c)
+            report['added'].append((ca_hits[i], t_our, c))
+            for sm in [x for x in (m, snd) if x is not None]:
+                for e in list(sm['entries']):
+                    t = times(e)
+                    if (t and our_hits[jj] - SOUND_LEAD <= t[0] <= our_hits[jj] + 0.05
+                            and sound_name(e).startswith(BLOW_SOUNDS)):
+                        c = copy.deepcopy(e)
+                        set_times(c, min(dst_len, t[0] + shift), min(dst_len, t[1] + shift))
+                        sm['entries'].append(c)
+                        report['sounds'] += 1
+    return f, pairs, report
