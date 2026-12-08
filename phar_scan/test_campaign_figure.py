@@ -335,10 +335,98 @@ def t_table_unreadable():
           len(probs) == 1 and 'could not be read' in probs[0] and not a.get(cf.SETS), str(probs))
 
 
+# ---------------------------------------------------------------- round 6 (separate AI, builder "polish"): elder model
+
+def _fake_art_build(gdb, files, u, rows, mod, warns, log):
+    """Stands in for unit_art.build (no model files here): the variant and files it would make under u['key']."""
+    k = u['key']
+    rows.setdefault('variants', []).append({'variant_name': k, 'variant_filename': k, 'low_poly_filename': '', 'scale': 1.0})
+    log.setdefault('notes', []).append(f"Own model: {u['art']['folder']}/old.rigid_model_v2")
+    return {f'variantmeshes/variantmeshdefinitions/{k}.variantmeshdefinition': b'<x/>'}
+
+
+def build_elder(g, s, folder='C:/mods/old_general'):
+    """build() with general_elder.build run after hero_creator.apply, as editor.py does."""
+    import general_elder as ge
+    import unit_art
+    real = unit_art.build
+    unit_art.build = _fake_art_build
+    try:
+        if folder:
+            s['art']['elder_folder'] = folder
+        rows = th.unit_rows(g)
+        log, warns = {}, []
+        hc.apply(g, s, rows, log, warns)
+        made = ge.build(g, None, s, rows, 'my_mod', warns, log)
+    finally:
+        unit_art.build = real
+    all_rows, ch_over = collections.defaultdict(list), collections.defaultdict(list)
+    for t, rs in rows.items():
+        all_rows[t] += rs
+    ch_over[gc.JUNC] += gc.bodyguard_rows(g, s, s['key'], log)
+    logs = [{'key': s['key'], 'copied': [], 'skipped': [], 'factions': [], 'own_copies': [], 'notes': log.get('notes', [])}]
+    probs = cf.apply_all(g, files(), [s], all_rows, ch_over, logs, warns)
+    return all_rows, logs, warns, probs, made
+
+
+def t_elder():
+    import general_elder as ge
+    g = game(); before = copy.deepcopy(g.t)
+    a, logs, warns, probs, made = build_elder(g, spec())
+    ev = ge.variant_name(KEY)
+    gen = next(r for r in a['variants'] if r['variant_name'] == KEY + '_general')
+    old = next((r for r in a['variants'] if r['variant_name'] == ev), None)
+    check('elder: the elder model is built under <key>_elder and its general variant added at the general\'s scale',
+          not probs and old is not None and old['variant_filename'] == KEY + '_elder' and old.get('scale') == gen.get('scale')
+          and any(p.endswith(f'{KEY}_elder.variantmeshdefinition') for p in made)
+          and not any(r['variant_name'] == KEY + '_elder' for r in a['variants']), f'{probs} {old} {list(made)}')
+    by = {r['uniform']: r for r in a[cf.ARTS]}
+    unif = {r['uniform_name']: r for r in a[cf.UNIF]}
+    young = next(r for r in a[cf.ARTS] if r['age'] == 0)
+    elder = next(r for r in a[cf.ARTS] if r['age'] == 50)
+    check('elder: the old look\'s map uniform wears the elder model, the young look the unit\'s',
+          unif[elder['uniform']]['filename'] == ev and unif[young['uniform']]['filename'] == KEY + '_general', str(unif))
+    notes = ' '.join(logs[0]['notes'])
+    check('elder: the notes say old generals wear the elder model', 'wear your elder model' in notes and 'Elder model' in notes,
+          notes[-400:])
+    check('elder: nothing of CA\'s changed', g.t == before and len(by) == 2)
+
+
+def t_elder_absent():
+    g = game()
+    a, logs, warns, probs, made = build_elder(g, spec(), folder='')
+    notes = ' '.join(logs[0]['notes'])
+    check('no elder folder: every look wears the one model (as before) and the note says how to dress old generals',
+          not made and all(r['filename'] == KEY + '_general' for r in a[cf.UNIF])
+          and 'wear the same model as young ones' in notes and 'elder model folder' in notes, notes[-300:])
+
+
+def t_elder_without_tick():
+    import general_elder as ge
+    g = game()
+    s = spec(figure=False)
+    s['art']['elder_folder'] = 'C:/x'
+    rows, log, warns = th.unit_rows(g), {}, []
+    hc.apply(g, s, rows, log, warns)
+    made = ge.build(g, None, s, rows, 'my_mod', warns, log)
+    check('elder folder without the campaign-map tick: nothing built, a plain warning', not made
+          and any("Also on the campaign map" in w for w in warns), str(warns))
+    s2 = spec(wearer='bodyguards')
+    s2['art']['elder_folder'] = 'C:/x'
+    try:
+        ge.build(g, None, s2, th.unit_rows(g), 'my_mod', [], {})
+        check('elder folder when the bodyguards wear the model: a plain problem', False)
+    except uc.Problem as e:
+        check('elder folder when the bodyguards wear the model: a plain problem', 'old general' in str(e), str(e))
+    check('elder: CA\'s look names decide what is elder',
+          ge.is_elder({'uniform': 'phar_uniform_x_elder'}) and not ge.is_elder({'uniform': 'phar_uniform_x'})
+          and ge.is_elder({'uniform': 'u'}, {'uniform_name': 'u', 'filename': 'phar_main_bodyguard_hero_x_elder'}))
+
+
 if __name__ == '__main__':
     for f in (t_off, t_on, t_battle_filename, t_both, t_new_general_type, t_nobody_leads, t_wrong_wearer, t_unit_failed,
               t_no_general_variant, t_big_skeleton, t_missing_uniform, t_bin, t_two_units_one_set,
-              t_table_unreadable):
+              t_table_unreadable, t_elder, t_elder_absent, t_elder_without_tick):   # t_elder*: round 6 ("polish")
         try:
             f()
         except Exception as e:   # a crash is a FAIL with its reason

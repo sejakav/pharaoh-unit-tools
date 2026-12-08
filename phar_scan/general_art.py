@@ -210,6 +210,7 @@ def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
             _note_to(logs, key, notes)
             continue
         done, forms, missing, sample = [], collections.Counter(), [], None
+        elder_looks = 0   # round 6 (separate AI "polish"): CA's old-general looks get the same pictures
         for j in led:
             new, pairs = copies.get(key, j.get('art_set') or '')
             if not new:
@@ -221,6 +222,7 @@ def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
             done.append(new)
             for src, row in pairs:
                 forms[_form(src.get('portrait'))] += 1
+                elder_looks += any('_elder' in (src.get(f) or '').lower() for f in ('uniform', 'card', 'portrait'))
                 row['portrait'], row['card'] = value_for(src.get('portrait'), card), value_for(src.get('card'), card)
                 _path_file(files, row['portrait'], card, 'portrait', files_out, notes)
                 _path_file(files, row['card'], card, 'card', files_out, notes)
@@ -234,7 +236,9 @@ def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
                          + (f"; CA's art rows name their portrait as {', '.join(f'{k} ({n})' for k, n in forms.items())}"
                             if forms else '')
                          + (f", e.g. portrait '{sample.get('portrait')}', card '{sample.get('card')}'" if sample else '')
-                         + ('' if (u.get('art') or {}).get('campaign_figure') else "; the campaign-map figure stays CA's"))
+                         + ('' if (u.get('art') or {}).get('campaign_figure') else "; the campaign-map figure stays CA's")
+                         + (f"; old generals ({elder_looks} elder look{'s' if elder_looks != 1 else ''}) show the same "
+                            "portrait and card as young ones" if elder_looks else ''))
         _note_to(logs, key, notes)
     return [], files_out
 

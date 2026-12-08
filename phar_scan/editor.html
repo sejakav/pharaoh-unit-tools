@@ -214,6 +214,7 @@ function spec() {
       if (u.art.decals) o.art.decals = true;
       if (u.art.wearer) o.art.wearer = u.art.wearer; }   // a general's unit: who wears the model (separate AI "d8", hero_creator.py)
     if (o.art && u.art.campaign_figure && ['general', 'both'].includes(u.art.wearer)) o.art.campaign_figure = true;   // D9 P0: the general's map figure (separate AI "d9", unit_campaign_figure.py)
+    if (o.art && o.art.campaign_figure && (u.art.elder_folder || '').trim()) o.art.elder_folder = u.art.elder_folder.trim();   // old generals' model (separate AI "polish", general_elder.py)
     if (u.kind !== 'change' && u.card) {   // unit card (separate AI); none given: the default (cardMode)
       const m = u.card.mode;
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
@@ -558,12 +559,17 @@ function campFigureHtml(u) {
   return `<label title="Only when the general wears your model (Who wears it)"><input type="checkbox" id="artcampfig" ${u.art.campaign_figure ? 'checked' : ''} ${can ? '' : 'disabled'}>
       Also on the campaign map</label>
     <div class="hint">The army's figure on the campaign map wears your model too. He moves with CA's campaign animations for
-      this general (idle, walk, run), keeps CA's portraits and looks the same at every age. Only where generals lead this
-      unit in the campaign (section 6, or a new general type). Not yet seen in game.</div>`;
+      this general (idle, walk, run) and keeps CA's portraits. Only where generals lead this
+      unit in the campaign (section 6, or a new general type). Not yet seen in game.</div>
+    <div class="row"><label title="Optional. A folder exported from Blender like the one above, with the old general's model">Elder model folder</label>
+      <input id="artelder" value="${esc(u.art.elder_folder || '')}" placeholder="optional: the old general's model" ${can && u.art.campaign_figure ? '' : 'disabled'}></div>
+    <div class="hint">Optional. CA gives old generals their own older look on the map. Empty: they wear the same model as
+      young ones. A folder (exported from Blender like the one above): old generals wear that model instead.</div>`;   // elder: separate AI "polish", general_elder.py
 }
 function wireCampFigure(u) {
   const box = $('#artcampfig'); if (!box) return;
-  box.onchange = e => { u.art.campaign_figure = e.target.checked; scheduleCheck(); };
+  box.onchange = e => { u.art.campaign_figure = e.target.checked; if ($('#artelder')) $('#artelder').disabled = !e.target.checked; scheduleCheck(); };
+  if ($('#artelder')) $('#artelder').onchange = e => { u.art.elder_folder = e.target.value.trim(); scheduleCheck(); };   // separate AI "polish"
   if ($('#artwearer')) $('#artwearer').addEventListener('change', e => { box.disabled = !['general', 'both'].includes(e.target.value); });
 }
 function heroSingleHtml(u) {   // one hero figure, no bodyguards (separate AI "d8", D8 P2)
