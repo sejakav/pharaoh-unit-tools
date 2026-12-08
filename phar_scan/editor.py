@@ -14,6 +14,7 @@ import packindex, dbcodec, ron, unit_creator as uc, item_creator as ic, tech_cre
 import unit_art as ua   # own unit models and textures (B7; added by a separate AI, see unit_art.py)
 import unit_card as ucard   # unit cards (added by a separate AI, see unit_card.py)
 import unit_card_render as ucr   # cards rendered from the unit in Blender (same)
+import hero_creator as hero   # the general wears the own model (separate AI "d8", see hero_creator.py, D8 P0)
 import unit_look as ulook   # a unit's look mixed from the game's parts (same)
 import unit_anim as uanim   # a unit's own animation table (same)
 import game_state, plain_errors, editor_control, unit_library as ulib   # A5 safer building, A3 library (separate AI, builder ux)
@@ -1559,6 +1560,8 @@ class Data:
                     rows, loc = uc.clone_unit(self.gdb, self.defs, self.profile, u, log)
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
+                        hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
+                    hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
@@ -1575,6 +1578,7 @@ class Data:
                         self._rendered = getattr(self, '_rendered', {}); self._rendered[u.get('key')] = cid
                         return cid, notes
                     art_files.update(ucard.build(self.files, CARDS, u, rows, log, render_card))   # unit card (separate AI)
+                    hero.portrait_check(self.gdb, ua._Overlay(self.files, art_files), u, rows, log, warns)   # general's portrait (separate AI "d8")
                     px = getattr(self, '_parts_export', None)
                     if px and px[0] == u.get('key'):   # Copy parts for Blender (separate AI)
                         self._parts_done = ucr.export_parts(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, px[2], px[1])
