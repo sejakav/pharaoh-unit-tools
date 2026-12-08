@@ -27,3 +27,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Round 6 polish: shopping lists by Who moves, rider blow check and notes, card winding, elder model](polish.md) (round 6) | A9, D10, D8/D9 | S x 5 |
 | [Chariot body: your own chariot on CA's skeleton](chariotbody.md) (round 6) | D10 P3 | M, in parts P0-P1 |
 | [Oxen and camels: your own mount on any mount skeleton](beasts.md) (round 8) | D10 P3 | S-M |
+| [Unit cards that show the horse, camel or chariot](mountcards.md) (round 10) | D10, A3 cards | S-M |
