@@ -412,6 +412,8 @@ def copy_clips(gdb, files, tables, unit, folder):
     land = next((r for r in _rows(gdb, 'land_units') if r.get('key') == (mu or {}).get('land_unit')), None) or {}
     mt, _v, _vmd, skel = uhorse.mount_chain(gdb, land.get('mount')) if land.get('mount') else (None, None, '', '')
     table = ((mt or {}).get('animation') or '').lower()
+    if mt is not None and skel and skel != SKELETON:   # oxen and camels: no clips of their own yet (separate AI, after the round 8 sweep)
+        return {'clips': [], 'clip_notes': [f"no clips copied: its mounts move on {skel}, and clips of your own are for horses only for now"]}
     if mt is None or skel != SKELETON or tables is None or table not in tables.entries:
         return {'clips': [], 'clip_notes': ["no horse clips copied (the unit's horse table could not be read)"]}
     os.makedirs(os.path.join(folder, 'clips'), exist_ok=True)
