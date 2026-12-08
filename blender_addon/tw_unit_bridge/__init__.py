@@ -10,6 +10,7 @@ from . import one_button      # A8, A9, A6: weapon type, Mixamo shopping list, o
 from . import missile_ui   # D6: bows, slings and javelins (separate AI)
 from . import chariot_body_ui   # D10 P3: your own chariot body (separate AI, builder "chariotbody")
 from . import horse_rig_ui   # round 7 (separate AI, builder "realdata"): Add Pharaoh Horse Rig
+from . import horse_anim_ui   # round 8 (separate AI, builder "horseanim"): horse clips of your own
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -623,6 +624,10 @@ class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
         if not props.output_dir or not props.batch_input_dir:
             self.report({"ERROR"}, "Set both the Output Folder and the Mixamo Clips Folder.")
             return {"CANCELLED"}
+        if horse_anim_ui.horse_on(props):   # round 8 (separate AI, horseanim)
+            self.report({"ERROR"}, "Batch Retarget makes soldier clips from Mixamo, which has no horses: with Who moves: "
+                                   "Horse use Import CA Horse Clip or Retarget Quadruped Clip on the horse rig.")
+            return {"CANCELLED"}
         try:
             results = batch_retargeter.batch_retarget_folder(
                 context, Path(bpy.path.abspath(props.batch_input_dir)), _out_dir(props) / "anims",
@@ -677,6 +682,12 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
             return {"CANCELLED"}
         folder = library_ui.clip_dir(props)   # A3 (separate AI): library/<clip set>, or anims/pharaoh
         folder.mkdir(parents=True, exist_ok=True)
+        why = horse_anim_ui.mismatch(props)   # round 8 (separate AI, horseanim): Who moves: Horse on the horse rig
+        if why:
+            self.report({"ERROR"}, f"Export refused: {why}.")
+            return {"CANCELLED"}
+        if horse_anim_ui.horse_on(props):
+            return horse_anim_ui.export(self, context, folder)
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
             info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return,
@@ -1488,6 +1499,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
             row.prop(props, "attacks_return", text="Attacks Return")
             missile_ui.draw(box)   # D6 (separate AI): Mark Release Here, Guess
             box.prop(props, "clip_body")   # D10 P1/P2b (separate AI): foot soldier, chariot crew or rider
+            horse_anim_ui.draw(box, context)   # round 8 (separate AI, horseanim): horse clips
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
             library_ui.draw_anim(box, props)   # A3 (separate AI): which clip set in the library
 
@@ -1635,6 +1647,7 @@ CLASSES = (
     *missile_ui.CLASSES,   # D6
     *chariot_body_ui.CLASSES,   # D10 P3 (separate AI, chariotbody)
     *horse_rig_ui.CLASSES,   # round 7 (separate AI, realdata)
+    *horse_anim_ui.CLASSES,   # round 8 (separate AI, horseanim)
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

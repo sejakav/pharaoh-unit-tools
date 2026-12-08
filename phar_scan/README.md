@@ -157,6 +157,20 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   `unit_chariot_body.py`; `py test_chariot_body.py` tests it with fakes. Design: `docs/designs/chariotbody.md`. Not
   tested in game; first read the Chariot body line on a chariot unit, since the model rows were never read here.
 
+- **Horse clips of your own** (added by a separate AI, builder "horseanim", D10 P3 part P1). Under the horse line,
+  **Horse clips: CA's / your clips** with **Use my clips** fills the horse's actions by role (stand, idles, walk, trot,
+  canter, gallop, charge (CA plays the gallop there), attacks, the leaping attack) from a folder of horse clips the
+  Unit Bridge add-on wrote (Who moves: Horse). The build gives the horses their own table `<key>_horse` (a copy of
+  CA's hr1_warhorse or hr1_warhorse_draught), each of your clips fitted to every CA clip it replaces: CA's frame count
+  (yours stretched in time) and CA's root path, so the rider's clips (or the chariot) stay paired frame for frame; CA's
+  timing files kept. The mounts row `<key>_horse` (your horse look's, or a copy of CA's) names the table; for
+  horsemen the rider's table (the unit's own, or a plain copy of CA's under the unit's key) names it as its mount.
+  Refused in plain words: deaths, rows 0 and 2 (the skeleton), a clip that would play more than 1.5 times faster or
+  slower than CA's in its slot, the wrong number of clips for a slot's alternatives, rider clips, camels and oxen.
+  **Copy CA's horse for Blender** now also copies one CA horse clip per role into `clips/` (listed in parts.json).
+  Files: `unit_horse_anim.py`, `horse01_bind.json` (numbers only); `py test_horse_anim.py` tests it with fakes and,
+  when present, CA's real horse clips. Design: `docs/designs/horseanim.md`. Not tested in game.
+
 ## Unit editor: the general on the campaign map (added by a separate AI, builder "d9", roadmap D9 part P0)
 
 - On a copied general's unit whose general wears your model (section 7, *Who wears it*: the general, or the general
