@@ -385,6 +385,34 @@ class TWBRIDGE_OT_add_pharaoh_rig(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class TWBRIDGE_OT_add_rig_from_skeleton(bpy.types.Operator):
+    """Added by a separate AI (builder "horse", D10 P3): a game rig from a skeleton .anim (the horse's horse01)."""
+    bl_idname = "tw_bridge.add_rig_from_skeleton"
+    bl_label = "Add Rig from Skeleton File"
+    bl_description = ("Add a game skeleton from its .anim file (the horse: horse01.anim, which the unit editor's \"Copy "
+                      "CA's horse for Blender\" copies) and make it the Target Rig. Import CA Model, Weights from CA "
+                      "Body and Export Pharaoh Unit then work on it")
+    filter_glob: StringProperty(default="*.anim", options={"HIDDEN"})
+    filepath: StringProperty(subtype="FILE_PATH")
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        from .core import game_skeleton
+        try:
+            obj = game_skeleton.build_rig_from_file(context, bpy.path.abspath(self.filepath))
+        except (OSError, ValueError, KeyError) as exc:
+            self.report({"ERROR"}, f"Not a game skeleton file: {exc}")
+            return {"CANCELLED"}
+        context.scene.tw_bridge.target_armature = obj
+        n = len(obj.data.bones)
+        self.report({"INFO"}, f"Added {obj.name} ({n} bones) as the Target Rig. Next: Import CA Model (CA's horse), "
+                              "fit your model over it, Weights from CA Body, Export Pharaoh Unit.")
+        return {"FINISHED"}
+
+
 class TWBRIDGE_OT_validate(bpy.types.Operator):
     bl_idname = "tw_bridge.validate_selection"
     bl_label = "Validate Selection"
@@ -808,7 +836,7 @@ def _far_away(context, props, meshes, arm, out, stem, skel, set_names):
     """Added by a separate AI (v0.5.9): the far-away stand-in, built from the parts (falling back to the cut-down
     copy if that fails). Returns (result, note)."""
     tables = rmv2_export.bone_tables()
-    if props.standin_kind == "SHAPES":
+    if props.standin_kind == "SHAPES" and skel.startswith("humanoid"):   # a horse (separate AI, D10 P3): its shapes are a man's
         try:
             r = standin.export(context, meshes, arm, out, stem, skel, tables[skel], tables,
                                rmv2_export._baked_copy, rmv2_export._parts_of)
@@ -817,7 +845,7 @@ def _far_away(context, props, meshes, arm, out, stem, skel, set_names):
         except Exception as exc:
             note = f"could not be built from the parts ({exc}); a cut-down copy instead"
     else:
-        note = "a cut-down copy"
+        note = "a cut-down copy" + ("" if skel.startswith("humanoid") else f" (the {skel} skeleton has no stand-in shapes)")
     r = rmv2_export.export_standin(context, meshes, arm, out / f"{stem}_standin.rigid_model_v2", skel, set_names=set_names)
     return r, note
 
@@ -1419,6 +1447,7 @@ class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
         box.prop(props, "target_armature")
         if props.game == "PHARAOH" and props.target_armature is None:   # v0.7.0 (A2)
             box.operator("tw_bridge.add_pharaoh_rig", icon="ARMATURE_DATA")
+        box.operator("tw_bridge.add_rig_from_skeleton", icon="FILE_FOLDER")   # D10 P3 (separate AI, builder "horse")
         box.prop(props, "custom_skeleton_map")
         box.prop(props, "match_rest_pose")
         row = box.row(align=True)
@@ -1595,6 +1624,7 @@ CLASSES = (
     TWBRIDGE_OT_cape_weights,
     TWBRIDGE_OT_export_pharaoh_anim,
     TWBRIDGE_OT_add_pharaoh_rig,
+    TWBRIDGE_OT_add_rig_from_skeleton,   # D10 P3 (separate AI, builder "horse")
     TWBRIDGE_OT_mark_impact,
     TWBRIDGE_OT_guess_impacts,
     *missile_ui.CLASSES,   # D6
