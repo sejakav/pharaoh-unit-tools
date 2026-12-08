@@ -27,6 +27,7 @@ import hero_creator as hc    # noqa: E402
 import general_anim as ganim   # noqa: E402
 import general_art as gart   # noqa: E402
 import general_creator as gc   # noqa: E402
+import unit_campaign_figure as ucfig   # noqa: E402  (D9, sharing the art set copies)
 
 RESULTS = []
 SRC = 'phar_main_bodyguard_can_bay_axe_heavy_average'
@@ -301,8 +302,10 @@ def t_editor(tmp):
     src = open(os.path.join(HERE, 'editor.py'), encoding='utf-8').read()
     check('editor: builds the general\'s table into the mod\'s animpack',
           'ganim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, warns)' in src and "'/api/anim/general'" in src)
-    check('editor: campaign art for section 6 types, new general types, and the unused warning',
-          'gart.for_bodyguard(' in src and 'gart.for_general_type(' in src and 'gart.unused_warnings(' in src)
+    check('editor: one ArtSetCopies shared by the map figure (D9) and the portrait and card, after the general types',
+          'camp_copies = gart.ArtSetCopies(self.gdb, all_rows)' in src and 'copies=camp_copies)' in src
+          and src.index("for gspec in spec.get('generals')") < src.index('camp_copies = gart.ArtSetCopies')
+          < src.index('ucfig.apply_all(') < src.index('gart.apply_all('))
     html = open(os.path.join(HERE, 'editor.html'), encoding='utf-8').read()
     check('page: "Animations for" and the campaign tick, saved in the spec',
           'id="afor"' in html and 'id="camplook"' in html and 'o.anim.for = u.anim.for' in html
@@ -371,13 +374,44 @@ def our_pictures(card=CARD, sizes=None):
     return out
 
 
-def camp_unit(**portrait):
-    return {'clone_from': SRC, 'key': KEY, 'name': 'Leopard General', 'bodyguard_for': [TYPE],
-            'portrait': dict({'campaign': True}, **portrait)}
+def camp_unit(key=KEY, bodyguard_for=(TYPE,), **portrait):
+    u = {'clone_from': SRC, 'key': key, 'name': 'Leopard General', 'portrait': dict({'campaign': True}, **portrait)}
+    if bodyguard_for:
+        u['bodyguard_for'] = list(bodyguard_for)
+    return u
 
 
-def camp_rows():
-    return {'unit_variants': [{'unit': KEY, 'variant': KEY, 'unit_card': CARD}]}
+def camp_run(g, units, files, gspecs=(), order=('figure', 'portrait'), unit_rows=None):
+    """What the editor does: each unit's rows and section 6 overrides, new general types, then (after both loops) the
+    map figure (D9) and the portrait and card, sharing one ArtSetCopies."""
+    all_rows, ch_over = collections.defaultdict(list), collections.defaultdict(list)
+    logs, warns = [], []
+    for u in units:
+        rows = unit_rows(u) if unit_rows else {'main_units': [{'unit': u['key'], 'caste': 'lord'}],
+                                                'unit_variants': [{'unit': u['key'], 'variant': u['key'], 'unit_card': CARD}]}
+        for t, rs in rows.items():
+            all_rows[t] += rs
+        logs.append({'key': u['key'], 'copied': [], 'skipped': [], 'factions': [], 'own_copies': [], 'notes': []})
+        if u.get('bodyguard_for'):
+            ch_over[gc.JUNC] += gc.bodyguard_rows(g, u, u['key'], {})
+    for gs in gspecs:
+        out, _rem, _loc = gc.clone_general(g, None, gs, {u['key'] for u in units}, ['phar_main_ramesses'], {}, warns)
+        for t, rs in out.items():
+            all_rows[t] += rs
+    copies = gart.ArtSetCopies(g, all_rows)
+    probs, files_out = [], {}
+    for step in order:
+        if step == 'figure':
+            probs += ucfig.apply_all(g, Files({}), units, all_rows, ch_over, logs, warns, copies=copies)
+        else:
+            p, f = gart.apply_all(g, files, units, all_rows, ch_over, logs, warns, copies=copies)
+            probs += p
+            files_out.update(f)
+    return all_rows, ch_over, logs, warns, probs, files_out
+
+
+def notes_of(logs, key=KEY):
+    return next((x['notes'] for x in logs if x['key'] == key), [])
 
 
 def t_campaign():
@@ -387,69 +421,59 @@ def t_campaign():
           and gart.value_for('ui\\portraits\\phar_x', 'mine') == 'ui/portraits/mine' and gart.value_for('', 'mine') == '')
 
     # not asked: nothing
-    g = camp_game(); files = Overlay(Files({}), our_pictures())
-    u = camp_unit(); del u['portrait']['campaign']
-    rows = camp_rows(); jr = gc.bodyguard_rows(g, u, KEY, {}); ref_j, ref_r = copy.deepcopy(jr), copy.deepcopy(rows)
-    out = gart.for_bodyguard(g, files, u, rows, jr, {}, [])
-    check('no campaign tick: section 6 rows and the unit\'s rows as before', not out and jr == ref_j and rows == ref_r)
+    g = camp_game(); u = camp_unit(); del u['portrait']['campaign']
+    a, o, logs, warns, probs, out = camp_run(g, [u], Overlay(Files({}), our_pictures()))
+    check('no campaign tick: no art rows, section 6 overrides keep CA\'s art set',
+          not out and not probs and not warns and not a.get(gart.SETS) and not a.get(gart.ARTS)
+          and all(j['art_set'] == SET for j in o[gc.JUNC]))
     check('wanted(): only "campaign" asks for it', not gart.wanted({'portrait': {'mode': 'render'}}) and gart.wanted(camp_unit()))
 
     # section 6 (bodyguard_for), CA's bare names
-    g = camp_game(); before = copy.deepcopy(g.t); files = Overlay(Files({}), our_pictures())
-    u = camp_unit(); rows = camp_rows(); log, warns = {}, []
-    jr = gc.bodyguard_rows(g, u, KEY, log)
-    out = gart.for_bodyguard(g, files, u, rows, jr, log, warns)
-    sets, arts = rows.get(gart.SETS, []), rows.get(gart.ARTS, [])
+    g = camp_game(); before = copy.deepcopy(g.t)
+    a, o, logs, warns, probs, out = camp_run(g, [camp_unit()], Overlay(Files({}), our_pictures()))
+    sets, arts = a.get(gart.SETS, []), a.get(gart.ARTS, [])
     nid = f'{SET}_{KEY}'
     check('section 6: one new art set per CA art set, main_unit = the unit',
-          len(sets) == 1 and sets[0]['art_set_id'] == nid and sets[0]['main_unit'] == KEY and sets[0]['agent_subtype'] == TYPE
-          and sets[0]['is_custom'] is False, str(sets))
-    check('section 6: both of its art rows copied (ages), portrait and card = the unit\'s card, uniform kept',
-          len(arts) == 2 and all(a['art_set_id'] == nid and a['portrait'] == CARD and a['card'] == CARD for a in arts)
-          and [a['uniform'] for a in arts] == ['phar_gen_axe_uniform', 'phar_gen_axe_uniform_old'], str(arts))
-    ids = [a['id'] for a in arts]
+          not probs and len(sets) == 1 and sets[0]['art_set_id'] == nid and sets[0]['main_unit'] == KEY
+          and sets[0]['agent_subtype'] == TYPE and sets[0]['is_custom'] is False, str(sets))
+    check('section 6: both of its looks copied (ages), portrait and card = the unit\'s card, uniform kept',
+          len(arts) == 2 and all(x['art_set_id'] == nid and x['portrait'] == CARD and x['card'] == CARD for x in arts)
+          and [x['uniform'] for x in arts] == ['phar_gen_axe_uniform', 'phar_gen_axe_uniform_old'], str(arts))
+    ids = [x['id'] for x in arts]
     check('section 6: fresh art ids, none of CA\'s', len(set(ids)) == 2 and not set(ids) & {1001, 1002, 1003}, str(ids))
     check('section 6: both junction overrides point at the new art set, still commanding the unit',
-          len(jr) == 2 and all(j['art_set'] == nid and j['commanded_unit'] == KEY for j in jr), str(jr))
+          len(o[gc.JUNC]) == 2 and all(j['art_set'] == nid and j['commanded_unit'] == KEY for j in o[gc.JUNC]), str(o[gc.JUNC]))
     check('section 6: no extra files when the names are bare (card and portrait are in the pack already)', out == {})
     check('section 6: nothing of CA\'s changed', g.t == before)
-    notes = log.get('notes', [])
+    n = notes_of(logs)
     check('section 6: the note says what CA\'s rows hold (to confirm on the PC) and what was pointed where',
-          any('a bare name' in n and CARD in n and "stays CA's" in n for n in notes) and warns == [], str(notes) + str(warns))
+          any('a bare name' in x and CARD in x and "stays CA's" in x for x in n) and warns == [], str(n) + str(warns))
 
     # CA's values as paths
     g = camp_game(portrait='ui/units/portholes/phar_x_body1.png', card='ui/portraits/cards/phar_x_body1.png')
-    files = Overlay(Files({}), our_pictures()); u = camp_unit(); rows = camp_rows(); log, warns = {}, []
-    jr = gc.bodyguard_rows(g, u, KEY, log)
-    out = gart.for_bodyguard(g, files, u, rows, jr, log, warns)
-    a = rows[gart.ARTS][0]
+    files = Overlay(Files({}), our_pictures())
+    a, o, logs, warns, probs, out = camp_run(g, [camp_unit()], files)
+    x = a[gart.ARTS][0]
     check('paths: kept in CA\'s form, CA\'s folder',
-          a['portrait'] == f'ui/units/portholes/{CARD}.png' and a['card'] == f'ui/portraits/cards/{CARD}.png', str(a))
+          x['portrait'] == f'ui/units/portholes/{CARD}.png' and x['card'] == f'ui/portraits/cards/{CARD}.png', str(x))
     check('paths: a folder the pack has no picture in gets the unit\'s card picture; the portrait one is there already',
           list(out) == [f'ui/portraits/cards/{CARD}.png'] and out[f'ui/portraits/cards/{CARD}.png'] == files.read(f'ui/units/icons/{CARD}.png'),
           str(list(out)))
-    check('paths: the note says so', any('a path' in n for n in log['notes']), str(log['notes']))
+    check('paths: the note says so', any('a path' in x for x in notes_of(logs)), str(notes_of(logs)))
 
     # empty values, missing pictures, odd sizes
-    g = camp_game(portrait='', card=''); files = Overlay(Files({}), our_pictures()); rows = camp_rows()
-    jr = gc.bodyguard_rows(g, camp_unit(), KEY, {})
-    gart.for_bodyguard(g, files, camp_unit(), rows, jr, {}, [])
-    check('CA\'s empty portrait and card stay empty', all(a['portrait'] == '' and a['card'] == '' for a in rows[gart.ARTS]))
-    g = camp_game(); rows = camp_rows(); log, warns = {}, []
-    jr = gc.bodyguard_rows(g, camp_unit(), KEY, log)
-    gart.for_bodyguard(g, Overlay(Files({}), {}), camp_unit(), rows, jr, log, warns)
+    g = camp_game(portrait='', card='')
+    a, *_ = camp_run(g, [camp_unit()], Overlay(Files({}), our_pictures()))
+    check('CA\'s empty portrait and card stay empty', all(x['portrait'] == '' and x['card'] == '' for x in a[gart.ARTS]))
+    a, o, logs, warns, probs, out = camp_run(camp_game(), [camp_unit()], Overlay(Files({}), {}))
     check('no card or portrait pictures: plain warnings, the rows still made',
           any('card' in w and 'may show empty' in w for w in warns) and any('section 9' in w for w in warns)
-          and len(rows[gart.ARTS]) == 2, str(warns))
-    g = camp_game(); rows = camp_rows(); log, warns = {}, []
-    jr = gc.bodyguard_rows(g, camp_unit(), KEY, log)
-    gart.for_bodyguard(g, Overlay(Files({}), our_pictures(sizes={'portholes': (512, 512)})), camp_unit(), rows, jr, log, warns)
-    check('a portrait not at CA\'s size: a note with CA\'s', any('512x512 (CA 675x1016)' in n for n in log['notes']), str(log['notes']))
-    g = camp_game(); rows = camp_rows(); log, warns = {}, []
+          and len(a[gart.ARTS]) == 2, str(warns))
+    a, o, logs, warns, probs, out = camp_run(camp_game(), [camp_unit()], Overlay(Files({}), our_pictures(sizes={'portholes': (512, 512)})))
+    check('a portrait not at CA\'s size: a note with CA\'s', any('512x512 (CA 675x1016)' in x for x in notes_of(logs)), str(notes_of(logs)))
     ca_portrait = Files({f'ui/units/portholes/{CARD}.png': png(10, 10)})   # a picked game card: CA's own portrait
-    jr = gc.bodyguard_rows(g, camp_unit(), KEY, log)
-    gart.for_bodyguard(g, Overlay(ca_portrait, our_pictures()), camp_unit(), rows, jr, log, warns)
-    check('the game\'s own portrait files are not size-checked (nor read)', not any('CA 675' in n for n in log['notes']))
+    a, o, logs, warns, probs, out = camp_run(camp_game(), [camp_unit()], Overlay(ca_portrait, our_pictures()))
+    check('the game\'s own portrait files are not size-checked (nor read)', not any('CA 675' in x for x in notes_of(logs)))
 
     # a new general type whose bodyguard is the unit
     for shared in (False, True):
@@ -457,41 +481,131 @@ def t_campaign():
         if shared:   # CA's art set also used by another unit's combination
             g.t[gc.JUNC][2]['art_set'] = SET
         before = copy.deepcopy(g.t)
-        log, warns = {}, []
-        spec_g = {'clone_from': TYPE, 'key': 'leopard_lords', 'name': 'Leopard lords', 'factions': ['phar_main_ramesses'],
-                  'bodyguards': {SRC: KEY}}
-        g.t['agent_subtypes'][0]['key'] = TYPE
-        out, rem, loc = gc.clone_general(type('Gx', (G,), {'keys_of': lambda self, t, c: {r.get(c) for r in self.t.get(t, [])}})(g.t),
-                                         None, spec_g, {KEY}, ['phar_main_ramesses'], log, warns)
-        copied_set = f'{SET}_leopard_lords'
-        got, files_out = gart.for_general_type(g, Overlay(Files({}), our_pictures()), out, {KEY: CARD}, log, warns)
-        mine = [j for j in out[gc.JUNC] if j['commanded_unit'] == KEY]
-        other = [j for j in out[gc.JUNC] if j['commanded_unit'] == OTHER]
-        arts = {}
-        for a in out[gart.ARTS]:
-            arts.setdefault(a['art_set_id'], []).append(a)
-        if not shared:
-            check('new general type: its copied art set, used by the unit only, changed in place',
-                  got == {KEY} and all(j['art_set'] == copied_set for j in mine)
-                  and all(a['portrait'] == CARD and a['card'] == CARD for a in arts[copied_set])
-                  and len(out[gart.SETS]) == 2 and next(s for s in out[gart.SETS] if s['art_set_id'] == copied_set)['main_unit'] == KEY,
-                  str([j['art_set'] for j in mine]))
-            check('new general type: the other bodyguard\'s art keeps CA\'s pictures',
-                  all(a['portrait'] == 'spear_body1' for a in arts[f'{SET2}_leopard_lords']) and other[0]['art_set'] == f'{SET2}_leopard_lords')
-        else:
-            new_set = f'{copied_set}_{KEY}'
-            check('new general type, art set shared with another unit: copied for the unit, the shared one unchanged',
-                  all(j['art_set'] == new_set for j in mine) and other[0]['art_set'] == copied_set
-                  and all(a['portrait'] == CARD for a in arts[new_set])
-                  and all(a['portrait'] != CARD for a in arts[copied_set]), str([j['art_set'] for j in out[gc.JUNC]]))
-            ids = [a['id'] for a in out[gart.ARTS]]
-            check('new general type: every art id unique', len(ids) == len(set(ids)), str(ids))
-        check(f"new general type ({'shared' if shared else 'own'} art set): nothing of CA's changed", g.t == before)
+        gs = {'clone_from': TYPE, 'key': 'leopard_lords', 'name': 'Leopard lords', 'factions': ['phar_main_ramesses'],
+              'bodyguards': {SRC: KEY}}
+        a, o, logs, warns, probs, out = camp_run(g, [camp_unit(bodyguard_for=())], Overlay(Files({}), our_pictures()), gspecs=[gs])
+        typed = f'{SET}_leopard_lords'
+        mine = [j for j in a[gc.JUNC] if j['commanded_unit'] == KEY]
+        other = [j for j in a[gc.JUNC] if j['commanded_unit'] == OTHER]
+        looks = collections.defaultdict(list)
+        for x in a[gart.ARTS]:
+            looks[x['art_set_id']].append(x)
+        check(f"new general type ({'shared' if shared else 'own'} art set): the unit's combinations use its copy of the "
+              "type's art set, showing its pictures",
+              not probs and mine and all(j['art_set'] == f'{typed}_{KEY}' for j in mine)
+              and all(x['portrait'] == CARD and x['card'] == CARD for x in looks[f'{typed}_{KEY}'])
+              and len(looks[f'{typed}_{KEY}']) == 2, str([j['art_set'] for j in a[gc.JUNC]]))
+        check(f"new general type ({'shared' if shared else 'own'} art set): the type's own copy and the other bodyguard "
+              "keep CA's pictures",
+              all(x['portrait'] != CARD for k, v in looks.items() if not k.endswith(KEY) for x in v)
+              and other and all(not j['art_set'].endswith(KEY) for j in other))
+        ids = [x['id'] for x in a[gart.ARTS]]
+        set_ids = [x['art_set_id'] for x in a[gart.SETS]]
+        check(f"new general type ({'shared' if shared else 'own'} art set): every art id and art set id unique, "
+              "nothing of CA's changed",
+              len(ids) == len(set(ids)) and len(set_ids) == len(set(set_ids)) and g.t == before, f'{ids} {set_ids}')
 
+    # nobody leads it
+    a, o, logs, warns, probs, out = camp_run(camp_game(), [camp_unit(bodyguard_for=())], Overlay(Files({}), our_pictures()))
+    check('a ticked unit no campaign general leads: one warning, no rows',
+          len(warns) == 1 and 'no campaign general leads it' in warns[0] and not a.get(gart.SETS), str(warns))
     warns = []
     gart.unused_warnings([camp_unit(), dict(camp_unit(), key='b'), {'kind': 'change', 'portrait': {'campaign': True}},
                           {'key': 'c', 'portrait': {'mode': 'render'}}], {KEY}, warns)
-    check('a unit asking for it that no campaign general leads: one warning', len(warns) == 1 and warns[0].startswith('b:'), str(warns))
+    check('unused_warnings: only the ticked new unit not led', len(warns) == 1 and warns[0].startswith('b:'), str(warns))
+
+
+# ---------------------------------------------------------------- both ticks: D9's map figure and the pictures
+
+def t_both_ticks():
+    """D9 "Also on the campaign map" (unit_campaign_figure.py) and the portrait and card tick together: one copy of
+    each art set, whose looks carry both the map uniform and the unit's pictures. Uses D9's own fake game."""
+    import test_campaign_figure as tcf
+    CA_CARD = 'phar_main_bodyguard_hero_can_bay_axe_average_default'   # test_hero's unit card
+    pics = Overlay(Files({}), our_pictures(CA_CARD))
+    PORT = 'ui/portraits/' + CA_CARD   # D9's fake looks name portraits as paths (ui/portraits/x): kept in that form
+
+    def unit(figure=True, campaign=True):
+        u = tcf.spec(figure=figure)
+        if campaign:
+            u['portrait'] = {'campaign': True}
+        return u
+
+    def rows_of(u):
+        g0 = tcf.game()
+        rows = tcf.th.unit_rows(g0, u['key'])
+        hc.apply(g0, u, rows, {}, [])
+        return rows
+
+    def run(u, order=('figure', 'portrait'), gspecs=()):
+        g = tcf.game()
+        before = copy.deepcopy(g.t)
+        a, o, logs, warns, probs, out = camp_run(g, [u], pics, gspecs=gspecs, order=order, unit_rows=rows_of)
+        return g, before, a, o, logs, warns, probs
+
+    _g, _b, fig, fig_o, *_ = run(unit(campaign=False))
+    _g, _b, pic, pic_o, *_ = run(unit(figure=False))
+    for order in (('figure', 'portrait'), ('portrait', 'figure')):
+        g, before, a, o, logs, warns, probs = run(unit(), order)
+        new = f'{tcf.SET}_{KEY}'
+        sets = [x['art_set_id'] for x in a[gart.SETS]]
+        arts = a[gart.ARTS]
+        tag = ' then '.join(order)
+        check(f'both ticks ({tag}): one art set copy, no duplicate keys',
+              not probs and sets == [new] and len({x['id'] for x in arts}) == len(arts) == 2
+              and len(a[tcf.cf.SET_CAMP]) == 1 and len({x['uniform_name'] for x in a[tcf.cf.UNIF]}) == len(a[tcf.cf.UNIF]) == 2,
+              f'{probs} {sets} {[x["id"] for x in arts]}')
+        check(f'both ticks ({tag}): every look has the map uniform (D9) and the unit\'s portrait and card',
+              all(x['uniform'].startswith(f'{KEY}_map_') and x['portrait'] == PORT and x['card'] == CA_CARD
+                  and x['art_set_id'] == new for x in arts), str(arts))
+        check(f'both ticks ({tag}): every junction row of the unit uses the one copy',
+              o[gc.JUNC] and all(j['art_set'] == new for j in o[gc.JUNC]))
+        strip = lambda rs: [{k: v for k, v in r.items() if k not in ('portrait', 'card', 'uniform')} for r in rs]   # noqa: E731
+        check(f'both ticks ({tag}): the same rows as each tick alone, with the fields of both',
+              strip(arts) == strip(fig[gart.ARTS]) == strip(pic[gart.ARTS])
+              and [x['uniform'] for x in arts] == [x['uniform'] for x in fig[gart.ARTS]]
+              and [(x['portrait'], x['card']) for x in arts] == [(x['portrait'], x['card']) for x in pic[gart.ARTS]]
+              and a[tcf.cf.UNIF] == fig[tcf.cf.UNIF] and a[gart.SETS] == fig[gart.SETS] == pic[gart.SETS])
+        check(f'both ticks ({tag}): nothing of CA\'s changed, the notes no longer say portraits stay CA\'s',
+              g.t == before and not any("portraits stay CA's" in x for x in notes_of(logs))
+              and not any("map figure stays CA's" in x for x in notes_of(logs)), str(notes_of(logs)))
+    check('map figure tick alone: CA\'s portrait and card kept, D9\'s uniforms',
+          all(x['portrait'].startswith('ui/portraits/') and x['uniform'].startswith(f'{KEY}_map_') for x in fig[gart.ARTS]))
+    check('portrait tick alone: CA\'s map uniform kept, the unit\'s pictures, no agent_uniforms rows',
+          all(x['uniform'].startswith('phar_uniform_') and x['portrait'] == PORT for x in pic[gart.ARTS])
+          and not pic.get(tcf.cf.UNIF))
+    # a new general type with both ticks: one copy of the type's art set
+    gs = {'clone_from': tcf.TYPE, 'key': 'my_mod_chieftain', 'name': 'Chieftain', 'factions': ['f1'], 'bodyguards': {SRC: KEY}}
+
+    def run_type(u):
+        g = tcf.game()
+        g.t['agent_subtypes'] = [{'key': tcf.TYPE, 'associated_unit_override': ''}]
+        g.t['faction_agent_permitted_subtypes'] = [{'agent': 'general', 'faction': 'f1', 'subtype': tcf.TYPE, 'campaign': ''}]
+        g.t['factions'] = [{'key': 'f1'}, {'key': 'phar_main_ramesses'}]
+        g.t['names_groups'] = []
+        all_rows, ch_over = collections.defaultdict(list), collections.defaultdict(list)
+        rows = rows_of(u)
+        for t, rs in rows.items():
+            all_rows[t] += rs
+        warns = []
+        out, _r, _l = gc.clone_general(g, None, dict(gs, factions=['f1']), {KEY}, ['f1'], {}, warns)
+        for t, rs in out.items():
+            all_rows[t] += rs
+        copies = gart.ArtSetCopies(g, all_rows)
+        logs = [{'key': KEY, 'notes': []}]
+        probs = ucfig.apply_all(g, tcf.files(), [u], all_rows, ch_over, logs, warns, copies=copies)
+        probs += gart.apply_all(g, pics, [u], all_rows, ch_over, logs, warns, copies=copies)[0]
+        return all_rows, probs
+    u = unit()
+    u.pop('bodyguard_for', None)
+    a, probs = run_type(u)
+    typed = [x['art_set_id'] for x in a[gart.SETS] if x['art_set_id'].endswith('_my_mod_chieftain')]
+    mine = [x['art_set_id'] for x in a[gart.SETS] if x['art_set_id'].endswith(KEY)]
+    looks = [x for x in a[gart.ARTS] if x['art_set_id'] in mine]
+    check('both ticks, new general type: one copy of its art set for the unit, with uniform and pictures',
+          not probs and len(mine) == 1 and mine[0] == f'{typed[0]}_{KEY}' and len(looks) == 2
+          and all(x['uniform'].startswith(f'{KEY}_map_') and x['portrait'] == PORT for x in looks)
+          and len({x['art_set_id'] for x in a[gart.SETS]}) == len(a[gart.SETS]), f'{probs} {mine} {typed}')
 
 
 # the page's two new blocks, run in node when it is installed (skipped otherwise)
@@ -538,6 +652,7 @@ def main():
         t_anim(tmp)
         t_editor(tmp)
         t_campaign()
+        t_both_ticks()
         t_page()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

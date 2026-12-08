@@ -46,12 +46,14 @@ hold that bare name (to confirm on the PC).
 
 **Built** (new `phar_scan/general_art.py`):
 - Spec: `"portrait": {"campaign": true}` on a copied general (with or without `mode`).
-- Where a campaign general gets this unit: (a) **section 6** general types (`bodyguard_for`): their junction override
-  rows (already made) get a new art set; (b) a **new general type** whose bodyguard swap names this unit: its copied
-  art set is changed in place when only this unit uses it, else copied. New art set `<CA set>_<unit key>`: CA's row,
-  main_unit = the unit; its arts rows copied with fresh ids, `portrait` and `card` = the unit's card name (in the same
-  form as CA's value: a bare name stays bare, a path keeps CA's folder), uniform, animations, voice kept (CA's
-  campaign-map figure; P4).
+- Where a campaign general gets this unit, after every unit and general type is built: (a) **section 6** general
+  types (`bodyguard_for` override rows); (b) a **new general type** whose bodyguard swap names this unit. Each art set
+  those junction rows use is copied once for the unit as `<art set>_<unit key>`: its row with main_unit = the unit, its
+  arts rows with fresh ids, its campaign junction rows; `portrait` and `card` = the unit's card name (in the same form
+  as CA's value: a bare name stays bare, a path keeps CA's folder); uniform, animations, voice kept.
+- **Shared with D9** (merge with build/d9): `general_art.ArtSetCopies` makes that copy once per (art set, unit) for
+  the whole build; D9's "Also on the campaign map" (`unit_campaign_figure.py`) asks it for the same copy, so with both
+  ticks the same looks get the map uniform and the pictures (no second copy), and each tick alone builds as before.
 - Files: the unit's card (`icons`, `icons_medium`, `icons_big`) and portrait (`portholes` 675x1016, `portholes/large`
   1350x2032, `minspec_portholes` 568x600, CA's sizes measured on the PC) are already in the pack (unit_card,
   unit_portrait), so nothing new is rendered. If CA's value is a path to another folder, the unit's picture is copied

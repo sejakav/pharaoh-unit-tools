@@ -106,10 +106,11 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - **Campaign portrait and card** (D8 P3, same AI): section 6 of a general's unit has the tick **Show this unit's
   portrait and card for its general in the campaign**. Generals who lead the unit in the campaign (the general types
   ticked in section 6, and new general types whose bodyguard swap names the unit) then get an art set of their own
-  (`campaign_character_art_sets` `<CA set>_<key>`, `main_unit` the unit; its `campaign_character_arts` rows copied
+  (`campaign_character_art_sets` `<art set>_<key>`, `main_unit` the unit; its `campaign_character_arts` rows copied
   with fresh ids) whose `portrait` and `card` are the unit's card name, written in the same form as CA's value (a bare
-  name or a path). The card and portrait files are the ones section 9 already puts in the pack. The campaign-map
-  figure (`uniform`) stays CA's. The build notes say what CA's rows held (to confirm on your PC). Spec:
+  name or a path). That copy is the same one D9's *Also on the campaign map* makes (`general_art.ArtSetCopies`,
+  shared): with both ticks the general's looks get your map figure and your pictures. The card and portrait files are the ones section 9 already puts in the pack. The campaign-map
+  figure (`uniform`) stays CA's unless *Also on the campaign map* is ticked too. The build notes say what CA's rows held (to confirm on your PC). Spec:
   `"portrait": {"campaign": true}`. Files: `general_art.py`. `py test_general2.py` tests both with fakes. Design:
   `docs/designs/general2.md`. Not yet seen in game.
 
@@ -130,6 +131,22 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - Refused for now: an own model on a horseman unit, dressing the crew of a general's chariot. Own chariots and
   horses are not offered yet. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
   fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
+
+## Unit editor: the general on the campaign map (added by a separate AI, builder "d9", roadmap D9 part P0)
+
+- On a copied general's unit whose general wears your model (section 7, *Who wears it*: the general, or the general
+  and his bodyguards), the tick **Also on the campaign map** (off by default) dresses the army's figure on the
+  campaign map in your model too. It works wherever a general leads the unit in the campaign: the general types
+  ticked in section 6, and new general types that have the unit as a bodyguard.
+- For each CA art set those generals use there, the pack gets a copy under the unit's key
+  (`campaign_character_art_sets <art set>_<key>`, its `campaign_character_arts` looks under fresh ids, and
+  `agent_uniforms <key>_map_<n>` wearing `<key>_general`, the general's variant from D8), and the unit's campaign
+  rows point at the copy. The general keeps CA's map scale, portraits, card and CA's campaign animation set
+  (`animations/campaign/database/bin/<set>.bin`, read to say its skeleton in the build notes; a set made for the
+  legendary lords' bigger skeleton is a warning). Ships at sea stay CA's; nothing of CA's changes.
+- Not covered yet: the general's own campaign clips, generals on horses or chariots on the map, an elder look. Not
+  tested in game. Files: `unit_campaign_figure.py`; `py test_campaign_figure.py` tests it with fakes. Design and
+  measurements: `docs/designs/d9.md`.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 

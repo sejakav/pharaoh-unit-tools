@@ -23,6 +23,7 @@ import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
+import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure wears the own model (separate AI, builder "d9")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import base64
 
@@ -1528,7 +1529,6 @@ class Data:
                         if u.get('kind') == 'change' else f"Unit {u.get('name') or u.get('key')}")
             art_files = {}   # own unit models and textures (unit_art.py), added to the pack's files below
             anim_entries, anim_frgs = [], {}   # the units' own animation tables (separate AI, unit_anim.py)
-            camp_looks, camp_used = {}, set()   # campaign portrait and card: unit key -> card (separate AI, builder general2)
             for u in spec.get('units', []):
                 part = unit_label(u)
                 if u.get('kind') == 'change':
@@ -1605,12 +1605,7 @@ class Data:
                     if getattr(self, '_render_now', None) == u.get('key') and u.get('key') not in getattr(self, '_rendered', {}):
                         render_card()   # the look's Preview renders the unit whatever card it has
                     if u.get('bodyguard_for'):
-                        jrows = gc.bodyguard_rows(self.gdb, u, u['key'], log)
-                        art_files.update(gart.for_bodyguard(self.gdb, ua._Overlay(self.files, art_files), u, rows, jrows, log, warns))   # campaign portrait (separate AI, general2)
-                        camp_used |= {u['key']} if jrows and gart.wanted(u) else set()
-                        ch_over[gc.JUNC] += jrows
-                    if gart.wanted(u):   # for new general types below (separate AI, builder general2)
-                        camp_looks[u['key']] = gart.unit_card_name(u, rows)
+                        ch_over[gc.JUNC] += gc.bodyguard_rows(self.gdb, u, u['key'], log)
                     if 'recruit' in u:
                         if rix is None:
                             rix = self._rix(area_rows, spec.get('areas'))
@@ -1633,9 +1628,6 @@ class Data:
                     log = {}
                     rows, rem, loc = gc.clone_general(self.gdb, self.defs, gspec, {u.get('key') for u in spec.get('units', [])},
                                                       self._campaign_factions(), log, warns)
-                    if camp_looks:   # bodyguards of this mod showing their portrait and card (separate AI, builder general2)
-                        got, gfiles = gart.for_general_type(self.gdb, ua._Overlay(self.files, art_files), rows, camp_looks, log, warns)
-                        camp_used |= got; art_files.update(gfiles)
                     for t, rs in rows.items():
                         all_rows[t] += rs
                     for t, ks in rem.items():
@@ -1646,7 +1638,18 @@ class Data:
                 except uc.Problem as e:
                     probs.append(str(e))
                 mark(f"General type {gspec.get('name') or gspec.get('key')}")
-            gart.unused_warnings(spec.get('units', []), camp_used, warns)   # campaign look no general leads (separate AI, general2)
+            # one copy of a campaign art set per (art set, unit), shared by D9's map figure and D8 P3's portrait and card
+            # (separate AI, builder general2): with both ticks the copied looks get the map uniform and the pictures
+            camp_copies = gart.ArtSetCopies(self.gdb, all_rows)
+            # ---- the general's campaign-map figure (added by a separate AI, builder "d9", unit_campaign_figure.py, D9 P0) ----
+            # after the units and general types: it follows every junction row that makes a general lead a ticked unit
+            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns, copies=camp_copies)
+            mark('Campaign map figures')
+            # ---- the general's campaign portrait and card (separate AI, builder general2, general_art.py, D8 P3) ----
+            gprobs, gfiles = gart.apply_all(self.gdb, ua._Overlay(self.files, art_files), spec.get('units', []), all_rows, ch_over,
+                                            logs, warns, copies=camp_copies)
+            probs += gprobs; art_files.update(gfiles)
+            mark('Campaign portraits and cards')
             bkeys = set()
             for bspec in spec.get('buildings') or []:
                 try:

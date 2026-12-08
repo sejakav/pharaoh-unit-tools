@@ -16,13 +16,17 @@ against 62 battle unit cards (game file index). So `portrait` and `card` most li
 bare name or a path is read from CA's own row at build time and kept in the same form (and said in the build notes).
 
 Spec, on a copied general unit:  "portrait": {"campaign": true}   (with or without "mode", see unit_portrait.py)
-Where a campaign general gets the unit:
-  - section 6 general types (bodyguard_for): their junction override rows get a new art set each;
-  - a new general type (general_creator.clone_general) whose bodyguard swap names the unit: its copied art set is
-    changed in place when only this unit uses it, else copied.
-A new art set is CA's row under the id <CA set>_<unit key> with main_unit = the unit; its campaign_character_arts rows
-are CA's with fresh ids and `portrait` / `card` = the unit's card name (whose card and portrait files unit_card.py and
-unit_portrait.py already put in the pack). The campaign-map figure (uniform), animations and voice stay CA's (P4).
+Where a campaign general leads the unit (after every unit and general type is built, apply_all): the junction rows
+commanding it (section 6's bodyguard_for overrides, and new general types whose bodyguard swap names it) get the
+unit's own copy of their art set: CA's row (or the new general type's copy) under the id <art set>_<unit key> with
+main_unit = the unit, its campaign_character_arts rows with fresh ids and its campaign junction rows. The copied looks
+get `portrait` / `card` = the unit's card name (whose card and portrait files unit_card.py and unit_portrait.py already
+put in the pack). Animations and voice stay CA's; the map figure (uniform) too, unless D9's "Also on the campaign map"
+(unit_campaign_figure.py) is ticked as well.
+
+ArtSetCopies makes that copy once per (art set, unit) for the whole build and is shared with unit_campaign_figure.py
+(merge of build/general2 with build/d9): with both ticks the same copied looks get the user's pictures and the map
+uniform, and each tick alone builds as it did on its own.
 """
 import collections
 
@@ -33,6 +37,7 @@ import unit_creator as uc
 JUNC = 'equipped_ancillaries_to_commanded_unit_junctions'
 SETS = 'campaign_character_art_sets'
 ARTS = 'campaign_character_arts'
+SET_CAMP = 'campaign_character_art_set_campaign_junctions'
 # CA's general portrait sizes, measured on the user's PC on 8 Dec 2026 (9 files of
 # phar_main_bodyguard_hero_egy_gen_axe_medium_average_body1_default, masks included)
 CA_SIZES = {'portholes': (675, 1016), 'portholes/large': (1350, 2032), 'minspec_portholes': (568, 600)}
@@ -106,120 +111,132 @@ def _path_file(files, value, card, kind, out, notes):
         notes.append(f"campaign {kind}: CA's art names a path, so {src} is also written as {target} (size not checked)")
 
 
-def _repoint(gdb, files, key, card, jrows, all_jrows, own_sets, own_arts, used_sets, log, warns):
-    """Point the junction rows `jrows` (all commanding `key`) at art sets that show the unit's card and portrait.
-    own_sets / own_arts: art sets and arts this mod already makes (a new general type's), changed in place when only
-    this unit uses them. Returns ({table: [new rows]}, {pack path: bytes})."""
-    notes = log.setdefault('notes', [])
-    ca_sets = {r['art_set_id']: r for r in gdb.table(SETS)['rows']}
-    ca_arts = collections.defaultdict(list)
-    for r in gdb.table(ARTS)['rows']:
-        ca_arts[r['art_set_id']].append(r)
-    mine_arts = collections.defaultdict(list)
-    for r in own_arts:
-        mine_arts[r['art_set_id']].append(r)
-    used_ids = set(gdb.keys_of(ARTS, 'id')) | {r.get('id') for r in own_arts}
-    new = collections.defaultdict(list)
-    files_out = {}
-    done, forms, missing = {}, collections.Counter(), []
-    for j in jrows:
-        a = j.get('art_set') or ''
-        if a in done:
-            j['art_set'] = done[a]
-            continue
-        others = [r for r in all_jrows if r.get('art_set') == a and r.get('commanded_unit') != key]
-        if a in own_sets and not others:   # this mod's own art set, used by this unit only: change it in place
-            own_sets[a]['main_unit'] = key
-            arts = mine_arts.get(a, [])
-            for r in arts:
-                forms[_form(r.get('portrait'))] += 1
-                r['portrait'], r['card'] = value_for(r.get('portrait'), card), value_for(r.get('card'), card)
-                _path_file(files, r['portrait'], card, 'portrait', files_out, notes)
-                _path_file(files, r['card'], card, 'card', files_out, notes)
-            done[a] = a
-            if not arts:
-                missing.append(a)
-            continue
-        src = own_sets.get(a) or ca_sets.get(a)
+class ArtSetCopies:
+    """The units' own copies of campaign art sets for one build: one per (art set, unit), whoever asks first
+    (unit_campaign_figure.py for the map uniform, apply_all here for the portrait and card). Ids and seeds are the ones
+    unit_campaign_figure.py used before the merge, so a map-figure build alone gives the same rows as before."""
+
+    def __init__(self, gdb, all_rows):
+        self.gdb, self.all_rows = gdb, all_rows
+        self.made = {}     # (unit key, art set) -> the copy's id
+        self.owner = {}    # copy id -> unit key
+        self.looks = {}    # copy id -> [(source look, copied look)]
+        self.loaded = False
+
+    def load(self):
+        """Read the game's art tables (and this mod's new rows). May raise when a table cannot be decoded."""
+        if self.loaded:
+            return
+        rows = lambda t: list(self.gdb.table(t)['rows']) + list(self.all_rows.get(t) or [])   # noqa: E731
+        self.sets = {r['art_set_id']: r for r in rows(SETS)}
+        self.arts = rows(ARTS)
+        self.set_camp = rows(SET_CAMP)
+        self.used_sets = set(self.sets)
+        self.used_ids = {r.get('id') for r in self.arts}
+        self.used_keys = {r.get('key') for r in self.set_camp}
+        self.loaded = True
+
+    def get(self, key, art_set):
+        """(copy id, [(source look, copied look)]) of the unit's own copy of `art_set`, made on the first ask;
+        (None, 'missing' | 'empty') when the set is not there or has no looks. A set that already is the unit's copy
+        is returned as it is."""
+        self.load()
+        if self.owner.get(art_set) == key:
+            return art_set, self.looks[art_set]
+        if (key, art_set) in self.made:
+            new = self.made[(key, art_set)]
+            return new, self.looks[new]
+        src = self.sets.get(art_set)
         if src is None:
-            missing.append(a)
-            done[a] = a
+            return None, 'missing'
+        looks = [r for r in self.arts if r.get('art_set_id') == art_set]
+        if not looks:
+            return None, 'empty'
+        new = f'{art_set}_{key}'
+        while new in self.used_sets:
+            new += '_x'
+        self.used_sets.add(new)
+        self.all_rows.setdefault(SETS, []).append(dict(src, art_set_id=new, main_unit=key))
+        pairs = []
+        for r in looks:
+            row = dict(r, art_set_id=new, id=uc.fresh_int(f"d9arts:{key}:{new}:{r.get('id')}", self.used_ids))
+            self.all_rows.setdefault(ARTS, []).append(row)
+            pairs.append((r, row))
+        for r in self.set_camp:
+            if r.get('art_set_id') == art_set:
+                self.all_rows.setdefault(SET_CAMP, []).append(
+                    dict(r, art_set_id=new, key=uc.fresh_int(f"d9setcamp:{new}:{r.get('key')}", self.used_keys)))
+        self.made[(key, art_set)] = new
+        self.owner[new] = key
+        self.looks[new] = pairs
+        return new, pairs
+
+
+def _note_to(logs, key, lines):
+    entry = next((x for x in logs if x.get('key') == key), None)
+    if entry is None:
+        logs.append({'key': f'Campaign portrait and card: {key}', 'copied': [], 'skipped': [], 'factions': [],
+                     'own_copies': [], 'notes': list(lines)})
+    else:
+        entry.setdefault('notes', []).extend(lines)
+
+
+def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
+    """After every unit and general type is built (and D9's map figure, which shares `copies`): wherever a general
+    leads a ticked unit, his art set becomes the unit's copy showing its card and portrait.
+    Returns (problems, {pack path: bytes})."""
+    todo = [u for u in units or [] if u.get('kind') != 'change' and wanted(u)]
+    files_out = {}
+    if not todo:
+        return [], files_out
+    copies = copies or ArtSetCopies(gdb, all_rows)
+    try:
+        copies.load()
+    except Exception as e:   # a table this editor cannot decode: say so instead of stopping the whole build
+        return [f"campaign portrait and card: the game's campaign art tables could not be read ({e}); untick "
+                "'Show this unit's portrait and card for its general in the campaign' to build without it"], files_out
+    for u in todo:
+        key = u.get('key') or ''
+        if not any(r.get('unit') == key for r in all_rows.get('main_units') or []):
+            continue   # the unit itself did not build; its problem is already reported
+        led = [r for pool in (ch_over, all_rows) for r in pool.get(JUNC) or [] if r.get('commanded_unit') == key]
+        if not led:
+            unused_warnings([u], set(), warns)
             continue
-        nid = f'{a}_{key}'
-        while nid in used_sets:
-            nid += '_x'
-        used_sets.add(nid)
-        new[SETS].append(dict(src, art_set_id=nid, main_unit=key))
-        arts = mine_arts.get(a) if a in own_sets else ca_arts.get(a, [])
-        for r in arts or []:
-            forms[_form(r.get('portrait'))] += 1
-            row = dict(r, art_set_id=nid, id=uc.fresh_int(f"camp_look:{key}:{nid}:{r.get('id')}", used_ids),
-                       portrait=value_for(r.get('portrait'), card), card=value_for(r.get('card'), card))
-            _path_file(files, row['portrait'], card, 'portrait', files_out, notes)
-            _path_file(files, row['card'], card, 'card', files_out, notes)
-            new[ARTS].append(row)
-        if not arts:
-            missing.append(a)
-        done[a] = nid
-        j['art_set'] = nid
-    if missing:
-        warns.append(f"{key}: the art set{'s' if len(missing) > 1 else ''} {', '.join(sorted(set(missing)))} "
-                     "of the campaign general has no pictures to change, so he shows CA's there")
-    if done:
-        sample = next((r for r in list(new.get(ARTS, [])) + own_arts if r.get('art_set_id') in done.values()), None)
-        notes.append(f"campaign portrait and card: {len(done)} art set{'s' if len(done) > 1 else ''} "
-                     f"({', '.join(sorted(set(done.values())))}) show {card}"
-                     + (f"; CA's art rows name their portrait as {', '.join(f'{k} ({n})' for k, n in forms.items())}"
-                        if forms else '')
-                     + (f", e.g. portrait '{sample.get('portrait')}', card '{sample.get('card')}'" if sample else '')
-                     + "; the campaign-map figure stays CA's")
-    return new, files_out
-
-
-def for_bodyguard(gdb, files, u, rows, jrows, log, warns):
-    """Section 6 (bodyguard_for): after general_creator.bodyguard_rows. Points those override rows at new art sets
-    showing the unit's pictures; the new art rows go into `rows`. Returns {pack path: bytes}."""
-    if not wanted(u) or not jrows:
-        return {}
-    key = u['key']
-    card = unit_card_name(u, rows)
-    notes = log.setdefault('notes', [])
-    check_pictures(files, key, card, warns, notes)
-    if not card:
-        return {}
-    used_sets = set(gdb.keys_of(SETS, 'art_set_id')) | {r.get('art_set_id') for r in rows.get(SETS, [])}
-    new, out = _repoint(gdb, files, key, card, jrows, jrows, {}, [], used_sets, log, warns)
-    for t, rs in new.items():
-        rows.setdefault(t, []).extend(rs)
-    return out
-
-
-def for_general_type(gdb, files, out_rows, looks, log, warns):
-    """A new general type (general_creator.clone_general's rows, changed here): where its bodyguard is one of this
-    mod's units asking for its campaign look, its general shows that unit's pictures. looks: {unit key: card name}.
-    Returns ({unit key, ...} that got it, {pack path: bytes})."""
-    jall = out_rows.get(JUNC) or []
-    got, files_out = set(), {}
-    by_unit = collections.defaultdict(list)
-    for j in jall:
-        if j.get('commanded_unit') in looks:
-            by_unit[j['commanded_unit']].append(j)
-    if not by_unit:
-        return got, files_out
-    own_sets = {r['art_set_id']: r for r in out_rows.get(SETS, [])}
-    used_sets = set(gdb.keys_of(SETS, 'art_set_id')) | set(own_sets)
-    for key, jrows in by_unit.items():
-        card = looks[key]
-        check_pictures(files, key, card, warns, log.setdefault('notes', []))
+        notes = []
+        card = unit_card_name(u, all_rows)
+        check_pictures(files, key, card, warns, notes)
         if not card:
+            _note_to(logs, key, notes)
             continue
-        new, out = _repoint(gdb, files, key, card, jrows, jall, own_sets, list(out_rows.get(ARTS, [])), used_sets,
-                            log, warns)
-        for t, rs in new.items():
-            out_rows[t] = list(out_rows.get(t, [])) + rs
-        files_out.update(out)
-        got.add(key)
-    return got, files_out
+        done, forms, missing, sample = [], collections.Counter(), [], None
+        for j in led:
+            new, pairs = copies.get(key, j.get('art_set') or '')
+            if not new:
+                missing.append(j.get('art_set') or '(none)')
+                continue
+            j['art_set'] = new
+            if new in done:
+                continue
+            done.append(new)
+            for src, row in pairs:
+                forms[_form(src.get('portrait'))] += 1
+                row['portrait'], row['card'] = value_for(src.get('portrait'), card), value_for(src.get('card'), card)
+                _path_file(files, row['portrait'], card, 'portrait', files_out, notes)
+                _path_file(files, row['card'], card, 'card', files_out, notes)
+                sample = sample or row
+        if missing:
+            warns.append(f"{key}: the art set{'s' if len(set(missing)) > 1 else ''} {', '.join(sorted(set(missing)))} "
+                         "of the campaign general has no pictures to change, so he shows CA's there")
+        if done:
+            notes.append(f"campaign portrait and card: {len(done)} art set{'s' if len(done) > 1 else ''} "
+                         f"({', '.join(done)}) show {card}"
+                         + (f"; CA's art rows name their portrait as {', '.join(f'{k} ({n})' for k, n in forms.items())}"
+                            if forms else '')
+                         + (f", e.g. portrait '{sample.get('portrait')}', card '{sample.get('card')}'" if sample else '')
+                         + ('' if (u.get('art') or {}).get('campaign_figure') else "; the campaign-map figure stays CA's"))
+        _note_to(logs, key, notes)
+    return [], files_out
 
 
 def unused_warnings(units, used, warns):
