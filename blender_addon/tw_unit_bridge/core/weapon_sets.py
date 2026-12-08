@@ -180,6 +180,15 @@ def hold_rules(profile: dict, set_key: str, follow: dict) -> dict:
     return rules
 
 
+def fist_point(profile: dict, set_key: str, prop: str) -> Vector | None:
+    """Where the weapon's shaft crosses the holding fist, in the hand bone's frame (Blender axes): the set's 'fist', or
+    for one-hand grips the grip's own origin (CA's one-hand weapons have their origin in the fist)."""
+    rule = get_set(profile, set_key).get("follow", {}).get(prop, {})
+    if "grip" not in rule:
+        return None
+    return _mirror_point((rule.get("two_hand") or {}).get("fist", rule["grip"]["t"]))
+
+
 def rig_forward(arm, up: Vector) -> Vector:
     """The soldier's forward in armature space, from the rest pose (feet to toes); -Y if the rig has no toes."""
     bones = arm.data.bones

@@ -25,6 +25,9 @@ BONE_MAP_JSON = r""
 OUTPUT_DIR = r""
 # Which game the rig is for: "PHARAOH" (clips at 20 FPS) or "WH3" (30 FPS). Picks that game's weapon set.
 GAME = "PHARAOH"
+# Optional (check 22, added by a separate AI): CA's humanoid01 animations folder, ...\animations\battle\humanoid01
+# (the toolkit's "Extract animation samples" writes one), to compare the weapon grips with CA's own clips.
+CA_ANIMS_DIR = r""
 # ----------------------------------------------------------------------------------------
 
 import importlib
@@ -940,6 +943,189 @@ def c_attack_timing(name):
     log("PASS" if not problems else "FAIL", name,
         f"impact at {entry.get('impact')} s ({entry.get('impact_how')}); the walk's {entry.get('returned_m', 0)} m of travel taken "
         f"off, root ends {gap * 100:.1f} cm from its start" + (f"; problems: {problems}" if problems else ""))
+
+
+@check("22 weapon grips (spear, axe, two-handed)")
+def c_weapon_grips(name):
+    """Added by a separate AI (D1). (a) Your Mixamo clip baked with each new Weapon choice: the weapon's shaft runs
+    through the right fist in every frame, and within 5 cm of the middle of the unit's right-hand fingers if its mesh
+    has them (0.9 cm in Mixamo's sword clips on CA's Leopard Guard body; 3.4 cm in a walk, whose hand is open). (b) With
+    CA_ANIMS_DIR: CA's own carry clips run through the grips give back CA's weapon bone (two-handed: within 1 cm and
+    1.5 deg, the left fist on the shaft; one-handed: within 0.5 cm and 1 deg). (c) Made-up poses: a two-handed hold is
+    aimed through both fists, also held the other way round; a left hand away from the shaft is reported; a spear held
+    overhand in a blow is turned to point at it."""
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Matrix
+    ws = importlib.import_module(ADDON + ".core.weapon_sets")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    rt = importlib.import_module(ADDON + ".core.retargeter")
+    prof = importlib.import_module(ADDON + ".core.profile_loader").load_skeleton_profile(BONE_MAP_JSON)
+    sets = ("pharaoh_spear_shield", "pharaoh_one_hand_axe", "pharaoh_two_handed_spear", "pharaoh_two_handed_axe")
+    missing = [k for k in sets if k not in prof.get("weapon_sets", {})]
+    if missing:
+        return log("FAIL", name, f"the bone map has no weapon set {', '.join(missing)}")
+
+    def right_prop(set_key):
+        return next(pr for pr, r in ws.get_set(prof, set_key)["follow"].items() if r.get("hand") == "hand_right")
+
+    # (a) a Mixamo clip with each new weapon
+    if need(MIXAMO_FBX):
+        for set_key in sets:
+            p = fresh()
+            objs = import_any(TW_RIG_GLTF)
+            tgt = arm_of(objs)
+            src = arm_of(import_any(MIXAMO_FBX))
+            if not (src.animation_data and src.animation_data.action):
+                return log("SKIP", name, "the Mixamo FBX has no animation")
+            p.source_armature, p.target_armature = src, tgt
+            p.weapon_set = set_key              # the panel's Weapon choice
+            bpy.ops.tw_bridge.auto_align()
+            st = rt.retarget_action_to_tw_rig(bpy.context, src, tgt, prof, action_name="check_grip_TW",
+                                              tw_fps=20, weapon_set=p.weapon_set)
+            act = tgt.animation_data.action
+            prop = right_prop(set_key)
+            fist = ws.fist_point(prof, set_key, prop)
+            mesh = next((o for o in objs if o.type == "MESH" and any(g.name.startswith("finger_") and g.name.endswith(
+                tuple(f"right_{i}" for i in range(3))) for g in o.vertex_groups)), None)
+            fing = []
+            if mesh is not None:
+                gi = {g.index for g in mesh.vertex_groups if g.name.startswith("finger_") and "_right_" in g.name}
+                fing = [v.index for v in mesh.data.vertices if sum(g.weight for g in v.groups if g.group in gi) > 0.5]
+            worst = worst_f = 0.0
+            for f in range(int(act.frame_range[0]), int(act.frame_range[1]) + 1):
+                bpy.context.scene.frame_set(f)
+                m = tgt.pose.bones[prop].matrix
+                worst = max(worst, ws.line_cm(m, tgt.pose.bones["hand_right"].matrix @ fist))
+                if fing:
+                    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+                    c = sum((ev.vertices[i].co for i in fing), Vector()) / len(fing)
+                    c = tgt.matrix_world.inverted() @ mesh.matrix_world @ c
+                    worst_f = max(worst_f, ws.line_cm(m, c))
+                    mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
+            ok = worst <= 2.0 and (not fing or worst_f <= 5.0) and act.get("tw_weapon_set") == set_key
+            log("PASS" if ok else "FAIL", name, f"{set_key} on the Mixamo clip: {prop}'s shaft at most {worst:.2f} cm from "
+                f"the right fist" + (f", {worst_f:.2f} cm from the unit's right-hand fingers" if fing else
+                                     " (the unit's mesh has no right-hand finger weights to compare)")
+                + (f"; notes: {' '.join(st['hold_notes'])}" if st["hold_notes"] else ""))
+
+    # (b) CA's own carry clips through the grips
+    if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir():
+        want = {"pharaoh_two_handed_spear": ("hu1_f_sp_stand_01", "hu1_2hsp_sandstorm_walk_01", "hu1_2hsp_sandstorm_run_013"),
+                "pharaoh_two_handed_axe": ("hu1_2hh_stand_01", "hu1_2hh_run_01", "hu1_2hax_sandstorm_walk_01"),
+                "pharaoh_spear_shield": ("hu1_alt_sp_stand_01", "hu1_adi_dlc_ajax_sps_walk_01"),
+                "pharaoh_one_hand_axe": ("hu1_giant_axe_stand_01", "hu1_giant_axe_walk_01")}
+        found = {f.stem: f for f in Path(CA_ANIMS_DIR).rglob("*.anim") if any(f.stem in v for v in want.values())}
+        fresh()
+        tgt = arm_of(import_any(TW_RIG_GLTF))
+        tgt.data.pose_position = "POSE"
+        up = Vector((0.0, 0.0, 1.0))
+        fwd = ws.rig_forward(tgt, up)
+        compared = 0
+        for set_key, stems in want.items():
+            follow, _n = ws.resolve(prof, set_key, tgt)
+            rules = ws.hold_rules(prof, set_key, follow)
+            prop = right_prop(set_key)
+            two = bool(rules.get(prop, {}).get("two_hand"))
+            for stem in stems:
+                if stem not in found:
+                    continue
+                clip = ae.read_anim(found[stem].read_bytes())
+                act = ae.apply_clip(bpy.context, tgt, clip, "check_ca_" + stem)
+                frames, ca = [], []
+                for f in range(1, len(clip["frames"]) + 1):
+                    bpy.context.scene.frame_set(f)
+                    frames.append({b.name: b.matrix.copy() for b in tgt.pose.bones})
+                    ca.append(tgt.pose.bones[prop].matrix.copy())
+                info = {}
+                out, _notes = ws.place_props(frames, {prop: follow[prop]}, rules, 20, up, fwd, "", stem, info)
+                cm = max(ws.difference(out[k][prop], ca[k])[0] for k in range(len(frames)))
+                dg = max(ws.difference(out[k][prop], ca[k])[1] for k in range(len(frames)))
+                extra, ok = "", cm <= 0.5 and dg <= 1.0
+                if two:
+                    th = rules[prop]["two_hand"]
+                    w = info[prop]["weights"]
+                    left = max((ws.line_cm(out[k][prop], frames[k][th["other"]] @ th["other_fist"])
+                                for k in range(len(frames)) if w and w[k] >= 0.999), default=99.0)
+                    ok = cm <= 1.0 and dg <= 1.5 and left <= 1.0 and info[prop]["two_handed"] and not info[prop]["reversed"]
+                    extra = f", left fist {left:.2f} cm from the shaft, two hands {min(w) if w else 0:.0%} to {max(w) if w else 0:.0%} of the time"
+                compared += 1
+                log("PASS" if ok else "FAIL", name, f"CA's {stem} with {set_key}: {prop} within {cm:.2f} cm and {dg:.2f} deg "
+                    f"of CA's over {len(frames)} frames{extra}")
+                bpy.data.actions.remove(act)
+        if not compared:
+            log("INFO", name, f"none of CA's reference clips found in {CA_ANIMS_DIR}")
+    else:
+        log("INFO", name, "CA_ANIMS_DIR not set: CA's clips not compared")
+
+    # (c) made-up poses on the rig's rest pose
+    fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    up = Vector((0.0, 0.0, 1.0))
+    fwd = ws.rig_forward(tgt, up)
+    rest = {b.name: b.matrix_local.copy() for b in tgt.data.bones}
+    problems = []
+    set_key = "pharaoh_two_handed_spear"
+    follow, _n = ws.resolve(prof, set_key, tgt)
+    rules = ws.hold_rules(prof, set_key, follow)
+    r = rules.get("be_prop_0")
+    if not r or not r.get("two_hand"):
+        problems.append("no two-hand rule for the two-handed spear on this rig")
+    else:
+        th = r["two_hand"]
+        hand = rest["hand_right"]
+        pr = hand @ r["fist"]
+        base_tip = ws._tip(hand @ r["base"])
+        d = (Matrix.Rotation(math.radians(20), 3, up) @ base_tip).normalized()   # 20 deg off the right hand's own grip
+        pl = pr + d * 0.57                                                        # the left fist 57 cm along it
+        lrot = rest["hand_left"].to_3x3().to_4x4()
+        left = Matrix.Translation(pl - lrot.to_3x3() @ th["other_fist"]) @ lrot
+        ahead = fwd if d.dot(fwd) >= 0 else -fwd
+        # as CA holds it: the left fist ahead, tip past it; the other way round: the right fist ahead, tip past it
+        for label, forward, tip_want, rev in (("as CA holds it", ahead, d, False), ("the other way round", -ahead, -d, True)):
+            info = {}
+            out, notes = ws.place_props([{"hand_right": hand, "hand_left": left}] * 6, {"be_prop_0": follow["be_prop_0"]},
+                                        rules, 20, up, forward, "walk", "made_up", info)
+            m = out[0]["be_prop_0"]
+            lcm, rcm = ws.line_cm(m, pl), ws.line_cm(m, pr)
+            tip_ok = ws._tip(m).dot(tip_want) > 0.99
+            if not (lcm < 0.01 and rcm < 0.01 and tip_ok and info["be_prop_0"]["two_handed"]):
+                problems.append(f"{label}: fists {rcm:.2f} / {lcm:.2f} cm from the shaft, tip right: {tip_ok}")
+            if info["be_prop_0"]["reversed"] != rev or (rev and not notes):
+                problems.append(f"{label}: reversed {info['be_prop_0']['reversed']}, notes {notes}")
+        far = Matrix.Translation(Vector((0.0, 0.0, -0.5))) @ rest["hand_left"]
+        _o, notes = ws.place_props([{"hand_right": hand, "hand_left": far}] * 6, {"be_prop_0": follow["be_prop_0"]},
+                                   rules, 20, up, fwd, "walk", "made_up")
+        if not any("never reaches" in n for n in notes):
+            problems.append(f"a left hand far from the shaft was not reported ({notes})")
+    set_key = "pharaoh_spear_shield"
+    follow, _n = ws.resolve(prof, set_key, tgt)
+    rules = ws.hold_rules(prof, set_key, follow)
+    r = rules.get("be_prop_1")
+    if not r or not r.get("tip_flip"):
+        problems.append("no overhand rule for the spear and shield on this rig")
+    else:
+        hand = rest["hand_right"]
+        pr = hand @ r["fist"]
+        tip = ws._tip(hand @ r["base"])
+        back = (-fwd * 0.9 - up * 0.4).normalized()            # an overhand thrust: tip back and down
+        turn = tip.rotation_difference(back).to_matrix().to_4x4()
+        over = Matrix.Translation(pr) @ turn @ Matrix.Translation(-pr) @ hand
+        info = {}
+        out, notes = ws.place_props([{"hand_right": over}] * 6, {"be_prop_1": follow["be_prop_1"]}, rules, 20, up, fwd,
+                                    "attack", "made_up", info)
+        t = ws._tip(out[0]["be_prop_1"])
+        if not (info["be_prop_1"]["flipped"] and t.dot(fwd) > 0.8 and ws.line_cm(out[0]["be_prop_1"], pr) < 0.01):
+            problems.append(f"overhand spear: flipped {info['be_prop_1']['flipped']}, tip forward {t.dot(fwd):+.2f}")
+        _o, notes2 = ws.place_props([{"hand_right": hand}] * 6, {"be_prop_1": follow["be_prop_1"]}, rules, 20, up, fwd,
+                                    "attack", "made_up")
+        if notes2:
+            problems.append(f"an ordinary hold was changed: {notes2}")
+    log("PASS" if not problems else "FAIL", name, "made-up poses: two-handed spear aimed through both fists (also held the "
+        "other way round), a left hand away from it reported, an overhand spear turned toward the blow"
+        + (f"; problems: {problems}" if problems else ""))
 
 
 if __name__ == "__main__":

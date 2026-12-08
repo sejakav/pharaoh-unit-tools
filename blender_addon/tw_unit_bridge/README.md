@@ -8,7 +8,7 @@ TheAssetEditor through its glTF importer.
 1. In AssetEditor, export a unit to glTF and import that glTF into Blender. It brings the TW rig, the meshes
    and a `//skeleton//humanoid01` empty that tells AssetEditor which game skeleton to use later.
 2. Import a Mixamo FBX (FBX Binary, With Skin, 30 FPS).
-3. **1. Mixamo -> TW Rig**: set **Game** and **Weapons** (see Weapon bones below), pick the Mixamo rig as Source and
+3. **1. Mixamo -> TW Rig**: set **Game** and **Weapon** (see Weapons and Weapon bones below), pick the Mixamo rig as Source and
    the TW rig as Target, then press **Auto-Align**.
    - **Move Mesh Skin to TW Rig** bends the selected Mixamo mesh into the TW rest pose, moves its weights onto
      TW bones (Mixamo middle/pinky fingers go to the index/ring bones), and rebinds it. With **Fit to TW
@@ -222,11 +222,49 @@ Mixamo's Y Bot is 55,320.
   the Y Bot: 55,320 -> 22,998 in under a second, the surface within 1.2 mm of the original. Ctrl+Z undoes it.
 - AssetEditor's farther LODs are made from this (Default strategy: 65%, 30%, 10%), so they come out near CA's.
 
+## Weapons: spears, axes and two-handed weapons (added by a separate AI, v0.7)
+
+Panel **1**'s **Weapon** (it was "Weapon Set") says what the soldier holds. Each choice is measured from CA's own clips
+of that weapon:
+
+| Weapon | Right hand | Left hand | Measured from |
+| --- | --- | --- | --- |
+| Sword or Khopesh + Shield (default) | `be_prop_1` | shield `be_prop_2`, along the forearm | sword-and-shield clips |
+| Spear + Shield | `be_prop_1`, tip at the bone's +X | shield `be_prop_2`, along the forearm | spear-and-shield clips (same grip as the sword) |
+| Axe, Mace or Club (shield optional) | `be_prop_1` | shield `be_prop_2`, along the forearm | axe clips (same grip) |
+| Two-Handed Spear | `be_prop_0`, 46 cm behind the bone's origin | on the shaft | two-handed spear clips |
+| Two-Handed Axe, Hammer or Mace | `be_prop_0`, 47 cm toward the head | on the shaft | two-handed hammer and axe clips |
+
+Every CA grip runs the shaft through the same point of the fist; the weapons differ in where along the shaft CA puts
+the weapon model's origin, which the add-on keeps, so a reused CA spear or hammer model sits in the hands. How the
+weapon is held is worked out from each clip, never asked:
+
+- **Two hands.** A two-handed weapon is aimed from the right fist through the left fist in every frame, so both fists
+  stay on the shaft (CA's own shafts pass within 1 to 3 cm of both fists; a grip fixed in the right hand misses the left
+  by 12 to 31 cm). Where the left hand lets go (fists under 15 or over 110 cm apart, or the aim more than 60 degrees
+  off the right hand's grip), it eases back to the right hand's grip over 0.15 s.
+- **Which way it points.** A spear's tip goes past the fist that is ahead; an axe's or hammer's head past the fist
+  that is higher at the start of the clip.
+- **One-handed clips.** If the left hand never comes near the shaft (median over 20 cm), the weapon stays in the right
+  hand and the report asks whether these are one-handed clips.
+- **Overhand spear.** A spear whose tip points backward at the blow (an overhand thrust), or most of a clip that is
+  not an attack, is turned about the fist to point the other way.
+
+Each of these, when it changes something, leaves a one-line note in the Retarget report and in Batch Retarget's
+report (`batch_report.json`, `hold_notes`), for example "attack: spear held overhand, tip turned toward the blow".
+Batch Retarget and Export Pharaoh Animation also write the weapon into `clips.json` (bones, dock ids, hand poses) for
+the unit editor's timing files.
+
+Checked by check 22 of the check script: CA's two-handed spear and hammer carry clips run through the rule give back
+CA's weapon bone within 1 cm and 1.5 degrees with both fists on the shaft, the one-handed grips give back CA's within
+0.05 cm; on your Mixamo clip each weapon's shaft runs through the right fist. Not yet seen in game; Mixamo's own spear
+and two-handed packs were not available, so the two-hand and overhand rules are tuned on CA's clips.
+
 ## Weapon bones (added by a separate AI, v0.5.2)
 
 CA's clips hold each weapon bone at a fixed spot in a hand (it moves less than 0.15 cm over a whole clip), but
 the skeleton's rest pose keeps all weapon bones at the feet, about 1.3 m from that spot. The add-on stores the
-grips measured from CA's clips, per **Weapons** set:
+grips measured from CA's clips, per **Weapon** choice (older names below):
 
 | Weapons | Right hand holds | Left hand holds | Measured from |
 | --- | --- | --- | --- |
@@ -242,8 +280,8 @@ grips measured from CA's clips, per **Weapons** set:
   where you put it. A mesh already near the rest spot (a CA weapon) is bound without moving.
 - Before using a grip, the add-on compares the rig's rest pose with the skeleton the grip was measured on. If
   they differ (an unusual rig or bone axes), that bone keeps its rest offset and a warning says so.
-- Other weapon types (spears, bows, two-handed axes) are not measured yet; extract one of CA's clips for them to
-  add a set to the bone map JSON (`weapon_sets`).
+- Spears, axes and two-handed weapons: see the section above (v0.7). Bows and other weapons are not measured yet;
+  extract one of CA's clips for them to add a set to the bone map JSON (`weapon_sets`).
 
 ## Importing in AssetEditor 0.79
 
