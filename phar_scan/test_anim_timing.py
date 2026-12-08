@@ -408,6 +408,57 @@ def shooting_actions(s, where):
     say(ok and left_out, '11 Shooting actions and Use my clips', '; '.join(lines) + f'; a sword unit: {fill}')
 
 
+# ---- D6 round 3 (separate AI, missile2): the missile presets' CA tables, and the fire / aim clip warnings
+
+def _presets():
+    import importlib.util
+    path = os.path.join(HERE, '..', 'blender_addon', 'tw_unit_bridge', 'core', 'presets.py')
+    spec = importlib.util.spec_from_file_location('tw_presets', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def missile_presets(s, where):
+    path = os.path.join(where, *ua.TABLES.split('/')) if not s.zip else ''
+    if not path or not os.path.isfile(path):
+        return print('[INFO] 12 missile presets: no animation_tables.animpack beside the samples, not tested')
+    pr, t = _presets(), ua.Tables(_Pack(path))
+    lines, ok = [], True
+    for key, folder in pr.MISSILE_SOURCES.items():
+        p = pr.PRESETS[key]
+        for c in [p['copy_from']] + p['alternatives']:
+            rows = t.frg(c['table'])['rows']
+            fire = [r['anim'].replace('\\', '/').lower() for r in rows if r['slot'] == 1889]
+            aim = [r['anim'].replace('\\', '/').lower() for r in rows if r['slot'] == 1880]
+            good = bool(fire and aim) and all(f'/humanoid01/{folder}/' in a for a in fire + aim)
+            ok = ok and good
+            lines.append(f"{key} {c['table']}: fire {len(fire)}, aim {len(aim)} from {folder}/{'' if good else ' NO'}")
+        fits, _why = pr.guess_from_names([f'standing {w} clip.fbx' for w in ('arrow',)])
+        ok = ok and pr.guess_from_names(['Sling Shot.fbx'])[0] == ['SLING'] and fits == ['BOW']
+        ok = ok and any(it['role'] == 'fire' and it['needed'] for it in p['shopping'])
+    say(ok, '12 missile presets copy CA units whose tables shoot from the right folder', '; '.join(lines))
+
+
+def missile_checks(s):
+    base = {'name': 'my_fire', 'role': 'fire'}
+    loop = dict(base, checks={'missile': {'loop': {'gap_cm': 9.6, 'hand': 'hand_right', 'off': True},
+                                          'shot': {'deg': 4.0, 'off': False, 'kind': 'bow'}}})
+    side = dict(base, checks={'missile': {'loop': {'gap_cm': 0.4, 'hand': 'hand_left', 'off': False},
+                                          'shot': {'deg': -64.0, 'off': True, 'kind': 'bow'}}})
+    turned = dict(side, turned_deg=64.0)
+    throw = dict(base, checks={'missile': {'shot': {'deg': 50.0, 'off': True, 'kind': 'javelin'}}})
+    w = {n: um.check_warnings(i, 'my_fire', 'fire') for n, i in
+         (('loop', loop), ('side', side), ('turned', turned), ('throw', throw), ('none', base))}
+    ok = ([k for k, _t in w['loop']] == ['loop'] and '10 cm' in w['loop'][0][1]
+          and [k for k, _t in w['side']] == ['shot'] and 'to the left' in w['side'][0][1] and 'Face the Shot Forward' in w['side'][0][1]
+          and w['turned'] == [] and 'to the right' in w['throw'][0][1] and 'turn the soldier' in w['throw'][0][1].lower()
+          and w['none'] == [])
+    import unit_checks
+    hooked = 'unit_missile.check_warnings' in open(unit_checks.__file__, encoding='utf-8').read()
+    say(ok and hooked, '13 fire / aim clip warnings (loop, shot line)', ' | '.join(t for v in w.values() for _k, t in v))
+
+
 def main():
     where = sys.argv[1] if len(sys.argv) > 1 else next(
         (p for p in ('/home/claude/ca_samples', os.path.join(HERE, 'out', 'anim_samples.zip')) if os.path.exists(p)), '')
@@ -417,9 +468,10 @@ def main():
     s = Samples(where)
     print(f'{len(s.names)} sample files in {where}')
     for test in (round_trip, two_blows, extra_blow, pairing_and_keys, jumping, tables,
-                 missile_tags, bow_fire, sling_javelin, shooting_actions):   # D6 (separate AI): the last four
+                 missile_tags, bow_fire, sling_javelin, shooting_actions,   # D6 (separate AI): these four
+                 missile_presets, missile_checks):   # D6 round 3 (separate AI, missile2)
         try:
-            test(s, where) if test in (tables, shooting_actions) else test(s)
+            test(s, where) if test in (tables, shooting_actions, missile_presets) else test(s)
         except Exception as exc:   # a crash is a failure of that test, the others still run
             say(False, test.__name__, f'crashed: {type(exc).__name__}: {exc}')
     print('all passed' if not FAILS else f'{len(FAILS)} failed')

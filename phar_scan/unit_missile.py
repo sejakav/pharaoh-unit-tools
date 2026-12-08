@@ -196,3 +196,30 @@ def autofill(acts, by_role, slots, lines):
     if (by_role.get('fire') or by_role.get('aim')) and not any(a['slot'] in FIRE_SLOTS + AIM_SLOTS for a in acts):
         lines.append("Shooting: this unit has no aim or fire actions, so your fire and aim clips were left out; copy "
                      "one of CA's archers, slingers or javelin men to make a unit that shoots")
+
+
+# ---------------------------------------------------------------- round 3 (separate AI, "missile2"): clip checks
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile2"), not by this toolkit's author. Design:
+# docs/designs/missile2.md. The Unit Bridge add-on measures a fire or aim clip at export (core/clip_checks.missile)
+# and writes clips.json "checks": {"missile": {"loop": {gap_cm, hand, off}, "shot": {deg, off, kind}}} and, when it
+# turned a bow clip to shoot forward, "turned_deg". These are the editor's warnings for them (unit_checks.anim_warnings).
+
+HAND_WORDS = {'hand_left': 'left hand', 'hand_right': 'right hand'}
+
+
+def check_warnings(info, clip, label):
+    """[(kind, text)] for one of your fire or aim clips put in the action `label`."""
+    m = (info.get('checks') or {}).get('missile') or {}
+    loop, shot, out = m.get('loop') or {}, m.get('shot') or {}, []
+    if loop.get('off'):
+        out.append(('loop', f"{clip} doesn't end where it starts (the {HAND_WORDS.get(loop.get('hand'), 'hand')} is "
+                    f"{loop['gap_cm']:.0f} cm off), so the soldier jumps each time the '{label}' action loops. Trim it in "
+                    "Blender to start and end in the same pose (full draw for a bow) and export it again"))
+    if shot.get('off') and not info.get('turned_deg'):
+        side = 'right' if shot['deg'] > 0 else 'left'   # game axes: +x is the soldier's right (the bind pose's right hand)
+        fix = ("turn on Face the Shot Forward in the add-on and export it again" if shot.get('kind', 'bow') == 'bow'
+               else "turn the soldier in Blender so the throw goes forward, and export it again")
+        out.append(('shot', f"in {clip} the shot goes {abs(shot['deg']):.0f} degrees to the {side} of forward, but the "
+                    f"game launches it straight ahead from the '{label}' action: the soldier would shoot past the "
+                    f"target. {fix[0].upper() + fix[1:]}"))
+    return out

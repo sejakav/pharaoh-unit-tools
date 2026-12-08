@@ -24,7 +24,7 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.props import EnumProperty, StringProperty
 
-from .core import anim_export, batch_retargeter, budget, ca_import, mixamo_check, presets, tw_rig
+from .core import anim_export, batch_retargeter, budget, ca_import, missile, mixamo_check, presets, tw_rig
 
 SUMMARY_TEXT = "TW Summary"
 SHOPPING_TEXT = "TW Mixamo Shopping List"
@@ -173,6 +173,7 @@ def make_animations(context, props) -> tuple[str, list[str]]:
     if clips_json.is_file():
         listed = {c["file"]: c for c in json.loads(clips_json.read_text(encoding="utf-8")).get("clips", [])}
     by_role: dict[str, list[str]] = {}
+    shot_notes: list[str] = []   # D6 round 3 (separate AI, missile2): fire / aim clip checks
     for r in ok:
         info = r.get("anim") or {}
         names = [Path(info["path"]).name] + ([Path(info["jump"]["path"]).name] if info.get("jump") else []) if info else []
@@ -184,15 +185,22 @@ def make_animations(context, props) -> tuple[str, list[str]]:
                 what += f" (blow at {bl[0]:.2f} s)" if len(bl) == 1 else f" ({len(bl)} blows at {', '.join(f'{x:.2f}' for x in bl)} s)"
             elif not c.get("role") and c.get("direction") in ("backward", "sideways"):
                 what += f" (moves {c['direction']})"
+            if c.get("release") is not None:   # D6 round 3 (separate AI, missile2): when the shot leaves
+                what += f" ({missile.WHAT.get(c.get('missile'), 'the shot')} leaves at {c['release']:.2f} s, {c.get('release_how', 'guessed')})"
+            shot_notes.extend(missile.check_notes(c))
             by_role.setdefault(c.get("role") or "no role", []).append(what)
     if props.game == "PHARAOH":
         lines.insert(0, f"Wrote {sum(len(v) for v in by_role.values())} clip(s) for "
                         f"{presets.get(key)['label'] if key else 'an older weapon set'} to {out / 'pharaoh'}:")
-        order = ["stand", "walk", "run", "charge", "attack", anim_export.JUMP_ROLE, "death", "celebrate", "no role"]
+        order = ["stand", "walk", "run", "charge", "attack", anim_export.JUMP_ROLE, "fire", "aim", "death", "celebrate",
+                 "no role"]   # fire, aim: D6 round 3 (separate AI, missile2)
         for role in sorted(by_role, key=lambda r: order.index(r) if r in order else 50):
             lines.append(f"  {role}: {', '.join(by_role[role])}")
         if "no role" in by_role:
             lines.append("  (no role: the unit editor's Use my clips leaves these out; pick them by hand there)")
+        if shot_notes:   # D6 round 3 (separate AI, missile2)
+            warn = warn or any("turned" not in n for n in shot_notes)
+            lines += [f"  {n}" for n in shot_notes]
     else:
         lines.insert(0, f"Baked {len(ok)} clip(s) to {out} (.glb for AssetEditor).")
     for r in skipped:

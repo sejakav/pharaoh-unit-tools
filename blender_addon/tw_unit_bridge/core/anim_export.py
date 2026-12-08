@@ -424,6 +424,7 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
             info["returned_m"] = end_at_start(frames)
         _blows(info, frames, ks, main, how)
     info.update(missile.for_export(action, bones, frames, role, out_path))   # D6 (separate AI): the release
+    missile.check_and_face(context, action, bones, frames, role, out_path, info)   # D6 round 3 (separate AI): loop, shot line
     return _write_info(info, skeleton, bones, frames, out_path)
 
 
@@ -545,6 +546,8 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["weapon"] = info["weapon"]
         if "release" in info or "missile" in info:   # D6 (separate AI): when and from which hand the shot leaves
             old[f].update(missile.clip_entry(info))
+        if info.get("turned_deg"):   # D6 round 3 (separate AI): turned to shoot forward (Face the Shot Forward)
+            old[f]["turned_deg"] = info["turned_deg"]
         if role in missile.ROLES and info.get("speed", 0.0) > missile.STILL_MPS:
             old[f]["role"] = ""   # D6: aiming or shooting while walking is not the unit's standing aim or fire
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,

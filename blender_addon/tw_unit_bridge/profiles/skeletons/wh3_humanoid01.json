@@ -904,6 +904,57 @@
           }
         }
       }
+    },
+    "pharaoh_sling_shield": {
+      "label": "Pharaoh: sling + shield",
+      "game": "PHARAOH",
+      "missile": "sling",
+      "measured_from": "Added by a separate AI (missile2, 8 Dec 2026): the shield (be_prop_2) exactly as in 'pharaoh_javelin_shield' (the sword-and-shield grip, laid on the forearm as Mixamo holds it). CA's sling has no bone in the hand: its cords are an animated prop placed by the timing files (d6 design), so the right hand holds nothing here.",
+      "slots": {
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          },
+          "forearm_shield": {
+            "face_axis": 2,
+            "face_sign": -1.0,
+            "clearance_cm": 8.0,
+            "slide_cm": -12.0,
+            "knuckles": [
+              "finger_index_left_0",
+              "finger_ring_left_0"
+            ]
+          }
+        }
+      }
     }
   },
   "fit_free_heads": [

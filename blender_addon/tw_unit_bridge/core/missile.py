@@ -127,3 +127,61 @@ def describe(info: dict) -> str:
     if "release" not in info:
         return ""
     return f"; {WHAT.get(info.get('missile'), 'the shot')} leaves at {info['release']:.2f} s ({info['release_how']})"
+
+
+# ---------------------------------------------------------------- round 3 (separate AI, "missile2"): the clip checks
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile2"), not the add-on's original author. Design:
+# docs/designs/missile2.md. The fire-loop and shot-line checks (core/clip_checks.missile) go into clips.json's
+# "checks" as "missile"; a bow clip whose shot is more than clip_checks.SHOT_DEG off forward is turned to shoot
+# forward when Face the Shot Forward is on (the default), and clips.json records "turned_deg".
+
+def face_forward_on(context) -> bool:
+    props = getattr(getattr(context, "scene", None), "tw_bridge", None)
+    return bool(getattr(props, "missile_face_forward", True))
+
+
+def check_and_face(context, action, bones, frames, role, out_path, info) -> None:
+    """For a fire or aim clip: measure the loop and the shot line into info['checks']['missile'], and turn a bow clip
+    that shoots sideways (frames changed in place, the release recomputed). Never raises."""
+    from . import clip_checks
+    if role not in ROLES:
+        return
+    try:
+        kind = info.get("missile") or kind_of(Path(out_path).stem, action.get("tw_weapon_set", "") if hasattr(action, "get") else "")
+        got = clip_checks.missile(bones, frames, role, kind, info.get("release"))
+        shot = got.get("shot") or {}
+        if shot.get("off") and kind == "bow" and face_forward_on(context):
+            clip_checks.turn_about_up(bones, frames, -shot["deg"])
+            info["turned_deg"] = round(-shot["deg"], 1)
+            if "release" in info:
+                info.update(for_export(action, bones, frames, role, out_path))
+            got = clip_checks.missile(bones, frames, role, kind, info.get("release"))
+        if got:
+            info.setdefault("checks", {})
+            if not isinstance(info["checks"], dict):
+                info["checks"] = {}
+            info["checks"]["missile"] = got
+    except Exception:          # a check must never fail an export
+        return
+
+
+HAND_WORDS = {"hand_left": "left hand", "hand_right": "right hand"}
+
+
+def check_notes(entry: dict) -> list[str]:
+    """Plain warnings for a clips.json entry (the batch report and the unit editor use the same words)."""
+    m = (entry.get("checks") or {}).get("missile") or {}
+    name, out = entry.get("name") or entry.get("file", "the clip"), []
+    loop, shot = m.get("loop") or {}, m.get("shot") or {}
+    if loop.get("off"):
+        out.append(f"{name}: the {HAND_WORDS.get(loop.get('hand'), 'hand')} ends {loop['gap_cm']:.0f} cm from where it "
+                   "starts, so it jumps each time the shot loops; trim the clip to start and end in the same pose "
+                   "(full draw for a bow)")
+    if entry.get("turned_deg"):
+        out.append(f"{name}: turned {abs(entry['turned_deg']):.0f} degrees to shoot forward (Face the Shot Forward)")
+    elif shot.get("off"):
+        out.append(f"{name}: the shot goes {abs(shot['deg']):.0f} degrees to the {'right' if shot['deg'] > 0 else 'left'} "
+                   "of forward, but the game launches it straight ahead; "
+                   + ("turn on Face the Shot Forward and export it again" if shot.get("kind", "bow") == "bow"
+                      else "turn the soldier in Blender so the throw goes forward, and export it again"))
+    return out
