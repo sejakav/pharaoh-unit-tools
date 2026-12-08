@@ -15,3 +15,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Other animation sources](d7-other-animation-sources.md) | D7 | M |
 | [Detail-level quality](d11-detail-levels.md) | D11 | M |
 | [Weapon types, Mixamo shopping lists, one button per job](presets.md) (round 2) | A8, A9, A6 | S + S + M |
+| [Chariots and mounts: measurements and plan](d10-chariots-and-mounts.md) (round 3, design only) | D10 | L, in phases M0, P0-P3 |
