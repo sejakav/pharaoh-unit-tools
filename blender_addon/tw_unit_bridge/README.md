@@ -53,6 +53,40 @@ TheAssetEditor through its glTF importer.
 - **Deaths say which way they fall.** clips.json gets `fall` (back, forward, left or right) for death clips, so the
   unit editor can put each death in the right direction.
 
+## Capes and shoulder pads (added by a separate AI, v0.7.0)
+
+- **The cape swings and trails.** Exported Pharaoh clips move the rig's cape bones (cape_0, cape_1 and the three
+  strands down the back, cape_left/middle/right_0 and _1) as a light spring chain: it hangs from the upper back,
+  streams back more the faster the soldier goes, sways in the walk, and is kept behind the buttocks and legs, so the
+  heel that kicks up in a run no longer goes through it. Clips that loop (stand, walk, run, charge, or any clip that
+  ends in the pose it starts in) loop with no jump. Against CA's own hand-keyed capes this cuts the mean error from
+  19.9 to 14.8 degrees (walk 15.9 to 14.4, run 19.3 to 11.7, attack 26.1 to 16.2). The shoulder pads turn with half of
+  the arm's swing, as CA's do (error 14.2 to 11.3 degrees). No setting; the export report says how far the cape swung.
+  A cape or pad the action keys itself (by hand, or a CA clip loaded onto the rig) is written as keyed. A unit with
+  nothing on these bones is not affected. Blender itself still shows the cape stiff: the motion is added when the clip
+  is written (load the written clip back to see it).
+- **Cape or Cloak** (Armour on CA's bodies box). CA's bodies carry no cape weights, so Weights from CA Body never
+  reaches these bones. Select your cape and press it: the parts of the mesh that hang down the back (or, in Edit Mode,
+  the vertices you selected) are weighted to the cape bones by height (cape_0 at the top, down to the strands' ends)
+  and by side (left, middle, right strand, blended between), and the top and front edges blend into the body's
+  weights. The body, kilt or pelt in the same mesh are left alone. **Shoulder Pads** next to it does the same for
+  pads (a mesh that is the pads, or the pads' vertices selected in Edit Mode). Both bind the mesh to the rig if it is
+  not yet.
+- Tried and left out: a pull toward hanging straight down (measured against the pelvis's heading), meant to keep the
+  cape from sticking out behind a strongly leaning run. It made CA's clips worse (mean 14.8 to 15.4, 17.4 and 19.0
+  degrees at weights 0.1, 0.2 and 0.3; CA's capes follow the spine in the stand and in attacks rather than hanging
+  straight) and did not lower the cape in our Mixamo run either (the cape then pressed into the buttocks and was
+  pushed out). A version scaled by the travel speed gained only 0.2 degrees, so it is off (`hang` in
+  core/cape_motion.py). Jump attacks with the legs folded high behind can still touch the cape.
+- Scripts: `export_action(..., cloth=False)` writes the cape and pads as the action has them.
+
+Check 24 checks it: a walk swings the cape and pads and loops with no jump, a proxy cape weighted with Cape or Cloak
+keeps out of the legs at least as well as at bind (and, given CA's clips, clears CA's run where the cape at bind
+does not), a hand-keyed cape is kept, and the weights sum to 1. Set `CA_ANIMS_DIR` to a folder with CA's
+hu1_sws_walk_01, run_01 and attack_01 clips to also score the rule against CA's capes (limits 16, 13 and 18 degrees).
+In the game: give a unit a cape (weighted with Cape or Cloak), use the written walk, run and charge, and watch from the
+side at the slowest speed: the cape trails more as he speeds up and no heel comes through.
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.
