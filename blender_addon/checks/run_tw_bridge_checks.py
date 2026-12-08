@@ -1,5 +1,5 @@
 """
-Total War Unit Bridge 0.8.0 - check script for your own Blender.
+Total War Unit Bridge 0.9.0 - check script for your own Blender.
 
 Runs the add-on on YOUR files (a Total War unit exported from AssetEditor, Mixamo downloads) and prints a
 PASS / FAIL / INFO report. It works in throwaway scenes and writes only into OUTPUT_DIR.

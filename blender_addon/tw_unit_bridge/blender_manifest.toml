@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "tw_unit_bridge"
-version = "0.8.0"
+version = "0.9.0"
 name = "Total War Unit Bridge"
 tagline = "Retarget Mixamo rigs and clips onto Total War units"
 maintainer = "Local Developer"
