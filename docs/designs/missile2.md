@@ -47,3 +47,14 @@ fire and aim clips pass both checks); a side-on fire clip is turned forward at e
 off); a clip whose hands end 10 cm away warns. `phar_scan/test_anim_timing.py`: the editor warnings with fakes, and the
 chosen tables play fire/aim clips from the right folder. P2 (bow string / sling cord prop clips, moving fire) is left
 for later unless time remains; see the end of the report.
+
+## Part P2, the weapon's own clip (added in the same round, after the above was built)
+A CA bow or sling fire clip's timing file also plays a clip on the weapon's own model (ANIMATED_PROP: the bow string,
+the sling cords), timed to CA's body clip; with your fire clip the string would snap at CA's moment. The editor now
+warps that clip with the same map the timing file gets (CA's release lands on yours, the ends on the ends), writes it
+beside your clip as `<clip>_slot<N>_prop1.anim` and points ANIMATED_PROP at it (`unit_missile.prop_clips`, called from
+`unit_anim._timing`). A prop clip that isn't in the game's files keeps CA's, with a note. Checked in
+`test_anim_timing.py` test 14 (CA's prop clips are not among the samples, so another CA sling clip stands in for one:
+CA's release frame shows at your release within 0.4 mm, the last frame on the last). Left out: re-parenting the sling
+cords onto your hand (the prop is in model space; a throw far from CA's hand path leaves the cords where CA's hand
+was), the custom bow model (ANIMATED_PROP swaps in CA's bow while firing), moving fire (1898, P3) and Join clips.
