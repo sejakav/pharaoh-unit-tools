@@ -19,6 +19,7 @@ import unit_anim as uanim   # a unit's own animation table (same)
 import game_state, plain_errors, editor_control, unit_library as ulib   # A5 safer building, A3 library (separate AI, builder ux)
 import unit_checks as uchecks   # checks before building (same, A7)
 import anim_preview as apv   # clip previews rendered in Blender (same, A4)
+import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1565,7 +1566,10 @@ class Data:
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
-                        warns += uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
+                        a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
+                        warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
+                    else:
+                        self.a7_by_unit.pop(u.get('key'), None)   # A10 (separate AI)
                     if getattr(self, '_preview_want', None) == u.get('key'):   # clip previews (separate AI, anim_preview.py, A4)
                         self._preview_got = apv.gather(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, self._anim_tables)
                     def render_card(u=u, rows=rows):   # unit card rendered in Blender (separate AI): only on a build or Render card now
@@ -2081,6 +2085,16 @@ class Data:
         job, blobs, pid, info = apv.make_job(cache[key][1], int(body.get('slot')), int(body.get('pick') or 0))
         return self._previews().request(job, blobs, pid, info)
 
+    # ---- guided new-unit steps (added by a separate AI, builder a10, unit_steps.py, roadmap A10) ----
+    a7_by_unit = {}   # unit key -> the A7 warnings of the last check (set in run)
+
+    def unit_steps(self, body):
+        """The six steps at the top of a new unit's page: {steps, next, current}. body: {unit (as saved), ui
+        {art_on, card_mode, src_name}, check (the page's last check: problems, warnings, built) or null}."""
+        u, ui = body.get('unit') or {}, body.get('ui') or {}
+        return usteps.steps(u, check=body.get('check'), ui=ui, src_name=ui.get('src_name') or '',
+                            anim_warns=self.a7_by_unit.get(u.get('key')))
+
     def look_unit(self, key):
         with self.lock:
             u = self._look_cat().unit(key)
@@ -2287,6 +2301,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.card_save(body))
             if self.path == '/api/art/check':
                 return self._send(200, DATA_OBJ.art_check(body))
+            if self.path == '/api/unit/steps':   # A10 guided new-unit steps (separate AI)
+                return self._send(200, DATA_OBJ.unit_steps(body))
             if self.path == '/api/save':
                 return self._send(200, DATA_OBJ.save(body))
             # ---- A5 / A3 (separate AI, builder ux) ----
