@@ -220,10 +220,13 @@ function spec() {
       else if (m === 'own' && u.card.id) o.card = { mode: 'own', id: u.card.id };
       else if (m === 'render' || m === 'copied') o.card = { mode: m }; }
     if (u.kind !== 'change' && u.portrait && u.portrait.mode === 'render') o.portrait = { mode: 'render' };   // general's portrait (separate AI, builder portrait); none: copy CA's
+    if (u.kind !== 'change' && u.portrait && u.portrait.campaign) o.portrait = Object.assign(o.portrait || {}, { campaign: true });   // ... also in the campaign (separate AI, builder general2)
     if (u.kind !== 'change' && u.look && (Object.keys(u.look.slots || {}).length || (u.look.standin && u.look.standin !== 'auto')))   // look (separate AI)
       o.look = JSON.parse(JSON.stringify({ slots: u.look.slots || {}, standin: u.look.standin || 'auto' }));
     if (u.kind !== 'change' && u.anim && (Object.keys(u.anim.slots || {}).length || u.anim.clips))   // its own animation table (separate AI)
       o.anim = JSON.parse(JSON.stringify(u.anim.clips ? { slots: u.anim.slots || {}, clips: u.anim.clips } : { slots: u.anim.slots }));
+    if (o.anim && u.anim.for && u.anim.for !== 'bodyguards') o.anim.for = u.anim.for;   // the general's own clips (separate AI, builder general2)
+    if (o.anim && u.anim.general_slots && Object.keys(u.anim.general_slots).length) o.anim.general_slots = JSON.parse(JSON.stringify(u.anim.general_slots));
     if (!u.cb_same) o.custom_battle_factions = u.custom_battle_factions;
     if (u.rmode === 'choose') o.recruit = u.recruit.map(r => ({ chain: r.chain, from: Number(r.from), faction: r.faction || '' }));
     else if (u.rmode === 'none') o.recruit = [];
@@ -429,7 +432,7 @@ async function renderEditor() {
       ${u.cb_same ? '' : `<div class="checks" style="margin-top:8px">${cbFactions.map(f =>
         `<label><input type="checkbox" data-cb="${esc(f.key)}" ${u.custom_battle_factions.includes(f.key) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('')}</div>`}
     </section>
-    ${s.caste === 'lord' ? bodyguardHtml(u, s) + heroSingleHtml(u) : `<section><h3>6. Campaign recruitment</h3><div id="recruit">${recruitHtml(u, s)}</div></section>`}
+    ${s.caste === 'lord' ? bodyguardHtml(u, s) + campaignLookHtml(u) + heroSingleHtml(u) : `<section><h3>6. Campaign recruitment</h3><div id="recruit">${recruitHtml(u, s)}</div></section>`}
     ${u.kind === 'change' ? '' : artHtml(u)}
     ${u.kind === 'change' ? '' : chariotHtml(u)}
     ${u.kind === 'change' ? '' : lookHtml(u)}
@@ -476,6 +479,8 @@ function wire(u) {
   wireArt(u);
   wireChariot(u);   // chariot crew looks (separate AI "chariot", D10 P0)
   if ($('#herosingle')) $('#herosingle').onchange = e => { u.hero = e.target.checked ? { single: true } : null; scheduleCheck(); };   // separate AI "d8"
+  if ($('#camplook')) $('#camplook').onchange = e => { u.portrait = Object.assign({}, u.portrait || {});   // separate AI, builder general2
+    if (e.target.checked) u.portrait.campaign = true; else delete u.portrait.campaign; scheduleCheck(); };
   wireLook(u);   // look from the game's parts (separate AI)
   wireCard(u);   // unit card (separate AI)
   wirePortrait(u);   // general's portrait (separate AI, builder portrait)
@@ -826,7 +831,7 @@ function animHtml(u) {
     ${!folder ? '' : !od ? '<div class="hint">Reading your clips…</div>' : od.error ? `<div class="hint">${esc(od.error)}</div>`
       : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>${animPresetHint(od, base)}
         <div class="row"><label></label><button id="aautofill" title="Puts each of your clips in every action of its kind: standing, walking, running, attacking, leaping (charge) attacks, deaths on the side they fall from, and (for a unit that shoots) fire and aim. Walks and runs are played at CA's pace.">Use my clips</button>
-          <span class="hint" style="flex:1">${u._afill ? u._afill.map(esc).join('<br>') : 'fills the actions below by what each clip is'}</span></div>`}`;
+          <span class="hint" style="flex:1">${u._afill ? u._afill.map(esc).join('<br>') : 'fills the actions below by what each clip is'}</span></div>${animForHtml(u)}`}`;
   return head + `<div class="hint">Plays ${esc(base.table)}'s animations (on ${esc(base.skeleton)}). Change an action to play your
       own clips, or another of the game's tables' clips, instead or as extra choices. The unit then gets an animation table of
       its own, in the mod's own file; the game's tables are not changed.</div>${ownLine}${cats}
@@ -892,6 +897,66 @@ function wireAnim(u) {
   const f = u.anim && u.anim.clips;
   if (f && !(f in OWNCLIPS)) { OWNCLIPS[f] = null; loadOwnClips(f); }
   wireAprev(u, ANIMU[u.clone_from]);   // clip previews (separate AI, A4)
+  wireAnimFor(u);   // the general's own clips (separate AI, builder general2)
+}
+
+// ---- the general's own clips and his campaign portrait (added by a separate AI, builder general2; D8, see
+// general_anim.py and general_art.py). A general's unit is his bodyguards plus the general as its officer: Use my clips
+// fills the bodyguards' table; "Animations for" lets the general get a table of his own, filled by role on his own CA table.
+const AGEN = {};   // 'clone_from|clips folder' -> /api/anim/general answer
+function animForHtml(u) {
+  if (!isGeneralUnit(u)) return '';
+  const w = (u.anim && u.anim.for) || 'bodyguards', gs = (u.anim && u.anim.general_slots) || {}, n = Object.keys(gs).length;
+  const g = AGEN[u.clone_from + '|' + ((u.anim && u.anim.clips) || '')];
+  const opt = (v, t) => `<option value="${v}" ${w === v ? 'selected' : ''}>${t}</option>`;
+  let line = 'Use my clips fills the bodyguards\' actions; the general keeps CA\'s moves.';
+  if (w !== 'bodyguards' || n) line = !g ? 'Reading the general\'s animations…' : g.error ? esc(g.error)
+    : `The general plays ${esc(g.table)} (on ${esc(g.skeleton)}${g.skeleton === 'humanoid01s2' ? ', the legendary lords\' bigger skeleton: your clips may look stretched' : ''}): `
+      + (n ? `<b>${n} of his ${g.actions} actions</b> take your clips <button id="agenclear" title="The general plays CA's clips again">Remove</button>`
+           : (w === 'bodyguards' ? '' : 'press Use my clips to give him yours (when you build, his actions are filled by role anyway)'));
+  return `<div class="row"><label title="A general's unit is the general plus his bodyguards, each with their own animations">Animations for</label>
+    <select id="afor">${opt('bodyguards', 'his bodyguards')}${opt('general', 'the general')}${opt('both', 'the general and his bodyguards')}</select>
+    <span class="hint" style="flex:1">${line}</span></div>`;
+}
+async function loadAgen(u) {
+  const f = (u.anim && u.anim.clips) || '', k = u.clone_from + '|' + f;
+  if (k in AGEN) return;
+  AGEN[k] = null;
+  try { AGEN[k] = await api(`/api/anim/general?key=${encodeURIComponent(u.clone_from)}&dir=${encodeURIComponent(f)}`); }
+  catch (e) { AGEN[k] = { error: e.message }; }
+  renderEditor();
+}
+function wireAnimFor(u) {
+  if (!isGeneralUnit(u) || !u.anim) return;
+  const w = u.anim.for || 'bodyguards';
+  if ((w !== 'bodyguards' || Object.keys(u.anim.general_slots || {}).length) && u.anim.clips) loadAgen(u);
+  if ($('#afor')) $('#afor').onchange = e => { const v = e.target.value;
+    if (v === 'bodyguards') { delete u.anim.for; delete u.anim.general_slots; } else u.anim.for = v;
+    renderEditor(); scheduleCheck(); };
+  if ($('#agenclear')) $('#agenclear').onclick = () => { delete u.anim.for; delete u.anim.general_slots; renderEditor(); scheduleCheck(); };
+  const b = $('#aautofill');
+  if (!b) return;
+  const forBodyguards = b.onclick;
+  b.onclick = async () => {
+    const who = u.anim.for || 'bodyguards';
+    if (who !== 'general') await forBodyguards();
+    if (who === 'bodyguards') return;
+    let r;
+    try { r = await api(`/api/anim/general?key=${encodeURIComponent(u.clone_from)}&dir=${encodeURIComponent(u.anim.clips || '')}`); }
+    catch (e) { r = { error: e.message }; }
+    AGEN[u.clone_from + '|' + (u.anim.clips || '')] = r;
+    const lines = r.error ? [r.error] : r.lines.length ? r.lines : ['None of your clips has a role the general\'s actions take.'];
+    if (!r.error) u.anim.general_slots = r.slots;
+    u._afill = (who === 'general' ? [] : (u._afill || [])).concat(lines.map(l => 'The general: ' + l));
+    renderEditor(); scheduleCheck(); };
+}
+function campaignLookHtml(u) {   // D8 P3: the general's portrait and card in the campaign (general_art.py)
+  if (u.kind === 'change' || !isGeneralUnit(u)) return '';
+  return `<section><h3>Campaign portrait and card</h3>
+    <label><input type="checkbox" id="camplook" ${u.portrait && u.portrait.campaign ? 'checked' : ''}> Show this unit's portrait and card for its general in the campaign</label>
+    <div class="hint">For generals who lead this unit in the campaign: the general types ticked above, and new general types that
+      get this unit as a bodyguard. They show the unit's card (section 9) and its general's portrait instead of CA's. Their figure on the
+      campaign map stays CA's. Not yet seen in game.</div></section>`;
 }
 
 // ---------------- clip previews (added by a separate AI, see anim_preview.py, roadmap A4) ----------------
@@ -1146,7 +1211,8 @@ function wirePortrait(u) {
   const img = $('#portprev');
   if (img) img.onerror = () => { const fb = img.dataset.fb; img.removeAttribute('data-fb'); if (fb) img.src = fb; else img.style.visibility = 'hidden'; };
   document.querySelectorAll('input[name=portmode]').forEach(r => r.onchange = e => {
-    u.portrait = e.target.value === 'copy' ? null : { mode: e.target.value }; renderEditor(); scheduleCheck(); });
+    u.portrait = Object.assign({}, u.portrait || {}, { mode: e.target.value === 'copy' ? undefined : e.target.value });   // keeps the campaign tick (general2)
+    renderEditor(); scheduleCheck(); });
   if ($('#prender')) $('#prender').onclick = async () => {
     $('#prender').disabled = true; $('#prmsg').textContent = 'Rendering in Blender…';
     try { const r = await api('/api/portrait/render', { spec: spec(), key: u.key }); u._pid = r.id; renderEditor(); }

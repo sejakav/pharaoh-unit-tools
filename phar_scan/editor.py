@@ -25,6 +25,7 @@ import unit_portrait as uportrait   # general portraits, copied or rendered (sep
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
 import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure wears the own model (separate AI, builder "d9")
 import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
+import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1576,6 +1577,10 @@ class Data:
                     if uchar.anim_wanted(u):   # chariot crew roles' own animation tables (separate AI "chariot2", D10 P1)
                         for entry, frgs, own in ucrew.build(self.gdb, self.files, self._anim_tables(), u, rows, log):
                             anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
+                    if ganim.wanted(u):   # the general's own clips (separate AI, builder general2, general_anim.py)
+                        entry, frgs, own = ganim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, warns)
+                        if entry:
+                            anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
                         a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
                         warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
@@ -1637,10 +1642,18 @@ class Data:
                 except uc.Problem as e:
                     probs.append(str(e))
                 mark(f"General type {gspec.get('name') or gspec.get('key')}")
+            # one copy of a campaign art set per (art set, unit), shared by D9's map figure and D8 P3's portrait and card
+            # (separate AI, builder general2): with both ticks the copied looks get the map uniform and the pictures
+            camp_copies = gart.ArtSetCopies(self.gdb, all_rows)
             # ---- the general's campaign-map figure (added by a separate AI, builder "d9", unit_campaign_figure.py, D9 P0) ----
             # after the units and general types: it follows every junction row that makes a general lead a ticked unit
-            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns)
+            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns, copies=camp_copies)
             mark('Campaign map figures')
+            # ---- the general's campaign portrait and card (separate AI, builder general2, general_art.py, D8 P3) ----
+            gprobs, gfiles = gart.apply_all(self.gdb, ua._Overlay(self.files, art_files), spec.get('units', []), all_rows, ch_over,
+                                            logs, warns, copies=camp_copies)
+            probs += gprobs; art_files.update(gfiles)
+            mark('Campaign portraits and cards')
             bkeys = set()
             for bspec in spec.get('buildings') or []:
                 try:
@@ -2072,6 +2085,24 @@ class Data:
                 lines = [fit] + lines
         return {'slots': slots, 'lines': lines}
 
+    def anim_general(self, key, folder):
+        """The general of a game general's unit: his own animation table, and your clips to his actions by role
+        (separate AI, builder general2, general_anim.py): {general, table, skeleton, slots, lines}."""
+        with self.lock:
+            m = next((r for r in self.gdb.table('main_units')['rows'] if r['unit'] == key), None)
+            if not m or m.get('caste') != 'lord':
+                raise uc.Problem(f'animations: {key} is not a general\'s unit')
+            lu = next((r for r in self.gdb.table('land_units')['rows'] if r['key'] == m['land_unit']), {})
+            if any(lu.get(f) for f in ('mount', 'engine', 'articulated_record')):
+                raise uc.Problem(f'animations: {key} is a general on a chariot or a mount; only a general on foot can get clips of his own for now')
+            pers, table = ganim.general_table(self.gdb, lu)
+            t = self._anim_tables()
+            if table not in t.entries:
+                raise uc.Problem(f"animations: the general's table {table or '(none)'} is not in the game's animation tables")
+            slots, lines = ganim.autofill(t, table, folder) if folder else ({}, [])
+            return {'general': pers['key'], 'table': table, 'skeleton': t.entries[table]['skeleton'], 'slots': slots,
+                    'lines': lines, 'actions': len(t.actions(table))}
+
     def anim_clips(self, folder):
         """The unit's own clips in a folder the Unit Bridge add-on wrote (separate AI, step B1)."""
         return uanim.own_clips(folder)
@@ -2255,6 +2286,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, DATA_OBJ.anim_autofill(q['key'], q.get('dir', '')))
                 except uc.Problem as exc:
                     return self._send(200, {'error': plain_errors.explain(str(exc))})   # A5: plain words
+            if u.path == '/api/anim/general':   # the general's own clips (separate AI, builder general2)
+                try:
+                    return self._send(200, DATA_OBJ.anim_general(q['key'], q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/anim/clips':   # your own clips from Blender (separate AI)
                 try:
                     return self._send(200, DATA_OBJ.anim_clips(q.get('dir', '')))

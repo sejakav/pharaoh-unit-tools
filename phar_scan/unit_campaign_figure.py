@@ -31,6 +31,7 @@ import struct
 
 import hero_creator as hero
 import unit_creator as uc
+import general_art   # ArtSetCopies: one art set copy per (art set, unit), shared with D8 P3 (merge, separate AI "general2")
 
 JUNC = 'equipped_ancillaries_to_commanded_unit_junctions'
 SETS = 'campaign_character_art_sets'
@@ -162,29 +163,27 @@ def _fresh(name, used):
     return name
 
 
-def apply_all(gdb, files, units, all_rows, ch_over, logs, warns):
+def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
     """After every unit and general type is built: give each ticked general's map figure the own model.
-    Adds rows to all_rows, re-points the unit's junction rows (in ch_over and all_rows). Returns the problems."""
+    Adds rows to all_rows, re-points the unit's junction rows (in ch_over and all_rows). Returns the problems.
+    copies: general_art.ArtSetCopies shared with the portrait and card (D8 P3), so a unit with both ticks gets one copy
+    of each art set (merge with build/general2, separate AI "general2"); a fresh one when not given."""
     probs = []
     todo = [u for u in units or [] if wanted(u)]
     if not todo:
         return probs
+    copies = copies or general_art.ArtSetCopies(gdb, all_rows)
     try:   # the game's campaign tables, read only when a unit asks (agent_uniforms is new to this editor)
-        sets = {r['art_set_id']: r for r in _rows(gdb, all_rows, SETS)}
-        arts = _rows(gdb, all_rows, ARTS)
+        copies.load()
         unif = {r['uniform_name']: r for r in _rows(gdb, all_rows, UNIF)}
-        set_camp = _rows(gdb, all_rows, SET_CAMP)
     except Exception as e:   # a table this editor cannot decode: say so instead of stopping the whole build
         return [f"campaign map figure: the game's campaign art tables could not be read ({e}); untick "
                 "'Also on the campaign map' to build without it"]
-    used_sets, used_unif = set(sets), set(unif)
-    used_ids = {r.get('id') for r in arts}
-    used_keys = {r.get('key') for r in set_camp}
+    used_unif = set(unif)
     for u in todo:
         key = u.get('key') or ''
         try:
-            _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, sets, arts, unif, set_camp,
-                      used_sets, used_unif, used_ids, used_keys)
+            _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif)
         except uc.Problem as e:
             probs.append(str(e))
     return probs
@@ -199,8 +198,7 @@ def _note_to(logs, key, lines):
         entry.setdefault('notes', []).extend(lines)
 
 
-def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, sets, arts, unif, set_camp,
-              used_sets, used_unif, used_ids, used_keys):
+def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif):
     if hero.wearer(u) not in ('general', 'both'):
         raise uc.Problem(f"{key}: the figure on the campaign map is the general; to put your model there, choose who "
                          "wears it: the general (or the general and his bodyguards)")
@@ -214,12 +212,12 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, sets, arts, un
         warns.append(f"{key}: no general leads this unit in the campaign, so there is no map figure to dress; tick a "
                      "general type in section 6 (Campaign) or give a new general type this unit as a bodyguard")
         return
+    art_copies = copies   # the shared general_art.ArtSetCopies (merge with general2)
     copies, uni_map, notes, anim_sets = {}, {}, [], {}
     for r in led:
         old = r.get('art_set') or ''
         if old not in copies:
-            copies[old] = _copy_set(key, old, gen_variant, all_rows, warns, sets, arts, unif, set_camp, used_sets,
-                                    used_unif, used_ids, used_keys, uni_map, anim_sets)
+            copies[old] = _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets)
         if copies[old]:
             r['art_set'] = copies[old]
         if r.get('equipped_mount_type'):
@@ -238,28 +236,26 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, sets, arts, un
             warns.append(f"{key}: on the campaign map the general moves with {name}"
                          f"{' on ' + skel if skel else ''}, made for the legendary lords' bigger skeleton; your model "
                          "is made on the normal one and may look stretched there. Copy a generic general instead.")
-    notes.append("Old generals look like young ones on the map (your model has no elder version); portraits stay CA's. "
-                 "Not yet seen in game.")
+    notes.append("Old generals look like young ones on the map (your model has no elder version); "
+                 + ("portraits and cards: the unit's (D8 P3). " if general_art.wanted(u) else "portraits stay CA's. ")
+                 + "Not yet seen in game.")
     _note_to(logs, key, notes)
 
 
-def _copy_set(key, old, gen_variant, all_rows, warns, sets, arts, unif, set_camp, used_sets, used_unif, used_ids,
-              used_keys, uni_map, anim_sets):
+def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets):
     """New art set id for the unit's copy of CA's art set `old`, with its arts, uniforms and campaign rows; None when
-    CA's set gives nothing to dress (a warning says why)."""
-    src = sets.get(old)
-    if src is None:
-        warns.append(f"{key}: art set '{old}' is not in the game's campaign_character_art_sets; its map figure stays CA's")
+    CA's set gives nothing to dress (a warning says why). The copy itself (set row, looks under fresh ids, campaign
+    rows) comes from the shared general_art.ArtSetCopies (merge with general2): if the portrait and card tick made it
+    first, its looks get the map uniform here too."""
+    new, looks = art_copies.get(key, old)
+    if new is None:
+        if looks == 'missing':
+            warns.append(f"{key}: art set '{old}' is not in the game's campaign_character_art_sets; its map figure stays CA's")
+        else:
+            warns.append(f"{key}: art set {old} has no looks (campaign_character_arts); its map figure stays CA's")
         return None
-    looks = [r for r in arts if r.get('art_set_id') == old]
-    if not looks:
-        warns.append(f"{key}: art set {old} has no looks (campaign_character_arts); its map figure stays CA's")
-        return None
-    new = _fresh(f'{old}_{key}', used_sets)
-    all_rows[SETS].append(dict(src, art_set_id=new, main_unit=key))
     bare = 0
-    for r in looks:
-        row = dict(r, art_set_id=new, id=uc.fresh_int(f"d9arts:{key}:{new}:{r.get('id')}", used_ids))
+    for r, row in looks:
         ca_u = r.get('uniform') or ''
         if ca_u in EMPTY:
             bare += 1
@@ -276,11 +272,7 @@ def _copy_set(key, old, gen_variant, all_rows, warns, sets, arts, unif, set_camp
             row['uniform'] = uni_map[ca_u]
         if r.get('land_animation') not in EMPTY:
             anim_sets[r['land_animation']] = anim_sets.get(r['land_animation'], 0) + 1
-        all_rows[ARTS].append(row)
     if bare:
         warns.append(f"{key}: {bare} of art set {old}'s {len(looks)} looks have no map uniform in CA's data; those "
                      "stay as CA made them")
-    for r in set_camp:
-        if r.get('art_set_id') == old:
-            all_rows[SET_CAMP].append(dict(r, art_set_id=new, key=uc.fresh_int(f"d9setcamp:{new}:{r.get('key')}", used_keys)))
     return new

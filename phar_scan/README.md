@@ -92,6 +92,27 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   keeps its own portrait. Files: `unit_portrait.py`, `unit_card_render.render_portrait`, the `portrait` job in
   `card_render_blender.py`; `py test_portrait.py` (fakes) and `py test_portrait.py --render <blender.exe>
   <folder with the game's files>` (a real render). Design: `docs/designs/portrait.md`. Not yet seen in game.
+- **The general's own clips** (D8, added by a separate AI, builder "general2"): in section 10 of a general's unit,
+  with your clips loaded, **Animations for** chooses who *Use my clips* is for: *his bodyguards* (as before, the
+  default), *the general*, or *the general and his bodyguards*. The general plays his own table
+  (`battle_personalities.man_animations_table`), not the unit's, so he gets a table of his own, `<key>_general`,
+  built by `unit_anim.build` from his CA table with his actions filled by role (stand, walk, run, attacks, deaths...;
+  walks and runs at his CA clips' pace, timing files fitted as for the unit). The pack gets his officer chain under the
+  unit's key (as for *Who wears it*, keeping his CA look if the bodyguards wear the model), the table in the mod's
+  animpack and the clips under `animations/battle/humanoid01/<key>_general/`. A one-figure hero is the general alone,
+  so his clips become the unit's table. Generals on chariots or horses are refused for now; a legendary lord's bigger
+  skeleton gives a warning. Spec: `"anim": {"for": "general", "general_slots": {...}}`. Files: `general_anim.py`,
+  `GET /api/anim/general`.
+- **Campaign portrait and card** (D8 P3, same AI): section 6 of a general's unit has the tick **Show this unit's
+  portrait and card for its general in the campaign**. Generals who lead the unit in the campaign (the general types
+  ticked in section 6, and new general types whose bodyguard swap names the unit) then get an art set of their own
+  (`campaign_character_art_sets` `<art set>_<key>`, `main_unit` the unit; its `campaign_character_arts` rows copied
+  with fresh ids) whose `portrait` and `card` are the unit's card name, written in the same form as CA's value (a bare
+  name or a path). That copy is the same one D9's *Also on the campaign map* makes (`general_art.ArtSetCopies`,
+  shared): with both ticks the general's looks get your map figure and your pictures. The card and portrait files are the ones section 9 already puts in the pack. The campaign-map
+  figure (`uniform`) stays CA's unless *Also on the campaign map* is ticked too. The build notes say what CA's rows held (to confirm on your PC). Spec:
+  `"portrait": {"campaign": true}`. Files: `general_art.py`. `py test_general2.py` tests both with fakes. Design:
+  `docs/designs/general2.md`. Not yet seen in game.
 
 ## Unit editor: chariots (added by a separate AI, builder "chariot", roadmap D10 parts M0 and P0)
 
