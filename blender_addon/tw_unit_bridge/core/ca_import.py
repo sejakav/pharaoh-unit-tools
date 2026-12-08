@@ -41,7 +41,8 @@ START_COLLECTION = "Your parts (from CA)"   # v0.5.7: CA parts imported as a sta
 # v0.5.7: the person slots of a variantmeshdefinition a part of your own can fill (CA's names; weapons and shields are
 # props on be_prop bones and stay CA's)
 PART_SLOTS = ("Body", "Helm", "Armor", "Boots", "Bracelet", "Amulet", "Beard")
-BODY_SLOTS = ("body", "torso", "legs")
+BODY_SLOTS = ("body", "torso", "legs", "horse")   # "horse": CA's cavalry horse looks name the body slot so (round 7, realdata)
+SLOT_ALIASES = {"horse": "Body"}   # round 7 (separate AI, realdata): a horse look's body slot as a part slot
 RAY_REACH = 0.12   # how far inside an armour vertex the skin under it is looked for (m)
 SIDE_FLAPS = ("skirt_front_left_0", "skirt_front_left_1", "skirt_front_right_0", "skirt_front_right_1")
 SKIRT_PREFIX = "skirt_"
@@ -89,7 +90,7 @@ def _collection(context, name=COLLECTION):
 
 def part_slot(slot) -> str:
     """CA's slot name in the add-on's spelling (Body, Helm...), or '' for a slot a part of your own cannot fill."""
-    return next((s for s in PART_SLOTS if s.lower() == str(slot or "").lower()), "")
+    return next((s for s in PART_SLOTS if s.lower() == str(slot or "").lower()), "") or SLOT_ALIASES.get(str(slot or "").lower(), "")
 
 
 def _start_material(name, textures: dict, skin: bool):
@@ -159,8 +160,9 @@ def import_model(context, path, arm, textures=None, slot="", name=None, editable
     tables = bone_tables()
     skel = model.skeleton or "humanoid01s"
     if skel not in tables and not skel.startswith("humanoid"):   # D10 P3 (separate AI, builder "horse")
-        raise ValueError(f"{path.name} is bound to the {skel} skeleton: add its rig first (Add Rig from Skeleton File "
-                         f"with {skel}.anim), so its bones are known")
+        raise ValueError(f"{path.name} is bound to the {skel} skeleton: add its rig first ("
+                         + ("Add Pharaoh Horse Rig, or " if skel == "horse01" else "")   # round 7 (separate AI, realdata)
+                         + f"Add Rig from Skeleton File with {skel}.anim), so its bones are known")
     table = tables.get(skel) or tables["humanoid01s"]
     have = set(arm.data.bones.keys())
     col = _collection(context, START_COLLECTION if editable else COLLECTION)
@@ -197,7 +199,7 @@ def import_model(context, path, arm, textures=None, slot="", name=None, editable
         mod = ob.modifiers.new("Armature", "ARMATURE")
         mod.object = arm
         bones = v["bone"].astype(int)
-        w = v["weight"].astype(np.float64) / 255.0
+        w = rmv2.weights(v)   # round 7 (separate AI, realdata): weighted2 = first byte and 255 minus it, as the game
         missing = set()
         groups = {}
         for k in range(bones.shape[1]):

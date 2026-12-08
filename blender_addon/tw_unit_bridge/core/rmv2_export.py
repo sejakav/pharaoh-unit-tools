@@ -32,7 +32,9 @@ CA_LODS = ((1.0, 10.0), (0.55, 20.0), (0.27, 30.0), (0.12, 500.0))   # share of 
 # add-on's 100/55/27/12 %: on the khopesh they kept the outline better than CA's own 61/14/4 %.
 LOD_SHARES = tuple(share for share, _d in CA_LODS)
 PART_LOD_DISTANCES = {"body": (10.0, 20.0, 30.0, 500.0), "hair": (3.0, 6.0, 14.0, 200.0),
-                      "shield": (4.0, 10.0, 15.0, 500.0), "weapon": (3.0, 5.0, 10.0, 300.0)}
+                      "shield": (4.0, 10.0, 15.0, 500.0), "weapon": (3.0, 5.0, 10.0, 300.0),
+                      "horse": (15.0, 30.0, 45.0, 1000.0)}   # round 7 (separate AI, realdata): all 12 CA horse models read
+SKELETON_KINDS = {"horse01": "horse"}   # round 7: a model on this skeleton takes this kind's distances (CA's horses)
 SLOT_KINDS = {"Helm": "hair"}          # TW Slot -> kind; every other slot is "body"
 _WEAPON_WORDS = ("sword", "khopesh", "spear", "axe", "mace", "club", "dagger", "knife", "weapon", "javelin", "bow",
                  "hammer", "sickle", "staff", "pike")
@@ -293,6 +295,18 @@ def part_names(obj, slots: list[int]) -> list[str]:
     return [obj.name] if len(slots) == 1 else [f"{obj.name}_part{k + 1}" for k in range(len(slots))]
 
 
+def _attachment_names(skeleton: str, tables: dict) -> list:
+    """The attach-point names CA's models on this skeleton carry: a built-in skeleton's own list (horse01: root,
+    spine_1, spine_2, head, clav_left, clav_right, in that order on all 12 CA horse models read in round 7), else the
+    soldier's. Round 7 (separate AI, builder "realdata")."""
+    if not skeleton.startswith("humanoid"):
+        from .game_skeleton import builtin_attachments
+        names = builtin_attachments(skeleton)
+        if names:
+            return names
+    return tables["ca_attachments"]
+
+
 def _attachments(table: list[str], names: list[str]) -> list:
     identity = b"".join(np.array(r, "<f4").tobytes() for r in ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0)))
     return [(n, identity, table.index(n)) for n in names if n in table]
@@ -327,6 +341,8 @@ def export_model(context, objects, arm, out_path: Path, skeleton: str,
             bases.append((o, b, slots, part_names(o, slots)))
         first_tris = sum(_triangles(b) for _o, b, _s, _n in bases)
         # D11: per-kind distances and shares
+        if kinds is None and skeleton in SKELETON_KINDS:   # round 7 (separate AI, realdata): a horse as CA's horses
+            kinds = SKELETON_KINDS[skeleton]
         if isinstance(kinds, str):
             kind_of = {o.name: kinds for o in meshes}
         else:
@@ -347,7 +363,7 @@ def export_model(context, objects, arm, out_path: Path, skeleton: str,
                     if part is None:
                         raise ValueError(f"LOD {level + 1}: a material of {o.name} lost all its faces; "
                                          "give it more triangles or merge it")
-                    part.material.attachments = _attachments(table, tables["ca_attachments"])
+                    part.material.attachments = _attachments(table, _attachment_names(skeleton, tables))
                     lod.parts.append(part)
                     n += len(part.indices) // 3
             model.lods.append(lod)

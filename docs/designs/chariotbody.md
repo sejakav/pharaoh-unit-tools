@@ -157,3 +157,39 @@ destruct_model / destruct_anim / destruct_meta point at them (plain paths, so no
    are CA's. P0 warns at 15 %; moving attach points means writing a skeleton (later, with its own design).
 5. Wreck and break-up stay CA's in P0: a different-looking chariot leaves CA's wreck.
 6. Size: M (add-on import/export S-M, editor read-out S, editor build M).
+
+## Measured on CA's own files (round 7, builder "realdata", a separate AI)
+Six real chariots read from the user's game on 8 Dec 2026 (model + tech skeleton each: Egyptian seneny_chariot_01,
+Canaanite maryannu, Hittite skirmish, Hittite general's chariot, Mycenaean troy_ach_generic_chariot_heavy, oxen
+hamashhith), and the editor's read-out of 10 chariot units' rows. Facts only; no CA file is in the repository.
+**Confirmed.**
+- Skeleton name `tombchariot01` in the tech .anim **and** in the model header (as P0 assumed: same header name).
+- 35 bones, the same names and order in 5 chariots: animroot, root, chassis_0, axel_0, flag_pole_0, the flag banner
+  chain (20 bones), wheel_left_0 (11), wheel_right_0 (12), pivot_0 (25), arkhan_horse_left/outer_left/outer_right/
+  right_0 (26-29), ap_crewposition_0..2 (30-32), ap_draughtposition_0/1 (33-34). The inferred 30 + 5 split was right
+  in count, wrong in detail: the extra bones include the flag chain, not only attach points. The oxen chariot has 36:
+  `ap_crewposition_3` at 33, so its draught bones are 34/35 (the export takes the order from the file, so nothing
+  shifts wrongly; the editor refuses a 35-bone body on the oxen chariot).
+- Bind places shared by all six: wheels at x = +-1.21 m, 0.64 m up (wheel radius about 0.64 m), pivot_0 0.59 m up and
+  1.9 m along the pole, horses (draught) 3.59 m out (oxen 4.2 m). Only the crew attach points move between chariots
+  (up to 0.22 m; oxen 4 crew places over 1.8 m).
+- 4 LODs at 30 / 60 / 120 / 1000 m (Mycenaean 10000), one part (Egyptian two: body and quivers). Triangles at LOD0:
+  4,946 (Hittite) to 10,910 (Egyptian); later LODs 38-66 / 17-37 / 7-13 % of the first.
+- Model rows: one warscape_animated_lod row per engine, range 0, naming the one model that holds all 4 LODs. The
+  engine's model key differs from the engine key and from the file's name on some (Mycenaean engine
+  phar_map_fac_myc_heavy_reinforced_chariots, model key troy_ach_heavy_chariot, file troy_ach_generic_chariot_heavy;
+  also Mesopotamian and Thracian): the editor follows engine.model -> warscape_animated_lod.filename, as built.
+**Wrong and fixed.**
+- **Weights.** Every vertex is weighted2 (vertex type 3, material 65), using root, chassis_0, axel_0, the wheels and
+  pivot_0. About 1 % are blended (pole joint: chassis_0 + pivot_0, splits 127/128, 191/64, 229/26 of 255), and the
+  second weight byte is NOT the second weight: it is 0 on every vertex of five chariots, and 255 (or 85 on 150
+  vertices) on every vertex of the Hittite one.
+  So the game reads weight 2 = 255 - weight 1. Import CA Chariot read both bytes: the blended vertices came in wholly
+  on one bone (5 chariots) or split wrong (Hittite: 0.43/0.57 for 0.75/0.25); the exported chariot lost its smooth
+  pole joint. Now `rmv2.weights()` reads them as the game does (also Import CA Model); export writes (w, 255 - w),
+  correct under either reading. Round trip on all six (Import CA Chariot -> Export Chariot Body, unchanged): skeleton
+  name, bone count, every vertex's bones and weights exact (0/255 off; 34-113 blended vertices each), LODs at CA's
+  distances, triangles within 0.5 % of CA's per LOD. Before the fix: up to 128/255 off on every blended vertex.
+- The Rome II note "every vertex rigid (255 on one bone)" does not hold for Pharaoh's chariots (above).
+Kit check 40 does this round trip when CA_REAL_DIR points at the copied chariots (INFO without it); its always-on part
+checks the one-byte blend rule on a made-up chariot.

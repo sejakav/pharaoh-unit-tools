@@ -114,3 +114,16 @@ were measured here (no horse clips; horse lengths taken to equal the paired ride
   clip seated on two CA clips makes two files).
 - The far-away stand-in follows section 7 as for foot units (yours, or none); see risk 2.
 - Not built: a saddle marker in Blender's preview; the editor's clip previews (A4) show the seated rider without a horse.
+
+## Measured on CA's own rows and files (round 7, builder "realdata", a separate AI)
+- Read-out of the Assyrian horsemen (phar_map_fac_ash_assur_horsemen): rider table hu1_centa_hr1_warhorse_lance_sword_shield,
+  figure phar_charioteer, horse phar_map_horse_medium_meso on hr1_warhorse; Cimmerian horse archers rider
+  hu1_centa_hr1_warhorse_sword_and_bow_elders. Camel riders (camel01_warcamel, rider hu1_warcamel_spear_and_shield)
+  stay refused for your own horse.
+- The swapped stand-ins (risk 2) are confirmed as CA has them: the cavalry horse look's low-poly is the man imposter
+  phar_imposter_white_skirt, the rider's the horse imposter.
+- Cavalry horse looks have the slots [reins, horse] or [horse, reins] (the coat in "horse"; the Cimmerian "reins" slot
+  holds light trappings). Your horse now goes in the "horse" slot (horse.md), and Weights from CA Body takes the coat
+  only (the "horse" slot counts as the body).
+- horse01 (99 bones) is now built in (Add Pharaoh Horse Rig; horse.md), so a rider's horse can be modelled without
+  copying horse01.anim.

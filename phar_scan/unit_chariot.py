@@ -49,6 +49,23 @@ ROLE_WORDS = {'whip': 'Driver', 'driver': 'Driver', 'bow': 'Archer', 'archer': '
 # what the crew table's name says he holds (hu1_wm_chariot01_<x>)
 TABLE_WORDS = {'whip': 'whip', 'sword_and_bow': 'bow', 'sword_and_bow2': 'bow', 'spear': 'spear', 'javelin': 'javelins',
                'shield': 'shield'}
+# Round 7 (separate AI, builder "realdata"; docs/designs/realdata.md), from the editor's read-out of the real tables:
+# CA's own role names include 'wip' (the Mycenaean driver, a typo), 'spearmen', 'shieldbearer', numbered roles
+# ('bowman_1', 'swordsman1'), and crewmen on a FOOT soldier's table (the oxen chariot's three swordsmen use
+# hu1_basic_sword_and_shield). What a foot table's name says he holds:
+ROLE_WORDS.update({'wip': 'Driver', 'spearmen': 'Spearman', 'shieldbearer': 'Shield bearer', 'swordsmen': 'Swordsman',
+                   'bowmen': 'Archer', 'javelinmen': 'Javelin thrower'})
+FOOT_WORDS = (('sword_and_shield', 'sword and shield'), ('spear_and_shield', 'spear and shield'),
+              ('2handed_sword', 'two-handed sword'), ('2handed_axe', 'two-handed axe'),
+              ('2handed_hammer', 'two-handed hammer'), ('dual', 'two weapons'), ('javelin', 'javelins'), ('sling', 'sling'),
+              ('bow', 'bow'), ('spear', 'spear'), ('axe', 'axe'), ('mace', 'mace'), ('hammer', 'hammer'), ('sword', 'sword'))
+CREW_TABLE = 'chariot01_'   # CA's chariot crew tables: hu1_wm_chariot01_<x> (hu1_gen_wm_chariot01_<x> for generals)
+
+
+def foot_table(table):
+    """A crewman's animation table is a foot soldier's (not one of CA's chariot crew tables). Round 7 (realdata)."""
+    t = (table or '').lower()
+    return bool(t) and CREW_TABLE not in t
 
 
 class Unreadable(Exception):
@@ -116,8 +133,13 @@ def role_name(pers_key, group, table, taken=()):
     weapon = ''
     if table and 'chariot01_' in table:
         weapon = TABLE_WORDS.get(table.split('chariot01_', 1)[1], '')
-    label = ROLE_WORDS.get(tail) or ROLE_WORDS.get(tail.rsplit('_', 1)[-1]) or tail.replace('_', ' ').capitalize()
-    return short, label, weapon
+    elif foot_table(table):   # round 7 (realdata): a crewman on a foot soldier's table
+        weapon = next((w for k, w in FOOT_WORDS if k in table.lower()), '')
+    # round 7 (realdata): a numbered role ('bowman_1', 'swordsman1') reads 'Archer 1', 'Swordsman 1'
+    m = re.match(r'^(.*?)_?(\d+)$', tail)
+    base, num = (m.group(1), m.group(2)) if m and m.group(1) else (tail, '')
+    label = ROLE_WORDS.get(base) or ROLE_WORDS.get(base.rsplit('_', 1)[-1]) or base.replace('_', ' ').capitalize()
+    return short, label + (f' {num}' if num else ''), weapon
 
 
 def crew_chain(gdb, land):
@@ -189,6 +211,7 @@ def describe(gdb, files, unit):
             path = definition_path(v)
             sl = _slots(files, path) if v else None
             roles.append({'personality': p['key'], 'role': short, 'label': label, 'weapon': weapon,
+                          'foot_table': foot_table(p.get('man_animations_table')),   # round 7 (realdata)
                           'animations': p.get('man_animations_table') or '',
                           'skeleton': skel.get(p.get('man_animations_table'), ''), 'look': p.get('variant') or '',
                           'look_found': v is not None, 'look_file': path if v else '',
@@ -203,12 +226,23 @@ def describe(gdb, files, unit):
         out['general_figure'] = {'personality': gen_key, 'animations': (gp or {}).get('man_animations_table', ''),
                                  'look': (gp or {}).get('variant', '')} if gen_key else None
         if crew is not None:
-            rest = crew - len(roles) - (1 if gen_key else 0)
+            # Round 7 (separate AI, realdata): the general rides ONE chariot (his own), in a crewman's place; he is not
+            # an extra man on every chariot. Measured: CA's Hittite general's chariots have 48 men on 16 chariots
+            # (3 each) and a crew group of 3 roles plus the general as officer_1; counting him on every chariot gave
+            # the false warning "3 crew roles and a general, more than the 3 men on each chariot".
+            rest = crew - len(roles)
             if rest > 0:
                 out['others'] = dict(own, count=rest)
             elif rest < 0:
-                out['warnings'].append(f"the group has {len(roles)} crew roles{' and a general' if gen_key else ''}, "
-                                       f"more than the {crew} men on each chariot")
+                out['warnings'].append(f"the group has {len(roles)} crew roles, more than the {crew} men on each chariot")
+            if gen_key:
+                at = (gp or {}).get('rider_attachment_point') or ''
+                seat = next((r['label'].lower() for r in roles if at and r['attach'] == at), '')
+                out['general_figure']['attach'] = at
+                out['general_figure']['rides'] = (
+                    f"the general rides one of the {engines or ''} chariots".replace('  ', ' ')
+                    + (f", in the {seat}'s place" if seat else ", in a crewman's place") + "; every other chariot "
+                    f"carries the {crew} crew")
         if not roles and off is not None:
             out['warnings'].append(f"its officers record {off.get('key')} names no crew group, so the crew are the "
                                    "unit's own figure")
