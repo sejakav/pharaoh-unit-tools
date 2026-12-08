@@ -59,14 +59,16 @@ def officer_chain(gdb, land_row):
     return off, pers
 
 
-def apply(gdb, u, rows, log, warns):
-    """After unit_art.build(): give the general the unit's own model. Changes `rows` (the unit's new table rows)."""
+def apply(gdb, u, rows, log, warns, files=None, art_files=None):
+    """After unit_art.build(): give the general the unit's own model. Changes `rows` (the unit's new table rows).
+    Returns {pack path: bytes} to add: the general's look fitted to the bigger general skeleton when his table is on it
+    (round 9, separate AI "s2fit"; needs `files` and `art_files`, else the old warning)."""
     who = wearer(u)
     key = u['key']
     if who not in WEARERS:
         raise uc.Problem(f"{key}: who wears the model must be one of {', '.join(WEARERS)}, not '{who}'")
     if who == 'bodyguards':
-        return
+        return {}
     mu = {r['unit']: r for r in gdb.table('main_units')['rows']}
     src = mu.get(u.get('clone_from')) or {}
     if src.get('caste') != 'lord':
@@ -79,7 +81,7 @@ def apply(gdb, u, rows, log, warns):
         raise uc.Problem(f"{key}: the unit's own model was not made, so the general cannot wear it")
     if any(land.get(f) for f in ('mount', 'engine', 'articulated_record')):
         if log.get('mounted_general'):   # round 8 (separate AI "mountedgen"): general_mounted.apply dressed him
-            return
+            return {}
         raise uc.Problem(f"{key}: {u.get('clone_from')} is a general on a chariot or a mount; only a general on foot "
                          "can wear the own model for now (or let the bodyguards wear it)")
     off, pers = officer_chain(gdb, land)
@@ -119,9 +121,21 @@ def apply(gdb, u, rows, log, warns):
     anim = pers.get('man_animations_table') or ''
     skel = next((r.get('skeleton') for r in gdb.table('battle_animations_table')['rows'] if r.get('key') == anim), None)
     if skel == BIG:
+        # round 9 (separate AI "s2fit", s2fit.py): his look gets a copy of the model fitted to the bigger skeleton
+        if files is not None and art_files is not None:
+            import s2fit
+            try:
+                made, note = s2fit.general_look(files, art_files, v, pers_key, who=f"the general {pers['key']}")
+                notes.append(note)
+                return made
+            except s2fit.Unfit as e:
+                why = f" ({e})"
+        else:
+            why = ''
         warns.append(f"{key}: the general {pers['key']} moves on the legendary lords' bigger skeleton ({BIG}, "
-                     f"animations {anim}); a model made on the normal soldier skeleton may look stretched. "
+                     f"animations {anim}); a model made on the normal soldier skeleton may look stretched{why}. "
                      "Copy a generic general instead, or let the bodyguards wear it.")
+    return {}
 
 
 # ---------------------------------------------------------------- portraits (D8 P1 groundwork)

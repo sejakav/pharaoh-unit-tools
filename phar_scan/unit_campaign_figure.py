@@ -178,11 +178,14 @@ def _fresh(name, used):
     return name
 
 
-def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
+def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None, art_files=None):
     """After every unit and general type is built: give each ticked general's map figure the own model.
     Adds rows to all_rows, re-points the unit's junction rows (in ch_over and all_rows). Returns the problems.
     copies: general_art.ArtSetCopies shared with the portrait and card (D8 P3), so a unit with both ticks gets one copy
-    of each art set (merge with build/general2, separate AI "general2"); a fresh one when not given."""
+    of each art set (merge with build/general2, separate AI "general2"); a fresh one when not given.
+    art_files: the mod's own files so far (round 9, separate AI "s2fit"): a look whose map set is on another skeleton
+    than the model (the legendary lords' humanoid01s2 sets) wears a twin of the general's variant fitted to it (added
+    to art_files and all_rows); without it, the old warning."""
     probs = []
     todo = [u for u in units or [] if wanted(u)]
     if not todo:
@@ -198,7 +201,7 @@ def apply_all(gdb, files, units, all_rows, ch_over, logs, warns, copies=None):
     for u in todo:
         key = u.get('key') or ''
         try:
-            _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif)
+            _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif, art_files)
         except uc.Problem as e:
             probs.append(str(e))
     return probs
@@ -213,7 +216,7 @@ def _note_to(logs, key, lines):
         entry.setdefault('notes', []).extend(lines)
 
 
-def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif):
+def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, used_unif, art_files=None):
     if hero.wearer(u) not in ('general', 'both'):
         raise uc.Problem(f"{key}: the figure on the campaign map is the general; to put your model there, choose who "
                          "wears it: the general (or the general and his bodyguards)")
@@ -230,11 +233,12 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
     art_copies = copies   # the shared general_art.ArtSetCopies (merge with general2)
     copies, uni_map, notes, anim_sets = {}, {}, [], {}
     elder = {'variant': general_elder.built(all_rows, key), 'looks': 0}   # round 6 (separate AI "polish")
+    fit = _fitter(files, art_files, all_rows, key, notes, warns)   # round 9 (separate AI "s2fit")
     for r in led:
         old = r.get('art_set') or ''
         if old not in copies:
             copies[old] = _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets,
-                                    elder)
+                                    elder, fit)
         if copies[old]:
             r['art_set'] = copies[old]
         if r.get('equipped_mount_type'):
@@ -250,6 +254,8 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
     for name, n in sorted(anim_sets.items()):
         skel, what = set_skeleton(files, name)
         notes.append(f"map animations: CA's set {name} ({what}) for {n} look{'s' if n != 1 else ''}")
+        if fit is not None and fit.done(name):
+            continue   # round 9 (separate AI "s2fit"): the looks on it wear a model fitted to its skeleton
         if (skel and skel not in SKELETONS_OK) or (not skel and 'hu1s2' in name):
             warns.append(f"{key}: on the campaign map the general moves with {name}"
                          f"{' on ' + skel if skel else ''}, made for the legendary lords' bigger skeleton; your model "
@@ -273,7 +279,46 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
     _note_to(logs, key, notes)
 
 
-def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets, elder=None):
+class _Fitter:
+    """Round 9 (separate AI "s2fit", s2fit.py): which variant a map look wears for its campaign set's skeleton. A set on
+    humanoid01s2 (the legendary lords') gets a twin of the general's variant fitted to it; a set on the soldier skeleton,
+    when the general's battle look is the fitted one (a chariot general), gets a twin back on the model as made."""
+
+    def __init__(self, files, art_files, all_rows, key, notes, warns):
+        self.files, self.art_files, self.all_rows, self.key = files, art_files, all_rows, key
+        self.notes, self.warns = notes, warns
+        self.skel, self.fitted = {}, set()
+
+    def done(self, set_name):
+        return set_name in self.fitted
+
+    def __call__(self, wear, set_name):
+        import s2fit
+        if not set_name or set_name in EMPTY:
+            return wear
+        if set_name not in self.skel:
+            self.skel[set_name] = set_skeleton(self.files, set_name)[0]
+        skel = self.skel[set_name]
+        if not skel and 'hu1s2' in set_name.lower():
+            skel = s2fit.BIG
+        try:
+            name, note = s2fit.twin(self.files, self.art_files, self.all_rows, wear, skel)
+        except s2fit.Unfit as e:
+            self.warns.append(f"{self.key}: the map figure on {set_name} keeps the model as made ({e})")
+            return wear
+        if note:
+            self.notes.append(note[0].upper() + note[1:])
+        if skel == s2fit.BIG:
+            self.fitted.add(set_name)
+        return name
+
+
+def _fitter(files, art_files, all_rows, key, notes, warns):
+    return None if art_files is None else _Fitter(files, art_files, all_rows, key, notes, warns)
+
+
+def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets, elder=None,
+              fit=None):
     """New art set id for the unit's copy of CA's art set `old`, with its arts, uniforms and campaign rows; None when
     CA's set gives nothing to dress (a warning says why). The copy itself (set row, looks under fresh ids, campaign
     rows) comes from the shared general_art.ArtSetCopies (merge with general2): if the portrait and card tick made it
@@ -297,14 +342,17 @@ def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_uni
             if elder is not None and old_look:
                 elder['looks'] += 1
             wear = (elder or {}).get('variant') if old_look and (elder or {}).get('variant') else gen_variant
-            if ca_u not in uni_map:
-                uni_map[ca_u] = _fresh(f'{key}_map_{len(uni_map) + 1}', used_unif)
-                ur = dict(unif[ca_u], uniform_name=uni_map[ca_u], filename=wear)
+            if fit is not None:   # round 9 (separate AI "s2fit"): the model fitted to the look's map set skeleton
+                wear = fit(wear, r.get('land_animation'))
+            um = ca_u if wear in (gen_variant, (elder or {}).get('variant')) else (ca_u, wear)
+            if um not in uni_map:
+                uni_map[um] = _fresh(f'{key}_map_{len(uni_map) + 1}', used_unif)
+                ur = dict(unif[ca_u], uniform_name=uni_map[um], filename=wear)
                 for f in ('battle_filename', 'campaign_porthole_filename'):
                     if ur.get(f) not in EMPTY:
                         ur[f] = wear
                 all_rows[UNIF].append(ur)
-            row['uniform'] = uni_map[ca_u]
+            row['uniform'] = uni_map[um]
         if r.get('land_animation') not in EMPTY:
             anim_sets[r['land_animation']] = anim_sets.get(r['land_animation'], 0) + 1
     if bare:

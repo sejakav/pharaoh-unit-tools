@@ -208,9 +208,17 @@ def apply(gdb, files, u, rows, art_files, log, warns):
     table = pers.get('man_animations_table') or ''
     skel = next((r.get('skeleton') for r in _rows(gdb, 'battle_animations_table') if r.get('key') == table), None)
     if skel == hero.BIG or table.lower().startswith('hu1s2_'):
-        # every chariot general's table is a hu1s2_wm_chariot01_* one (found by the round 8 sweep on the PC), so there
-        # is no generic general to copy instead; say so (separate AI, after the round 8 sweep)
-        warns.append(f"{key}: the general {pers['key']} moves on the bigger general skeleton ({hero.BIG}, animations "
-                     f"{table}), as every chariot general in the game does; a model made on the normal soldier skeleton "
-                     "may look stretched on him. Let the bodyguards or a crewman wear it if it does.")
+        # every chariot general's table is a hu1s2_wm_chariot01_* one (found by the round 8 sweep on the PC). Round 9
+        # (separate AI "s2fit", s2fit.py): his look wears a copy of the model fitted to that skeleton instead of a warning
+        import s2fit
+        try:
+            path = f'variantmeshes/variantmeshdefinitions/{pers_key}.variantmeshdefinition'
+            fitted, note = s2fit.general_look(files, art_files, v, pers_key, who=f"the general {pers['key']}",
+                                              text=made[path])
+            made.update(fitted)
+            notes.append(note + ", as every chariot general in the game does")
+        except s2fit.Unfit as e:
+            warns.append(f"{key}: the general {pers['key']} moves on the bigger general skeleton ({hero.BIG}, animations "
+                         f"{table}), as every chariot general in the game does; a model made on the normal soldier "
+                         f"skeleton may look stretched on him ({e}). Let the bodyguards or a crewman wear it if it does.")
     return made

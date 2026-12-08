@@ -23,7 +23,8 @@ own table.
 
 Measured on CA's animation_tables.animpack: the generic generals' tables are on humanoid01s like the soldiers' (every
 row names skeleton humanoid01, e.g. 823 of 823 in hu1_warlord_axe_and_shield), so the user's humanoid01 clips fit
-them; the legendary lords' tables are on humanoid01s2 (a warning).
+them; the legendary lords' tables are on humanoid01s2 (a warning; round 9, separate AI "s2fit": a note, CA's s2 tables
+play humanoid01 clips too, and his clips get s2's own cape and kilt lengths, see _skeleton_warning).
 """
 import hero_creator as hero
 import general_mounted as gm   # round 8 (separate AI "mountedgen"): generals on chariots and horses
@@ -121,8 +122,9 @@ def build(gdb, files, tables, u, rows, log, warns):
         if not slots:
             warns.append(f"{key}: none of your clips has a role the general's actions ({table}) take")
             return None, {}, {}
-        _skeleton_warning(tables, key, table, warns)
-        return uanim.build(gdb, files, tables, dict(u, anim=dict(a, slots=slots)), rows, log)
+        entry, frgs, own = uanim.build(gdb, files, tables, dict(u, anim=dict(a, slots=slots)), rows, log)
+        _skeleton_warning(tables, key, table, warns, files, own, notes)
+        return entry, frgs, own
 
     pers = _chain(gdb, u, rows)
     table = (pers.get('man_animations_table') or '').lower()
@@ -134,7 +136,6 @@ def build(gdb, files, tables, u, rows, log, warns):
     if not slots:
         warns.append(f"{key}: none of your clips has a role the general's actions ({table}) take, so he keeps CA's")
         return None, {}, {}
-    _skeleton_warning(tables, key, table, warns)
     tkey = f'{key}_general'
     sub_rows = {'land_units': [{'key': tkey, 'man_animation': table}]}   # unit_anim.build works on a land_units row
     sub_log = {}
@@ -148,13 +149,30 @@ def build(gdb, files, tables, u, rows, log, warns):
         elif n.startswith('Animations: '):
             n = "The general's animations: " + n[len('Animations: '):]
         notes.append(n)
+    _skeleton_warning(tables, key, table, warns, files, own, notes)
     if who(u) == 'general' and not uanim.changes(u):
         notes.append(f"his bodyguards keep {(_one(rows, 'land_units', 'key', key) or {}).get('man_animation')}'s clips")
     return entry, frgs, own
 
 
-def _skeleton_warning(tables, key, table, warns):
+def _skeleton_warning(tables, key, table, warns, files=None, own=None, notes=None):
+    """His table on the bigger general skeleton (humanoid01s2). Round 9 (separate AI "s2fit"): measured on CA's tables,
+    all 32 on humanoid01s2 play humanoid01 / humanoid01s clips (21,914 rows; the only s2 file is the skeleton), so the
+    user's clips fit them the same way; s2fit.fix_clips gives his own copies s2's own lengths on the cape and kilt
+    bones (CA's clips leave those to the skeleton). Without files and his clips: the old warning."""
     skel = (tables.entries.get(table) or {}).get('skeleton')
+    if skel != hero.BIG:
+        return
+    if files is not None and own is not None and notes is not None:
+        import s2fit
+        done = s2fit.fix_clips(files, own)
+        if done is not None:
+            n, bones = done
+            notes.append(f"The general's animations: his table {table} is on the bigger general skeleton ({hero.BIG}); "
+                         "CA's own clips there are made on the soldier skeleton, as yours are, so yours play on it the "
+                         "same way" + (f" ({n} clip{'s' if n != 1 else ''}: the cape and kilt bones keep "
+                                       f"{hero.BIG}'s own lengths)" if n else ''))
+            return
     if skel == hero.BIG:
         warns.append(f"{key}: the general's animations ({table}) play on the legendary lords' bigger skeleton "
                      f"({hero.BIG}); clips made on the normal soldier skeleton may look stretched or float on it")
