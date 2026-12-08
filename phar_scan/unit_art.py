@@ -354,10 +354,31 @@ def blank_decal_dds():
     return head + b'\0' * 16           # one BC3 block: alpha 0 everywhere, colour black
 
 
+def _look_xml(data):
+    """CA's look file (.variantmeshdefinition) as XML. Added by the coordinator (separate AI) after the unit sweep of
+    8 Dec: some of CA's look files are not plain UTF-8 XML; read UTF-8 with or without a BOM and UTF-16, and say plainly
+    what the file starts with when it still isn't XML, instead of crashing the check."""
+    if isinstance(data, str):
+        txt = data
+    else:
+        b = bytes(data or b'')
+        if b[:2] in (b'\xff\xfe', b'\xfe\xff'):
+            txt = b.decode('utf-16')
+        else:
+            txt = b.decode('utf-8-sig', 'replace')
+    txt = txt.lstrip('\ufeff').strip()
+    try:
+        return ET.fromstring(txt)
+    except ET.ParseError as e:
+        head = (data[:24] if isinstance(data, (bytes, bytearray)) else data[:24].encode('utf-8', 'replace'))
+        raise uc.Problem(f"custom art: the copied unit's look file can't be read ({e}); it starts with {head!r}. "
+                         "Copy another unit, or tell the tool's author which unit this was") from None
+
+
 def make_definition(vanilla_xml, wsmodel_path, mode, keep_decals=False, blank_decal=None):
     """The copied unit's variantmeshdefinition with the new model put in. Returns (text, notes).
     blank_decal: a texture path put in decal_diffuse instead of CA's face paint (the skin keeps blood and mud)."""
-    root = ET.fromstring(vanilla_xml.lstrip(b'\xef\xbb\xbf') if isinstance(vanilla_xml, bytes) else vanilla_xml)
+    root = _look_xml(vanilla_xml)
     slots = {s.get('name', '').lower(): s for s in root.findall('SLOT')}
     first = lambda name: (slots[name].find('VARIANT_MESH') if name in slots else None)
     notes = []
@@ -409,7 +430,7 @@ def make_definition(vanilla_xml, wsmodel_path, mode, keep_decals=False, blank_de
 def make_parts_definition(vanilla_xml, slots_ws, keep_others=False, keep_decals=False, blank_decal=None):
     """The copied unit's definition with each of the art's slots holding one VARIANT_MESH per version.
     slots_ws: {slot name: [wsmodel path per version]}. Returns (text, notes)."""
-    root = ET.fromstring(vanilla_xml.lstrip(b'\xef\xbb\xbf') if isinstance(vanilla_xml, bytes) else vanilla_xml)
+    root = _look_xml(vanilla_xml)
     slots = {s.get('name', '').lower(): s for s in root.findall('SLOT')}
     first = lambda name: (slots[name].find('VARIANT_MESH') if name in slots else None)
     body = first('body')
@@ -620,6 +641,25 @@ def _skeleton_warnings(info, skel, anim):
     return w
 
 
+def _not_ca_gaps(files, src_vmd, missing, u, warns):
+    """The files missing from the new look that CA's own look of the copied unit does not miss as well. Added by the
+    coordinator (separate AI) after the unit sweep of 8 Dec: 21 of 186 units with an own model were refused because a
+    part kept from CA's look (a torch) names a texture CA never shipped (testdata/textures/wh_torch_gloss_map.dds). The
+    game lives with that gap in its own units, so it becomes a warning; a gap only the new look has stays a problem."""
+    if not missing:
+        return missing
+    try:
+        _, ca_missing, _ = Checker(None, files).walk(norm(src_vmd))
+    except Exception:
+        return missing
+    ca_missing = set(ca_missing)
+    theirs = [m for m in missing if m in ca_missing]
+    if theirs:
+        warns.append(f"{u.get('key')}: a part kept from {u.get('clone_from')}'s look names files the game itself doesn't "
+                     f"have ({', '.join(theirs[:3])}); CA's own unit has the same gap, so it is left as it is")
+    return [m for m in missing if m not in ca_missing]
+
+
 def build_parts(gdb, files, u, rows, mod, warns, log):
     """A character in parts: one model per slot and version, each slot of the definition holding its versions."""
     art = u.get('art') or {}
@@ -683,9 +723,10 @@ def build_parts(gdb, files, u, rows, mod, warns, log):
         out[blank + '_01.dds'] = blank_decal_dds()
     ck = Checker(None, _Overlay(files, out))
     _, missing, errors = ck.walk(norm(vmd))
+    missing = _not_ca_gaps(files, src_vmd, missing, u, warns)
     if missing or errors:
         raise uc.Problem(f'custom art: the model chain does not resolve: ' + '; '.join(
-            [f'missing {x}' for x in missing[:5]] + errors[:3]))
+            [f'missing {m}' for m in missing[:5]] + errors[:3]))
     if key in gdb.keys_of('variants', 'variant_name'):
         raise uc.Problem(f'custom art: the game already has a variant called {key}; give the unit another key')
     v = dict(src_row); v['variant_name'] = key; v['variant_filename'] = key
@@ -778,6 +819,7 @@ def build(gdb, files, u, rows, mod, warns, log):
     # the model chain must resolve with the mod's files on top of the game's
     ck = Checker(None, _Overlay(files, out))
     _, missing, errors = ck.walk(norm(vmd))
+    missing = _not_ca_gaps(files, src_vmd, missing, u, warns)
     if missing or errors:
         raise uc.Problem(f'custom art: the model chain does not resolve: ' + '; '.join(
             [f'missing {m}' for m in missing[:5]] + errors[:3]))

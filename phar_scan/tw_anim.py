@@ -81,7 +81,7 @@ def read(path_or_bytes):
             ft, fq, fc = r.u32(), r.u32(), r.u32()
             dyn = [frame(True) for _ in range(fc)] if (ft or fq) else []
             parts.append((static, dyn))
-    elif ver in (6, 7):   # Pharaoh/Troy/WH2: per-bone mappings (-1 none, >=10000 static index, else dynamic index)
+    elif ver in (4, 5, 6, 7):   # Pharaoh/Troy/WH2 (4 and 5 read like 6, as AssetEditor reads them; added by the coordinator after the unit sweep): per-bone mappings (-1 none, >=10000 static index, else dynamic index)
         tm = [r.i32() for _ in range(nb)]
         qm = [r.i32() for _ in range(nb)]
 

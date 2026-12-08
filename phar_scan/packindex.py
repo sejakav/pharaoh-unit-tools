@@ -16,6 +16,15 @@ CACHE_VERSION = 2
 PACK_TYPES = {0: 'boot', 1: 'release', 2: 'patch', 3: 'mod', 4: 'movie'}
 
 
+def _unreadable(msg):
+    """A PackError that the unit editor also reports as a plain problem (unit_creator.Problem), not a crash."""
+    try:
+        import unit_creator
+        return type('UnreadableFile', (unit_creator.Problem, PackError), {})(msg)
+    except Exception:
+        return PackError(msg)
+
+
 class PackError(Exception):
     pass
 
@@ -144,6 +153,11 @@ class GameFiles:
 
     def read(self, path):
         p, e = self.where[path.replace('\\', '/').lower()]
+        if p is not None and p in self.encrypted_packs:
+            # coordinator (separate AI), after the unit sweep of 8 Dec: a file in an encrypted pack used to come back as
+            # unreadable bytes (one CA look file then crashed the check); now it is a plain problem the build reports
+            raise _unreadable(f"{path} is in {os.path.basename(p)}, whose files are encrypted; the tools can't read it. "
+                              "Copy another unit, or leave this part as the game's")
         if p is None:
             return open(os.path.join(self.data_dir, e[0]), 'rb').read()
         return read_file(p, e)

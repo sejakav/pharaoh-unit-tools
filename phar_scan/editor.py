@@ -76,6 +76,18 @@ MAP_KEYS = ('splits', 'borders', 'provinces', 'moves', 'open', 'areas')
 ECON_TABLES = ('start_pos_regions', 'start_pos_settlements', 'start_pos_region_slot_templates', 'campaign_map_settlements')
 
 
+
+def _where(exc):
+    """' (at unit_x.py:123 in f <- unit_y.py:45 in g)': the last two of the tool's own frames of an unexpected error, so
+    a report of it says where it happened. Added by the coordinator (separate AI) after the unit sweep of 8 Dec."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        fr = [f for f in traceback.extract_tb(exc.__traceback__) if os.path.abspath(f.filename).startswith(here)]
+        return (' (at ' + ' <- '.join(f'{os.path.basename(f.filename)}:{f.lineno} in {f.name}' for f in reversed(fr[-2:])) + ')'
+                if fr else '')
+    except Exception:
+        return ''
+
 class Data:
     def __init__(self):
         os.makedirs(OUT, exist_ok=True); os.makedirs(SPECS, exist_ok=True)
@@ -2400,7 +2412,7 @@ class Handler(BaseHTTPRequestHandler):
         except uc.Problem as e:
             return self._send(400, {'error': plain_errors.explain(str(e))})   # A5 (separate AI): plain words
         except Exception as e:
-            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}')})
+            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}{_where(e)}')})
 
     def do_POST(self):
         try:
@@ -2474,7 +2486,7 @@ class Handler(BaseHTTPRequestHandler):
         except uc.Problem as e:
             return self._send(400, {'error': plain_errors.explain(str(e))})   # A5 (separate AI): plain words
         except Exception as e:
-            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}')})
+            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}{_where(e)}')})
 
 
 def main(open_browser=True, port=None, restart=False):
