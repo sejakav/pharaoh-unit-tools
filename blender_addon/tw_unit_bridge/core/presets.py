@@ -155,11 +155,121 @@ PRESETS = {
         "shopping": _two_hand_list("axe or hammer"),
         "note": "Use clips that swing one weapon in both hands; the head goes past the higher hand.",
     },
-    # ---- Missile units (roadmap D6): bows, slings and javelins are added here by the missile builder. --------------
-    # Add an entry with the same keys (weapon_set: the missile weapon set, copy_from: e.g. a hu1_basic_*_bow table's
-    # unit, shopping: the bow / throw clips and the release moment), and it appears in the add-on's choice, the
-    # shopping list and clips.json without other changes.
+    # ---- Missile units (roadmap D6): added by a separate AI (Claude, builder "missile2", 8 Dec 2026). CA units and
+    # tables: see MISSILE_SOURCES below. The fire clip's release moment is guessed at export or marked (Mark Release
+    # Here); Make Animations from Folder reports it, and the unit editor fits CA's FIRE_POS timing to it.
+    "BOW": {
+        "label": "Bow",
+        "description": "Bow in the left hand, arrows drawn with the right; CA's archers carry a sword for melee",
+        "weapon_set": "pharaoh_bow",
+        "roles": (("fire", ("loose", "nock and", "shoot arrow")), ("aim", ("draw", "full draw", "hold aim"))),
+        "copy_from": {"unit": "phar_main_nat_upp_upper_egyptian_archers", "table": "hu1_basic_sword_and_longbow",
+                      "name": "Upper Egyptian archers"},
+        "alternatives": [{"unit": "phar_main_pharaoh_elite_royal_archers", "table": "hu1_basic_sword_and_longbow",
+                          "name": "Royal Archers"},
+                         {"unit": "phar_main_fac_ram_elite_medjai_archers", "table": "hu1_basic_sword_and_shield_bow",
+                          "name": "Medjai archers (with shields)"}],
+        "shopping": None,   # filled below (_missile_list)
+        "note": "Mixamo's bow clips are not one named pack here: search Mixamo for \"bow\" or \"arrow\". The fire clip "
+                "matters most: it should start and end at full draw (it loops with the aim). Whatever you don't download "
+                "(the aim loop, melee, transitions) is played from CA's archers.",
+    },
+    "JAVELIN_SHIELD": {
+        "label": "Javelins and Shield",
+        "description": "Javelins thrown with the right hand, shield on the left arm; a sword for melee",
+        "weapon_set": "pharaoh_javelin_shield",
+        "roles": (("fire", ("hurl", "toss", "javelin")), ("attack", ("thrust", "jab", "combo"))),
+        "copy_from": {"unit": "phar_main_nat_hig_kaskian_javelin_throwers", "table": "hu1_basic_sword_and_shield_javelin",
+                      "name": "Kaskian javelin throwers"},
+        "alternatives": [{"unit": "phar_main_sea_seafaring_javelinmen", "table": "hu1_basic_sword_and_shield_javelin",
+                          "name": "Seafaring javelinmen"},
+                         {"unit": "phar_main_nat_hig_phrygian_skirmishers", "table": "hu1_basic_sword_javelin",
+                          "name": "Phrygian skirmishers (no shield)"}],
+        "shopping": None,
+        "note": "Walk, run and death can come from Mixamo's Sword And Shield pack (it holds the shield the same way); the "
+                "throw is a separate download (search \"throw\"). CA's throwers keep their aim and melee where you add "
+                "none.",
+    },
+    "SLING": {
+        "label": "Sling (shield optional)",
+        "description": "Sling in the right hand, a small shield (if any) on the left arm",
+        "weapon_set": "pharaoh_sling_shield",
+        "roles": (("fire", ("hurl", "toss", "whirl")),),
+        "copy_from": {"unit": "phar_main_sea_seafaring_slings", "table": "hu1_basic_sling_and_shield",
+                      "name": "Seafaring slingers"},
+        "alternatives": [{"unit": "phar_main_fac_sup_hittite_slingers", "table": "hu1_basic_sling_and_shield",
+                          "name": "Hittite slingers"},
+                         {"unit": "phar_main_nat_low_lower_egyptian_militia_slingers", "table": "hu1_basic_sword_and_sling",
+                          "name": "Lower Egyptian militia slingers (no shield)"}],
+        "shopping": None,
+        "note": "Mixamo has no sling clips: an overhand or underarm throw stands in for the shot (search \"throw\"). The "
+                "sling's cords are CA's own animated prop and keep CA's timing (they may not match your throw exactly).",
+    },
 }
+
+# D6 presets (separate AI, missile2): how the CA units were checked. CA's animation_tables.animpack read with
+# phar_scan/unit_anim.Tables; the units from the Assembly Kit's land_units (man_animation, category inf_ranged, class
+# inf_mis / inf_mis_shock) and main_units. Every table has aim 1880, aim/ready 1883/1886, fire 1889 and moving fire 1898
+# (the sling tables: no 1898, two fire clips).
+#   hu1_basic_sword_and_longbow         fire/aim from bow/          51 Pharaoh units (Upper Egyptian, Royal archers...)
+#   hu1_basic_sword_and_shield_bow      fire/aim from bow/          Medjai archers, Kushite armoured archers
+#   hu1_basic_sword_and_shield_javelin  fire/aim from javelins/     Kaskian javelin throwers, Seafaring javelinmen (+ melee units)
+#   hu1_basic_sword_javelin             fire/aim from javelins/     Phrygian / Canaanite skirmishers (no shield)
+#   hu1_basic_sling_and_shield          fire/aim from sling/        Seafaring, Hittite, Canaanite slingers
+#   hu1_basic_sword_and_sling           fire/aim from sling/        Lower Egyptian militia slingers (no shield)
+MISSILE_SOURCES = {"BOW": "bow", "JAVELIN_SHIELD": "javelins", "SLING": "sling"}
+BOW_PACK = "a bow clip, e.g. search Mixamo for \"bow\" or \"arrow\""
+THROW_PACK = "a throw clip, e.g. search Mixamo for \"throw\""
+
+
+def _missile_list(kind):
+    """A missile unit's shopping list. Only the Sword And Shield pack's names are exact (the user's own downloads);
+    every bow and throw clip is an 'e.g.'. The fire clip is needed; the aim loop and melee are nice to have (CA's
+    are kept)."""
+    if kind == "bow":
+        return [
+            _CHARACTER,
+            _item("stand", "standing with the bow", example="e.g. a standing bow or archer idle", pack=BOW_PACK,
+                  travel="in place"),
+            _item("walk", "walking", example="e.g. a bow walk, or any relaxed walk (forward)", pack=BOW_PACK, travel="keep"),
+            _item("run", "running", example="e.g. a bow run, or any run (forward)", pack=BOW_PACK, travel="keep"),
+            _item("fire", "a shot that starts and ends at full draw (it loops with the aim)",
+                  example="e.g. a standing 'aim recoil' clip (the shot and the hand back to the string); if the release "
+                          "is guessed wrong, use Mark Release Here where the string lets go", pack=BOW_PACK, travel="in place"),
+            _item("death", "a death", example="e.g. any falling death", pack="any"),
+            _item("aim", "holding at full draw (the aim loop)", example="e.g. a standing aim, overdraw or 'draw arrow' clip",
+                  pack=BOW_PACK, travel="in place", needed=False),
+            _item("attack", "a melee blow (archers fight with a sword)", names=("sword and shield slash",),
+                  example="CA's archers' melee is kept if you skip it", needed=False),
+        ]
+    shield_pack = [
+        _CHARACTER,
+        _item("stand", "standing", names=("sword and shield idle",), travel="in place"),
+        _item("walk", "walking", names=("sword and shield walk",), travel="keep"),
+        _item("run", "running", names=("sword and shield run",), travel="keep"),
+    ]
+    if kind == "javelin":
+        return shield_pack + [
+            _item("fire", "a javelin throw (overhand, one hand)",
+                  example="e.g. a standing overhand throw; the javelin leaves as the arm whips forward", pack=THROW_PACK,
+                  travel="in place"),
+            _item("death", "a death", names=("sword and shield death",)),
+            _item("aim", "holding the javelin back, ready to throw", example="e.g. a throw clip's wind-up, cut to a loop",
+                  pack=THROW_PACK, travel="in place", needed=False),
+            _item("attack", "a melee blow", names=("sword and shield slash", "sword and shield attack"), needed=False),
+        ]
+    return shield_pack + [
+        _item("fire", "a sling shot (a throw stands in)",
+              example="e.g. an overhand or underarm throw; the stone leaves as the arm comes through", pack=THROW_PACK,
+              travel="in place"),
+        _item("death", "a death", names=("sword and shield death",)),
+        _item("attack", "a melee blow", names=("sword and shield slash",), needed=False),
+    ]
+
+
+PRESETS["BOW"]["shopping"] = _missile_list("bow")
+PRESETS["JAVELIN_SHIELD"]["shopping"] = _missile_list("javelin")
+PRESETS["SLING"]["shopping"] = _missile_list("sling")
 
 DEFAULT = "SWORD_SHIELD"
 
@@ -167,7 +277,8 @@ DEFAULT = "SWORD_SHIELD"
 def enum_items():
     """For the add-on's EnumProperty: (key, label, description, icon, number). Numbers are fixed per key so saved
     .blend files keep their choice when entries are added."""
-    numbers = {"SWORD_SHIELD": 0, "SPEAR_SHIELD": 1, "AXE": 2, "TWO_HANDED_SPEAR": 3, "TWO_HANDED_AXE": 4}
+    numbers = {"SWORD_SHIELD": 0, "SPEAR_SHIELD": 1, "AXE": 2, "TWO_HANDED_SPEAR": 3, "TWO_HANDED_AXE": 4,
+               "BOW": 5, "JAVELIN_SHIELD": 6, "SLING": 7}   # D6 (separate AI, missile2)
     nxt = 100
     out = []
     for k, p in PRESETS.items():
@@ -251,6 +362,13 @@ def guess_from_names(names) -> tuple[list[str], str]:
     """Which weapon types the clip names fit, and why. Several when the names don't decide (the Sword And Shield pack
     serves sword, spear and axe units); [] when nothing is recognised."""
     keys = [clip_key(n) for n in names]
+    # D6 (separate AI, missile2): a bow, sling or javelin word decides it, even beside the Sword And Shield pack's
+    # walks and runs (a thrower's list uses them)
+    for words, key in ((("sling",), "SLING"), (("bow", "arrow", "archer", "longbow"), "BOW"),
+                       (("javelin",), "JAVELIN_SHIELD")):
+        hit = next((w for w in words if any(re.search(rf"\b{w}", k) for k in keys)), None)
+        if hit:
+            return [key], f"a clip name says '{hit}'"
     if any("sword and shield" in k for k in keys):
         return ["SWORD_SHIELD", "SPEAR_SHIELD", "AXE"], "the clips are from Mixamo's Sword And Shield pack"
     if any("great sword" in k or "greatsword" in k for k in keys):

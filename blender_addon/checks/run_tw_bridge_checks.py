@@ -2504,6 +2504,133 @@ def c_missile(name):
         f"{time.time() - t0:.1f}s; {marked}; {guessed}; {roles}; {ca}" + (f"; problems: {problems}" if problems else ""))
 
 
+@check("30 missile weapon types, fire-loop and shot-line checks")
+def c_missile2(name):
+    """Added by a separate AI (roadmap D6 round 3, builder "missile2"; docs/designs/missile2.md). (a) The Bow, Javelins
+    and Shield and Sling weapon types: each sets its weapon set (with that missile), reads its clip names (a bow's 'aim
+    recoil' is a fire clip), names a CA unit and table to copy, and has a needed fire clip in its shopping list; bow
+    clip names pick Bow. (b) A fire clip whose shot points sideways (the Mixamo walk exported as a bow fire clip: its
+    hands swing side to side) is turned at export with Face the Shot Forward on: clips.json gets turned_deg and its shot
+    within 20 deg of forward; with the option off it is written as it is and warned. (c) A fire clip cut to half a step
+    doesn't loop: the loop check warns. (d) Make Animations from Folder lists a fire clip with its release. (e) With
+    CA_ANIMS_DIR: CA's own bow and javelin fire clips pass both checks."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import shutil
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    ms = importlib.import_module(ADDON + ".core.missile")
+    cc = importlib.import_module(ADDON + ".core.clip_checks")
+    pre = importlib.import_module(ADDON + ".core.presets")
+    ob = importlib.import_module(ADDON + ".one_button")
+    sets = importlib.import_module(ADDON + ".core.profile_loader").load_skeleton_profile(BONE_MAP_JSON).get("weapon_sets", {})
+    problems, notes = [], []
+    t0 = time.time()
+    # (a) the weapon types
+    p = fresh()
+    for key, kind, fire_name in (("BOW", "bow", "standing aim recoil"), ("JAVELIN_SHIELD", "javelin", "javelin throw"),
+                                 ("SLING", "sling", "sling hurl")):
+        entry = pre.PRESETS[key]
+        p.unit_preset = key
+        ob.use_preset(p)
+        fire_needed = any(it["role"] == "fire" and it["needed"] for it in entry["shopping"])
+        if p.weapon_set != entry["weapon_set"] or sets.get(entry["weapon_set"], {}).get("missile") != kind \
+                or ae.role_of(fire_name) != "fire" or not fire_needed or entry["copy_from"]["unit"] not in pre.plain_list(key):
+            problems.append(f"{key}: Weapon {p.weapon_set}, missile {sets.get(entry['weapon_set'], {}).get('missile')}, "
+                            f"'{fire_name}' read as '{ae.role_of(fire_name)}', fire needed {fire_needed}")
+        notes.append(f"{key} -> {entry['copy_from']['name']} ({entry['copy_from']['table']})")
+    if pre.guess_from_names(["Standing Aim Recoil.fbx", "Standing Draw Arrow.fbx"])[0] != ["BOW"]:
+        problems.append(f"bow names guessed as {pre.guess_from_names(['Standing Draw Arrow.fbx'])}")
+    # (b) a sideways shot, turned or warned
+    p.unit_preset = "BOW"
+    p.in_place_anim = True
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    act.name = "check_m2_fire_TW"
+    folder = OUT / "anims" / "pharaoh"
+
+    def export(clip_name):
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        return r, listed.get(clip_name + ".anim") or {}
+    p.missile_face_forward = False
+    r, off = export("check_m2_fire")
+    shot0 = ((off.get("checks") or {}).get("missile") or {}).get("shot") or {}
+    warned = [n for n in ms.check_notes(off) if "degrees to the" in n]
+    p.missile_face_forward = True
+    r2, on = export("check_m2_fire")
+    shot1 = ((on.get("checks") or {}).get("missile") or {}).get("shot") or {}
+    clip = ae.read_anim((folder / "check_m2_fire.anim").read_bytes())
+    again = cc.missile(clip["bones"], clip["frames"], "fire", "bow", on.get("release"))
+    if r != {"FINISHED"} or r2 != {"FINISHED"} or off.get("role") != "fire" or not shot0.get("off") or "turned_deg" in off \
+            or not warned or abs(on.get("turned_deg") or 0) < cc.SHOT_DEG or abs(shot1.get("deg", 99)) > 1.0 \
+            or abs((again.get("shot") or {}).get("deg", 99)) > 1.0:
+        problems.append(f"sideways shot: off {shot0} turned {off.get('turned_deg')} warned {bool(warned)}; on "
+                        f"turned {on.get('turned_deg')} -> {shot1}; the written clip {again.get('shot')}")
+    turned = (f"a walk as a bow fire clip shoots {shot0.get('deg')} deg off: option off -> warned; on -> turned "
+              f"{on.get('turned_deg')} deg, now {shot1.get('deg')} deg (written clip {(again.get('shot') or {}).get('deg')})")
+    # (c) a clip that doesn't loop
+    loop_full = ((on.get("checks") or {}).get("missile") or {}).get("loop") or {}
+    f0, f1 = act.frame_range
+    act.use_frame_range = True
+    act.frame_start, act.frame_end = f0, f0 + max(4, int((f1 - f0) * 0.3))
+    act.name = "check_m2_fire_half_TW"
+    r3, half = export("check_m2_fire_half")
+    loop_half = ((half.get("checks") or {}).get("missile") or {}).get("loop") or {}
+    if not loop_half.get("off") or not any("jumps each time" in n for n in ms.check_notes(half)):
+        problems.append(f"loop: a cut clip's gap {loop_half}, notes {ms.check_notes(half)}")
+    loops = (f"hands end {loop_full.get('gap_cm')} cm from the start over the whole walk, {loop_half.get('gap_cm')} cm "
+             f"when cut ({'warned' if loop_half.get('off') else 'not warned'})")
+    act.use_frame_range = False
+    # (d) Make Animations from Folder names the release
+    clips = OUT / "missile2_clips"
+    shutil.rmtree(clips, ignore_errors=True)
+    clips.mkdir(parents=True)
+    shutil.copy(MIXAMO_FBX, clips / "bow aim recoil.fbx")
+    p = fresh()
+    p.output_dir = str(OUT / "missile2_out")
+    shutil.rmtree(OUT / "missile2_out", ignore_errors=True)
+    p.batch_input_dir = str(clips)
+    r4 = bpy.ops.tw_bridge.make_animations(weapon="BOW")
+    summary = p.one_button_summary
+    line = next((x for x in summary.splitlines() if "bow_aim_recoil" in x), "")
+    if r4 != {"FINISHED"} or "the arrow leaves at" not in line:
+        problems.append(f"Make Animations {r4}: '{line}' in {summary[:300]!r}")
+    # (e) CA's own fire clips
+    ca = "CA_ANIMS_DIR not set: CA's clips not checked"
+    if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir():
+        rows = []
+        for stem, kind, rel in (("hu1_archer_bow_aim_fire_stand_01", "bow", None),
+                                ("hu1_2hsp_moving_throw_stick_01", "javelin", None), ("hu1_2hsp_throw_torch_01", "javelin", None)):
+            f = next(Path(CA_ANIMS_DIR).rglob(stem + ".anim"), None)
+            if f is None:
+                continue
+            b = next((g.read_bytes() for g in (f.with_name(stem + ".anm.meta"), f.with_name(stem + ".meta")) if g.is_file()), b"")
+            i = b.find(b"FIRE_POS")
+            rel = struct.unpack_from("<f", b, i + 8 + 4)[0] if i > 0 else None
+            clip = ae.read_anim(f.read_bytes())
+            bind = ae.skeletons()["bind"]   # bones the file leaves out sit at their bind pose
+            frames = [[(t if t is not None else tuple(bind[n][0]), q if q is not None else tuple(bind[n][1]))
+                       for (n, _p), (t, q) in zip(clip["bones"], fr)] for fr in clip["frames"]]
+            got = cc.missile(clip["bones"], frames, "fire", kind, rel)
+            lp, sh = got.get("loop") or {}, got.get("shot") or {}
+            rows.append(f"{stem}: loop {lp.get('gap_cm')} cm, shot {sh.get('deg')} deg at {rel and round(rel, 2)} s")
+            if lp.get("off") or sh.get("off") or not sh:
+                problems.append(rows[-1])
+        ca = "CA's clips: " + "; ".join(rows) if rows else f"none of CA's fire clips found in {CA_ANIMS_DIR}"
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; {'; '.join(notes)}; {turned}; {loops}; Make Animations: {line.strip()}; {ca}"
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

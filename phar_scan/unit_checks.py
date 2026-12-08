@@ -23,6 +23,7 @@ import numpy as np
 import anim_meta
 import tw_anim
 import unit_anim
+import unit_missile   # D6 round 3 (separate AI, missile2)
 
 # thresholds (see docs/designs/preview.md; measured on our Mixamo clips and CA's sword-and-shield clips)
 IN_PLACE_MPS = 0.2         # a walk or run slower than this was made in place
@@ -230,6 +231,10 @@ def anim_warnings(gdb, files, tables, u, art_files):
                 warn(clip, 'kilt', f"in {clip} the {', '.join(k.get('parts', [])[:2])} go through the kilt in "
                      f"{k['frames']} frames (up to {k['worst_cm']:.0f} cm). Export it again with the add-on that turns "
                      "the kilt out of the legs (0.7 or later), or key the kilt bones by hand in Blender")
+            # D6 round 3 (separate AI, missile2): a fire or aim clip that doesn't loop, or shoots sideways
+            if role in ('fire', 'aim'):
+                for kind, text in unit_missile.check_warnings(info, clip, label):
+                    warn(clip, kind, text)
             # blows
             ca_hits = _blows(files, ca) if ca else []
             if ca_hits and role in ('attack', 'jump attack'):

@@ -121,6 +121,11 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
                ("pharaoh_javelin_shield", "Javelin + Shield",
                 "Javelin in the right hand (be_prop_5), shield on the left forearm. Grip measured from CA's javelin "
                 "clips; fire / throw clips tell the unit editor when the javelin leaves", "NONE", 9),
+               # D6 round 3 (separate AI, missile2): number 10
+               ("pharaoh_sling_shield", "Sling (+ Shield)",
+                "Shield on the left forearm (be_prop_2) as Mixamo holds it; the sling needs no bone in the hand (CA's "
+                "sling cords are their own animated prop). Fire clips tell the unit editor when the stone leaves",
+                "NONE", 10),
                ("pharaoh_one_hand_shield", "Older: Sword + Shield, CA's Own Shield Grip",
                 "Right hand holds be_prop_1, left hand holds be_prop_2, at the grip measured from CA's sword-and-shield "
                 "clips (the knuckles through the shield: looks flat in Mixamo's poses)", "NONE", 1),
@@ -310,6 +315,12 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     show_shopping: BoolProperty(name="Mixamo shopping list", default=True)
     one_button_summary: StringProperty(options={"HIDDEN"})
     download_notes: StringProperty(options={"HIDDEN"})
+    # D6 round 3 (separate AI, missile2): a bow fire or aim clip that shoots more than 20 degrees off forward is turned
+    missile_face_forward: BoolProperty(
+        name="Face the Shot Forward", default=True,
+        description="A bow's fire or aim clip whose shot points more than 20 degrees away from forward (a Mixamo archer "
+                    "standing side-on) is turned at export so the arrow leaves straight ahead, where the game launches it. "
+                    "Off: the clip is written as it is and the export warns")
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 

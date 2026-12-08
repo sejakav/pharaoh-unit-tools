@@ -408,6 +408,113 @@ def shooting_actions(s, where):
     say(ok and left_out, '11 Shooting actions and Use my clips', '; '.join(lines) + f'; a sword unit: {fill}')
 
 
+# ---- D6 round 3 (separate AI, missile2): the missile presets' CA tables, and the fire / aim clip warnings
+
+def _presets():
+    import importlib.util
+    path = os.path.join(HERE, '..', 'blender_addon', 'tw_unit_bridge', 'core', 'presets.py')
+    spec = importlib.util.spec_from_file_location('tw_presets', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def missile_presets(s, where):
+    path = os.path.join(where, *ua.TABLES.split('/')) if not s.zip else ''
+    if not path or not os.path.isfile(path):
+        return print('[INFO] 12 missile presets: no animation_tables.animpack beside the samples, not tested')
+    pr, t = _presets(), ua.Tables(_Pack(path))
+    lines, ok = [], True
+    for key, folder in pr.MISSILE_SOURCES.items():
+        p = pr.PRESETS[key]
+        for c in [p['copy_from']] + p['alternatives']:
+            rows = t.frg(c['table'])['rows']
+            fire = [r['anim'].replace('\\', '/').lower() for r in rows if r['slot'] == 1889]
+            aim = [r['anim'].replace('\\', '/').lower() for r in rows if r['slot'] == 1880]
+            good = bool(fire and aim) and all(f'/humanoid01/{folder}/' in a for a in fire + aim)
+            ok = ok and good
+            lines.append(f"{key} {c['table']}: fire {len(fire)}, aim {len(aim)} from {folder}/{'' if good else ' NO'}")
+        fits, _why = pr.guess_from_names([f'standing {w} clip.fbx' for w in ('arrow',)])
+        ok = ok and pr.guess_from_names(['Sling Shot.fbx'])[0] == ['SLING'] and fits == ['BOW']
+        ok = ok and any(it['role'] == 'fire' and it['needed'] for it in p['shopping'])
+    say(ok, '12 missile presets copy CA units whose tables shoot from the right folder', '; '.join(lines))
+
+
+def missile_checks(s):
+    base = {'name': 'my_fire', 'role': 'fire'}
+    loop = dict(base, checks={'missile': {'loop': {'gap_cm': 9.6, 'hand': 'hand_right', 'off': True},
+                                          'shot': {'deg': 4.0, 'off': False, 'kind': 'bow'}}})
+    side = dict(base, checks={'missile': {'loop': {'gap_cm': 0.4, 'hand': 'hand_left', 'off': False},
+                                          'shot': {'deg': -64.0, 'off': True, 'kind': 'bow'}}})
+    turned = dict(side, turned_deg=64.0)
+    throw = dict(base, checks={'missile': {'shot': {'deg': 50.0, 'off': True, 'kind': 'javelin'}}})
+    w = {n: um.check_warnings(i, 'my_fire', 'fire') for n, i in
+         (('loop', loop), ('side', side), ('turned', turned), ('throw', throw), ('none', base))}
+    ok = ([k for k, _t in w['loop']] == ['loop'] and '10 cm' in w['loop'][0][1]
+          and [k for k, _t in w['side']] == ['shot'] and 'to the left' in w['side'][0][1] and 'Face the Shot Forward' in w['side'][0][1]
+          and w['turned'] == [] and 'to the right' in w['throw'][0][1] and 'turn the soldier' in w['throw'][0][1].lower()
+          and w['none'] == [])
+    import unit_checks
+    hooked = 'unit_missile.check_warnings' in open(unit_checks.__file__, encoding='utf-8').read()
+    say(ok and hooked, '13 fire / aim clip warnings (loop, shot line)', ' | '.join(t for v in w.values() for _k, t in v))
+
+
+class _PropAlias:
+    """Samples, plus CA's sling prop clip (not among the samples) answered with another sling clip of CA's."""
+
+    def __init__(self, s, alias):
+        self.s, self.alias = s, alias
+
+    def exists(self, path):
+        return self.s.exists(path) or path.replace('\\', '/').lower().endswith('/sling/sling/hu1_swsl_fire_to_sling_01.anim')
+
+    def read(self, path):
+        return self.s.read(path if self.s.exists(path) else self.alias)
+
+    def find(self, name):
+        return self.s.find(name)
+
+
+def prop_warp(s):
+    """D6 P2 (separate AI, missile2): the sling's own clip (ANIMATED_PROP) fitted to your release."""
+    alias = s.find('hu1_swsl_sling_to_stand_01.anim')
+    if not alias or not s.find('hu1_switch_swsl_fire_to_sling_01.anim'):
+        return print('[INFO] 14 prop clip warp: CA sling clips not among the samples, not tested')
+    f = _PropAlias(s, alias)
+    tpl, data, truth, out, log = _fire_case(f, 'hu1_switch_swsl_fire_to_sling_01', '.anm.meta', 'hu1_switch_swsl_fire_to_sling_02')
+    m = am.read(next(v for k, v in out.items() if k.endswith('.anm.meta')))
+    props = [am.decode(e)[um.PROP_ANIM_FIELD] for e in m['entries'] if e['tag'] == um.PROP_TAG]
+    ca_t = am.fire(am.read(s.read(tpl['meta'])))[0]
+    ours = truth[0]
+    new = out.get(props[0]) if props else None
+    src = tw_anim.read(s.read(alias))
+    ok, detail = bool(new), f'prop entries {props}'
+    if new:
+        w = tw_anim.read(new)
+        fs, fw = list(tw_anim.frames(src)), list(tw_anim.frames(w))
+        our_len = ua.anim_head(data)[2]
+
+        def at(fr, fps, t):
+            x = min(t * fps, len(fr) - 1)
+            i = min(int(x), len(fr) - 2)
+            u = x - i
+            return [tuple(a + (b - a) * u for a, b in zip(fr[i][k][0], fr[i + 1][k][0])) for k in range(len(fr[0]))]
+        err = max(math.dist(a, b) for a, b in zip(at(fs, src['fps'], ca_t), at(fw, w['fps'], ours))) * 1000
+        end = max(math.dist(a, b) for a, b in zip(at(fs, src['fps'], src['duration']), at(fw, w['fps'], w['duration']))) * 1000
+        noted = any('fitted to your release' in n for n in log.get('notes', []))
+        ok = (props[0].startswith('animations/battle/humanoid01/test/mine_slot1889_prop') and abs(w['duration'] - our_len) < 0.051
+              and err < 5.0 and noted and w['skeleton'] == src['skeleton'])
+        detail = (f"ANIMATED_PROP -> {props[0]}; {src['duration']:.2f} s -> {w['duration']:.2f} s (your clip "
+                  f"{our_len:.2f} s); CA's release {ca_t:.3f} s shows at yours {ours:.3f} s within {err:.2f} mm, last frame "
+                  f"{end:.2f} mm; note given {noted}")
+    # without the prop clip in the files: CA's kept, with a note
+    _t, _d, _tr, out2, log2 = _fire_case(s, 'hu1_switch_swsl_fire_to_sling_01', '.anm.meta', 'hu1_switch_swsl_fire_to_sling_02')
+    m2 = am.read(next(v for k, v in out2.items() if k.endswith('.anm.meta')))
+    kept = [am.decode(e)[um.PROP_ANIM_FIELD] for e in m2['entries'] if e['tag'] == um.PROP_TAG]
+    ok = ok and kept and kept[0].endswith('hu1_swsl_fire_to_sling_01.anim') and any('keeps CA' in n for n in log2.get('notes', []))
+    say(ok, '14 the sling\'s own clip fitted to your release (D6 P2)', detail + f'; not in the files: kept {kept}')
+
+
 def main():
     where = sys.argv[1] if len(sys.argv) > 1 else next(
         (p for p in ('/home/claude/ca_samples', os.path.join(HERE, 'out', 'anim_samples.zip')) if os.path.exists(p)), '')
@@ -417,9 +524,10 @@ def main():
     s = Samples(where)
     print(f'{len(s.names)} sample files in {where}')
     for test in (round_trip, two_blows, extra_blow, pairing_and_keys, jumping, tables,
-                 missile_tags, bow_fire, sling_javelin, shooting_actions):   # D6 (separate AI): the last four
+                 missile_tags, bow_fire, sling_javelin, shooting_actions,   # D6 (separate AI): these four
+                 missile_presets, missile_checks, prop_warp):   # D6 round 3 (separate AI, missile2)
         try:
-            test(s, where) if test in (tables, shooting_actions) else test(s)
+            test(s, where) if test in (tables, shooting_actions, missile_presets) else test(s)
         except Exception as exc:   # a crash is a failure of that test, the others still run
             say(False, test.__name__, f'crashed: {type(exc).__name__}: {exc}')
     print('all passed' if not FAILS else f'{len(FAILS)} failed')

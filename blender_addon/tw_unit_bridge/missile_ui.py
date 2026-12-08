@@ -72,6 +72,9 @@ def draw(box):
     row = box.row(align=True)
     row.operator("tw_bridge.mark_release", icon="MARKER_HLT")
     row.operator("tw_bridge.guess_release", text="Guess", icon="MARKER")
+    props = getattr(bpy.context.scene, "tw_bridge", None)   # round 3 (separate AI, missile2)
+    if props is not None and hasattr(props, "missile_face_forward"):
+        box.prop(props, "missile_face_forward")
 
 
 CLASSES = (TWBRIDGE_OT_mark_release, TWBRIDGE_OT_guess_release)

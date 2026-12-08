@@ -185,3 +185,106 @@ def measure(bones, frames, shield_bone=None) -> dict:
         return out
     except Exception:          # a check must never fail an export
         return {}
+
+
+# ---------------------------------------------------------------- D6 fire and aim clips (separate AI, "missile2")
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile2"), not the add-on's original author. Design:
+# docs/designs/missile2.md. A fire clip loops with the aim clip (CA's fire loop starts and ends at full draw), so its
+# hands must end where they start; and the game launches the shot forward (+z) from FIRE_POS, so the clip's shot line
+# should point forward too (a Mixamo archer can stand side-on).
+LOOP_CM = 5.0        # a fire or aim clip's hands end within this of where they start (against the root)
+SHOT_DEG = 20.0      # the shot line within this of forward (bows; turned at export when off, see anim_export)
+SHOT_DEG_THROW = 35.0   # throws: the shoulder-to-hand line is rougher (CA's own: 3 to 29 degrees); warned only
+LOOP_HANDS = ("hand_left", "hand_right")
+
+
+def _in_root(RW, PW, idx, bone):
+    """(F, 3) the bone against the soldier's root (animroot), every frame (game axes)."""
+    r = idx.get("animroot", 0)
+    inv = RW[r] * np.array([-1.0, -1.0, -1.0, 1.0])
+    return _qrot(inv, PW[idx[bone]] - PW[r])
+
+
+def shot_direction(bones, frames, role, kind, release=None, RW=None, PW=None):
+    """The shot line in the root's frame, flat on the ground: (x, z) unit vector or None. Bow: string hand (right) to
+    bow hand (left) at the release, or averaged over an aim loop (CA's archer: 13 degrees). Javelin: the throwing
+    shoulder to the hand at the release (fire clips with a release only; CA's throws: 3 to 29 degrees, so a looser
+    limit, SHOT_DEG_THROW, and never turned). Sling: None (the pouch whips round; no steady line)."""
+    idx = {n: i for i, (n, _p) in enumerate(bones)}
+    if not {"hand_left", "hand_right"} <= set(idx) or len(frames) < 2:
+        return None
+    if PW is None:
+        RW, PW = _arrays(bones, frames)
+    left, right = _in_root(RW, PW, idx, "hand_left"), _in_root(RW, PW, idx, "hand_right")
+    n = len(frames)
+
+    def at(track, t):
+        x = min(max(t * 20.0, 0.0), n - 1.0)
+        i = min(int(x), n - 2)
+        return track[i] + (track[i + 1] - track[i]) * (x - i)
+
+    if kind == "bow":
+        if release is not None:
+            d = at(left, release) - at(right, release)
+        elif role == "aim":
+            d = (left - right).mean(0)
+        else:
+            return None
+    elif kind == "javelin":
+        if release is None or role != "fire" or "upperarm_right" not in idx:
+            return None
+        d = at(right, release) - at(_in_root(RW, PW, idx, "upperarm_right"), release)
+    else:
+        return None
+    v = np.array([d[0], d[2]])
+    L = float(np.linalg.norm(v))
+    return v / L if L > 0.05 else None
+
+
+def shot_degrees(v) -> float:
+    """Degrees from forward (+z), signed: positive toward +x, the soldier's right (the game's axes are left-handed:
+    the bind pose's right hand is at +x)."""
+    return float(np.degrees(np.arctan2(v[0], v[1])))
+
+
+def missile(bones, frames, role, kind="bow", release=None) -> dict:
+    """{"loop": {"gap_cm", "hand"}, "shot": {"deg", "off"}} for a fire or aim clip ({} for any other role). gap_cm: the
+    farthest a hand ends from where it starts (against the root); deg: the shot line from forward, signed. Never
+    raises."""
+    if role not in ("fire", "aim"):
+        return {}
+    try:
+        idx = {n: i for i, (n, _p) in enumerate(bones)}
+        RW, PW = _arrays(bones, frames)
+        out = {}
+        gaps = {h: float(np.linalg.norm(_in_root(RW, PW, idx, h)[-1] - _in_root(RW, PW, idx, h)[0])) * 100
+                for h in LOOP_HANDS if h in idx}
+        if gaps:
+            h = max(gaps, key=gaps.get)
+            out["loop"] = {"gap_cm": round(gaps[h], 1), "hand": h, "off": gaps[h] > LOOP_CM}
+        v = shot_direction(bones, frames, role, kind, release, RW, PW)
+        if v is not None:
+            deg = shot_degrees(v)
+            out["shot"] = {"deg": round(deg, 1), "off": abs(deg) > (SHOT_DEG if kind == "bow" else SHOT_DEG_THROW),
+                           "kind": kind}
+        return out
+    except Exception:          # a check must never fail an export
+        return {}
+
+
+def turn_about_up(bones, frames, deg):
+    """Turn the soldier about the root's up axis (y) by deg degrees, in place: every bone hung on the root (animroot)
+    turns about the root, so the whole body and what it holds turn together while the root itself, the unit's place and
+    heading in the game, stays. Positive turns +z toward +x. Returns frames."""
+    a = np.radians(deg) / 2.0
+    x1, y1, z1, w1 = 0.0, float(np.sin(a)), 0.0, float(np.cos(a))
+    c, s = float(np.cos(np.radians(deg))), float(np.sin(np.radians(deg)))
+    root = next((i for i, (n, _p) in enumerate(bones) if n == "animroot"), 0)
+    kids = [i for i, (_n, p) in enumerate(bones) if p == root]
+    for fr in frames:
+        for i in kids:
+            (tx, ty, tz), (x2, y2, z2, w2) = fr[i]
+            qn = (w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                  w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2)
+            fr[i] = ((c * tx + s * tz, ty, -s * tx + c * tz), qn)
+    return frames

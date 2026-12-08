@@ -395,8 +395,10 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
         notes.append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark Impact Here); the blow "
                      f"of {ca_name} was stretched to {ca_hits[0] * our_len / ca_len:.2f} s")
     ahead = None   # (yours, CA's): metres from the start to where the main blow lands
+    props = {}   # D6 P2 (separate AI, missile2): the bow string / sling cord clips, fitted to your release
     if not ca_hits and any(anim_meta.fires(m) for _p, m in parsed.values()):   # D6 (separate AI): a fire clip
-        unit_missile.fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_name)
+        rep = unit_missile.fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_name)
+        props = unit_missile.prop_clips(parsed, files, rep['map'], ca_len, our_len, game_dir, stem, slot, notes)
     elif ca_hits and our_hits:
         m = parsed[hold][1]
         other = next((mm for fld, (_p, mm) in parsed.items() if fld != hold), None)
@@ -438,6 +440,7 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
         new = f'{game_dir}/{stem}_slot{slot}{ext}'
         out[new] = anim_meta.write(m)
         fields[field] = new
+    out.update(props)   # D6 P2 (separate AI, missile2)
     return fields, out
 
 
