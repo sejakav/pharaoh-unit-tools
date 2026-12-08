@@ -8,6 +8,7 @@ from . import bone_match_ui   # D7: other animation sources (separate AI)
 from . import library_ui   # A3: the shared library folder (separate AI, builder ux)
 from . import one_button      # A8, A9, A6: weapon type, Mixamo shopping list, one button per job (separate AI)
 from . import missile_ui   # D6: bows, slings and javelins (separate AI)
+from . import chariot_body_ui   # D10 P3: your own chariot body (separate AI, builder "chariotbody")
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -1596,6 +1597,8 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         if props.detail_check_line:
             box.label(text=props.detail_check_line, icon="CHECKMARK" if ": PASS" in props.detail_check_line else "INFO")
 
+        chariot_body_ui.draw(layout)   # D10 P3 (separate AI, chariotbody): Import CA Chariot, Export Chariot Body
+
         row = layout.row(align=True)
         row.prop(props, "asset_editor_exe", text="")
         row.operator("tw_bridge.launch_ae", text="Launch", icon="WINDOW")
@@ -1628,6 +1631,7 @@ CLASSES = (
     TWBRIDGE_OT_mark_impact,
     TWBRIDGE_OT_guess_impacts,
     *missile_ui.CLASSES,   # D6
+    *chariot_body_ui.CLASSES,   # D10 P3 (separate AI, chariotbody)
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

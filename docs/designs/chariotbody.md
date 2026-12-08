@@ -1,0 +1,159 @@
+# Chariot body: the user's own chariot model (roadmap D10 P3, "chariot body")
+
+Builder "chariotbody" (a separate AI, Claude), 8 Dec 2026. Design written before any code. Opt-in and additive:
+units that do not ask for their own chariot body build exactly as before.
+
+## 1. The problem
+A user who has made "my own chariot archers" (crew looks P0, crew clips P1) still drives CA's chariot. To make the
+chariot itself theirs they need a model the game accepts as a war machine: bound to the chariot's own skeleton (so the
+wheels turn, the pole swings with the horses and the crew stand where the game puts them), with detail levels, and
+with the wreck and break-up the game shows when it dies. Nobody without AssetEditor and a lot of trial can do that
+today. The safe way in is to start from a CA chariot: keep its skeleton, wheels, attach points, wreck and break-up,
+and let the user change only the shape and the paint.
+
+## 2. What was measured (and how)
+Sources: the pack index (417,407 file names and sizes, `phar_scan/out/pack_index.json.gz`), the Assembly Kit tables
+on disk (land_units, battle_entities, battle_skeletons, battle_animations_table, variants), CA's animation tables
+(`ca_samples/.../animation_tables.animpack`), schema_ph_dyn.ron, AssetEditor's Pharaoh skeleton files, and AssetEditor's
+Rome II test chariot (`Data/Rome_Man_And_Shield_Pack/.../chariot_egyptian.rigid_model_v2`). No Pharaoh chariot model
+or skeleton file is on this machine: they are all in the user's chariot.pack, so the bone **counts** below come from
+file sizes (exact, see the formula) and bone **names** are partly inferred. Throwaway scripts: /tmp/cb (not in git).
+
+**Bone counts from sizes (exact).** A `.bone_inv_trans_mats` is `u32 1, u32 bones` then 48 bytes per bone: checked on
+humanoid01 (3,464 bytes = 72 bones) and humanoid01s (3,608 = 75). A skeleton `.anim` holds two frames, no static data:
+size = 42 + len(skeleton name) + 54 x bones + total bone-name length (checked: humanoid01.anim 4,868 bytes exactly).
+
+| file (chariot.pack / data.pack) | size | bones |
+|---|---|---|
+| `warmachines/chariot/<folder>/tech/<model>.anim` + `.bone_inv_trans_mats`, 53 of 54 chariot models | 2,593 / 1,688 | **35** |
+| the same for phar_sea_pel_chariot_hamashhith | 2,664 / 1,736 | 36 (one more bone with a 17-letter name) |
+| `tech/<model>_destroyed.anim` (the wreck), all 17 | 54 / 8 | 0 (a still model) |
+| `tech/<model>_destruct.anim` (the break-up's own skeleton), 17 | 140-5,644 / 56-3,128 | 1-65 (one bone per flying piece) |
+| animations/skeletons/chariot01.anim | 492 / 344 | 7 |
+| animations/skeletons/tombchariot01.anim | 2,232 / 1,448 | 30 |
+| horse01 / oxen01 / humanoid01s | 7,157 / 7,959 / 5,070 | 99 / 110 / 75 |
+
+All 53 regular chariot skeletons are byte-for-byte the same size although their file names differ in length, so the
+name inside is not the file name and the 35 bones are one shared layout. **The chariot's own animations are not on
+chariot01**: every Pharaoh chariot engine uses gun_animation_table `wm_tomb_chariot01` (measured on the PC on
+phar_main_egy_seneny_light_chariots; build brief round 5), whose animation-table row says skeleton **tombchariot01** (30
+bones; animation_tables.bin) with 7 rows: skeleton (slot 0), stand (1), persistent metadata (2), steps forward/back/
+left/right (64/65/68/69), clips under `animations/battle/engine/tombchariot01/` (3-7 KB). No table uses chariot01.
+battle_skeletons for both: root `animRoot`, hips `root`, wheels `wheel_left_` / `wheel_right_` (name prefixes),
+articulation node `pivot_0`, locomotion wheeled; the wheels are spun by the game, not by clips.
+Inference (to confirm by reading the file on the PC): 35 = tombchariot01's 30 + 5 attach bones. If the name inside is
+`tombchariot01`, the five extra names total 91 letters, which is exactly `ap_crewposition_0/1/2` (17 each) +
+`ap_draughtposition_0/1` (20 each); hamashhith's 36th bone (17 letters) would be ap_crewposition_3. The rows name
+`ap_crewposition_0` (driver), `ap_crewposition_1` (archer) and `ap_draughtposition` (the horses, 2 per chariot).
+
+**Model parts per chariot (pack index, chariot.pack, 41 folders, 22 Pharaoh with 30 models).**
+- `<model>.rigid_model_v2`: 56 (median 431 KB, largest 1.3 MB; one 140-byte stub). 54 have tech/<model>.anim next
+  to them; the 2 without are Troy leftovers.
+- `<model>_destroyed.rigid_model_v2` (55, the wreck left on the field; its tech skeleton has 0 bones).
+- `<model>_destruct.rigid_model_v2` + `<model>_destruct.anim` (55; the break-up with its own animation: 11 clips are
+  54-byte empties, 2 are 120 bytes, the rest 9-62 KB) + its own tech skeleton (1-65 bones). Troy ones add a
+  `_destruct.meta`.
+- Materials: 17 `materials/<model>_part1..3_weighted2.xml.material` (3 parts, **2 bone weights**), 6 `.wsmodel`
+  (only the newer models, e.g. phar_main_egyptian_chariot_01 and phar_chariots_base_05/06); older models carry their
+  texture paths inside the RMV2.
+- Textures (tex/): diffuse, normal, specular per model, shared props and feather sheets (5.6 MB each, so 2048 px
+  BC3); phar_main_egyptian_chariot_01 adds _ao and _metallic. Several folders hold 3-6 numbered models
+  (`_01`..`_06`), so one engine probably shows several chariots at random (how is unread: section 7).
+- Far-away stand-in: **none**. No file under warmachines/ (658) or elsewhere names a chariot imposter, while every
+  horse look has one (variants low_poly_filename `horse01\troy_gen_horse_imposter\...`). So a chariot's far view is its
+  own last detail level (warscape_animated_lod ranges, below).
+- Rome II's chariot (AssetEditor test data, RMV2 v6, the closest CA chariot we can open): skeleton `chariot_generic`,
+  3 LODs at 100/400/500 m keeping 100/84/71 % of 3,898 triangles, 2 parts, **every vertex 2-weight and rigid (255 on
+  one bone)**: axle, pole, body and one bone per wheel (wheel radius 0.37 m, track 1.64 m, 3.3 m long with the pole).
+
+**Rows (schema_ph_dyn.ron, battlefield_engines v19; land_unit_articulated_vehicles v4; warscape_animated(_lod)).**
+- battlefield_engines: key, **model** -> warscape_animated, **destroyed_model** (text), **destruction_animation** ->
+  warscape_animated, engine_type, gun_animation_table, battle_entity, **asset_folder**, **tech_folder**, variant ->
+  variants (none of the 54 engine keys has a variants row in the Assembly Kit, and no variants row has a tech_folder,
+  so chariot bodies are not "variants"), rider_attachment_point, draught_attachment_point, missile_weapon, first_person,
+  and (v19) **destruct_model / destruct_anim / destruct_meta** ("model / animation / metadata to use while the engine
+  gets destroyed": the `_destruct` model, clip and Troy's `_destruct.meta`), as plain paths.
+- warscape_animated: key, texture_filename_base, category. warscape_animated_lod: key, **filename**, **range**,
+  animated -> warscape_animated. This is the model and its detail levels; their rows are only in data.pack.
+- land_units.articulated_record (77 units phar_chariot_medium, 41 light, 21 heavy, 1 phar_sea_chariot_oxen) ->
+  land_unit_articulated_vehicles: articulated_entity and three articulation nodes (offset from the front, radius),
+  max angle, head offset: the beam between horses and body. battle_entities: phar_chariot_medium radius 1.7, its
+  articulation 2.5 (mass 150); light 1.6 / 2.5 (100); heavy 1.7 / 2.6 (300); oxen articulation 2.9 (800).
+- 140 Pharaoh chariot units use 36 engines; the same engine serves up to 15 units.
+
+## 3. P0: your chariot body on CA's skeleton
+**Rule: the skeleton is never written.** Your model is bound to the copied chariot's own tech skeleton, which the mod
+ships as an unchanged copy. So wheels, pole, pivot and attach points stay exactly CA's, and the crew, horses and the
+game's wheel spin keep working.
+
+**Editor, read-out (M0b, read-only, runs on the PC first).** "Chariot and crew" gets a "Chariot body" line: the
+engine's model and detail levels (warscape_animated + _lod rows: files and ranges), wreck and break-up, asset/tech
+folders, and from the files themselves: the tech skeleton's bones (names, attach points found), the RMV2 header's
+skeleton name, its LOD distances and parts. Button **Copy chariot for Blender** writes CA's model, its tech skeleton
+and textures into a folder with a `chariot.json` (as "Copy parts for Blender" does for soldiers).
+
+**Blender, new module core/chariot_body.py + chariot_body_ui.py (panel 3, box "Your chariot body").**
+- **Import CA Chariot**: pick the chariot.json (or a .rigid_model_v2 with tech/<name>.anim next to it). Builds a
+  "chariot rig" from the tech skeleton's first frame (each bone where CA put it; game axes as the add-on's other
+  importers), and the model's first detail level as **your meshes** on it (vertex groups = CA's bones, CA's UVs and
+  textures). The rig remembers what it came from: skeleton name, bone order and bind pose, CA's detail-level distances
+  and triangle counts, each part's attach-point block and texture paths.
+- You reshape, add, repaint. New pieces: parent them to a bone (wheel pieces to the wheel bone, the body to root) with
+  the add-on's usual weighting, or let **Export Chariot Body** give every unweighted vertex the bone of the nearest CA
+  vertex.
+- **Export Chariot Body**: writes `<name>.rigid_model_v2` (version 7) and `<name>_chariot.json`. Same skeleton name as
+  CA's, bone indices in the tech skeleton's order, 2 bone weights per vertex (CA's chariot materials are weighted2),
+  CA's number of detail levels at CA's distances, each later level cut to CA's share of triangles, CA's attach-point
+  block copied into every part. Refused in plain words: a rig bone moved from CA's place (more than 1 mm: the game
+  would play CA's skeleton, not yours), a vertex weighted to a bone the chariot doesn't have, more than 65,535
+  vertices in a part, no rig. Warned: overall length or width more than 15 % off CA's (the crew stand at CA's
+  attach points; the beam and collision are CA's), triangles more than 1.5x CA's first level.
+- Textures: P0a keeps CA's textures (the paths stay in the parts, so a reshaped chariot works with no texture step);
+  P0b uses the add-on's Export Pharaoh Textures sets per material, the editor making the materials from CA's chariot
+  weighted2 material as template (the same code path as soldiers, unit_art.make_material).
+
+**Editor, the build (new module phar_scan/unit_chariot_body.py; spec field `chariot_body`: {"folder": ...}).**
+On a copied chariot unit, after the crew: read the folder's chariot.json and model, check it against the CA chariot it
+was made from (same skeleton name, bones within the tech skeleton, detail levels), then add, all under the unit key:
+- files: `warmachines/chariot/<mod>/<key>/<key>.rigid_model_v2` and `tech/<key>.anim` + `.bone_inv_trans_mats`
+  (byte copies of CA's tech files under the new name, in case the game finds the skeleton by the model's name);
+- rows: warscape_animated `<key>` (copy of CA's), its warscape_animated_lod rows copied with **filename** pointing at
+  our model (refused if CA's filename is not the CA model we started from: then the link is not what we think),
+  battlefield_engines `<key>` (copy of CA's engine row, model -> `<key>`, asset/tech folder moved only if they named
+  CA's folder; wreck, break-up, attach points, animation table, entity unchanged), land_units.engine -> `<key>`.
+  articulated_record stays CA's.
+- No new variants row (chariot bodies have none). CA's rows and files are never changed.
+
+## 4. P1: wreck and break-up
+P1a (with P0, nothing to do): keep CA's `_destroyed` and `_destruct` models and break-up clip; the copied engine row
+still names them. A wreck that looks like CA's chariot is the visible cost. P1b: **Export Wreck** = your model, all
+LODs, on no bones (the wreck's tech skeleton has 0 bones), written as `<name>_destroyed`; destroyed_model -> it.
+P1c (later, its own design): your break-up: your model cut into pieces, one bone each (CA's break-up skeletons have
+1-65), flying with CA's break-up clip (retarget by piece order) or a simple generated scatter clip; the engine row's
+destruct_model / destruct_anim / destruct_meta point at them (plain paths, so no further rows).
+
+## 5. Checks
+- Kit check 38 "chariot body" (no CA files needed: it builds a CA-shaped chariot itself, 35 bones written with
+  anim_export.write_anim, a weighted2 RMV2 with two parts, attach points and 3 LODs): Import CA Chariot makes the rig
+  with every bone at its bind place (under 0.1 mm) and the meshes on the right bones; a widened body and a new piece
+  export; the file reads back with the same skeleton name, LOD count and distances, attach block, weighted2 vertices,
+  weights summing to 255, bone indices inside the skeleton, wheel vertices still on the wheel bones; a moved bone is
+  refused.
+- phar_scan/test_chariot_body.py (fakes shaped like the rows above): read-out, build rows and files, refusals (unknown
+  skeleton name, bone index out of range, CA's lod filename not the model, a general's chariot, key clashes), CA rows
+  unchanged, units without `chariot_body` build as before.
+- In game (the user, later): the chariot shows your body at every distance, wheels turn, the crew stand on it, the
+  horses pull at the pole, it breaks up as CA's did and leaves CA's wreck.
+
+## 6. Risks and open questions
+1. Unread on this machine: battlefield_engines / warscape_animated(_lod) rows and the tech skeleton bone names. The
+   read-out (M0b) shows them on the PC; the build refuses rather than guesses if they do not look as section 3
+   expects. First thing to do on the PC: open a chariot unit's page and read the "Chariot body" line.
+2. How the game finds the tech skeleton (the RMV2 header's name, battlefield_engines.tech_folder, or tech/<model>.anim
+   by name): P0 covers all three (same header name, CA's tech_folder, a copy under our name).
+3. Numbered models (`_01`..`_06`): the engine may pick among them via warscape_animated_lod rows or by name. P0 makes
+   one model; if CA's engine lists several, ours lists only ours.
+4. A body much longer, wider or higher than CA's: crew float or sink (attach points are CA's), the beam and collision
+   are CA's. P0 warns at 15 %; moving attach points means writing a skeleton (later, with its own design).
+5. Wreck and break-up stay CA's in P0: a different-looking chariot leaves CA's wreck.
+6. Size: M (add-on import/export S-M, editor read-out S, editor build M).
