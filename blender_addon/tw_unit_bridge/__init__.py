@@ -12,6 +12,7 @@ from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 from .core import missile   # D6 (separate AI)
+from .core import crew_clip   # D10 P1 (separate AI, chariot2): chariot crew clips
 
 
 def _is_armature(self, obj):
@@ -321,6 +322,12 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
         description="A bow's fire or aim clip whose shot points more than 20 degrees away from forward (a Mixamo archer "
                     "standing side-on) is turned at export so the arrow leaves straight ahead, where the game launches it. "
                     "Off: the clip is written as it is and the export warns")
+    # D10 P1 (separate AI, chariot2): chariot crew clips stand still on the chariot (core/crew_clip.py)
+    clip_body: EnumProperty(
+        name="Who moves",
+        description="Who the Pharaoh .anim clips are for. Chariot crew: the root stays where the chariot puts the "
+                    "crewman (no travel, no turning), as CA's crew clips; for the unit editor's Chariot and crew section",
+        items=crew_clip.BODIES, default="FOOT")
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 
@@ -641,6 +648,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         if info.get("jump"):   # v0.7 (D2, separate AI)
             hit += f"; also {Path(info['jump']['path']).name}, its {info['jump']['travel_m']:.1f} m leap kept (role: jump attack)"
         hit += missile.describe(info)   # D6 (separate AI): when the arrow, stone or javelin leaves
+        hit += crew_clip.describe(info)   # D10 P1 (separate AI, chariot2): pinned to the chariot
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
         back += f"; {info['cloth_note']}" if info.get("cloth_note") else ""   # D5 (separate AI): the cape and pads
         self.report({"WARNING"} if miss else {"INFO"},
@@ -1427,6 +1435,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
             row.operator("tw_bridge.guess_impacts", text="Guess", icon="MARKER")   # v0.7 (D3)
             row.prop(props, "attacks_return", text="Attacks Return")
             missile_ui.draw(box)   # D6 (separate AI): Mark Release Here, Guess
+            box.prop(props, "clip_body")   # D10 P1 (separate AI, chariot2): foot soldier or chariot crew
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
             library_ui.draw_anim(box, props)   # A3 (separate AI): which clip set in the library
 

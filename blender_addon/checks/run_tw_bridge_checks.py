@@ -2631,6 +2631,127 @@ def c_missile2(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+# ----------------------------------------------------------------------------- check 32 (added by a separate AI, chariot2)
+@check("32 chariot crew clips stay on the chariot")
+def c_chariot_crew(name):
+    """Added by a separate AI (roadmap D10 P1, builder "chariot2"; docs/designs/d10-chariots-and-mounts.md, "Build notes,
+    round 5"). (a) The Mixamo walk exported as a Foot soldier still travels (nothing changed for foot units). (b) The same
+    walk exported with Who moves = Chariot crew: animroot at the origin with no rotation in every frame, the body (its
+    'root' bone) does not travel off, hips 0.8-1.0 m up (CA's crew: 0.91 m), clips.json says attached with the travel
+    taken off, and the walk loses its walk role (a crewman doesn't walk). (c) A bow fire clip as Chariot crew keeps the
+    release marker. (d) Make Animations from Folder as Chariot crew says so and points at the editor's Chariot and crew.
+    (e) With CA_ANIMS_DIR: CA's own crew stand clip is already pinned (pinning changes nothing) and its hips are
+    0.8-1.0 m."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import shutil
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    cc = importlib.import_module(ADDON + ".core.crew_clip")
+    problems, notes = [], []
+    t0 = time.time()
+    p = fresh()
+    p.in_place_anim = False
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+
+    def export(stem):
+        act.name = stem + "_TW"
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        clip = ae.read_anim((folder / f"{stem}.anim").read_bytes())
+        return r, listed.get(stem + ".anim") or {}, clip
+
+    def world(clip, k, bone):
+        W = ae._worlds(clip["bones"], clip["frames"][k])
+        return W[bone].to_translation()
+
+    # (a) foot soldier: as before
+    p.clip_body = "FOOT"
+    r, foot, clip = export("check_c2_walk")
+    roots = [fr[0][0] for fr in clip["frames"]]
+    foot_m = math.hypot(roots[-1][0] - roots[0][0], roots[-1][2] - roots[0][2])
+    if r != {"FINISHED"} or foot_m < 0.5 or "attached" in foot:
+        problems.append(f"foot soldier: {r}, root travels {foot_m:.2f} m, entry {foot.get('attached')}")
+    # (b) chariot crew
+    p.clip_body = "CHARIOT"
+    r, crew, clip = export("check_c2_crew_walk")
+    n = len(clip["frames"])
+    worst_t = max(max(abs(c) for c in fr[0][0]) for fr in clip["frames"])
+    worst_q = max(1.0 - abs(fr[0][1][3]) for fr in clip["frames"])
+    body = [world(clip, k, "root") for k in range(n)]
+    drift = max(math.hypot(b.x - body[0].x, b.z - body[0].z) for b in body)
+    end_drift = math.hypot(body[-1].x - body[0].x, body[-1].z - body[0].z)
+    hips = sum(b.y for b in body) / n
+    a = crew.get("attached") or {}
+    if r != {"FINISHED"} or worst_t > 1e-4 or worst_q > 1e-4 or end_drift > 0.01 or drift > 0.3 \
+            or not 0.8 <= hips <= 1.0 or a.get("travel_removed_m", 0) < 0.5 or crew.get("role"):
+        problems.append(f"chariot crew: {r}, animroot off by {worst_t:.5f} m / {worst_q:.5f}, body moves {drift:.2f} m "
+                        f"(ends {end_drift:.3f} m from its start), hips {hips:.2f} m, entry {a}, role {crew.get('role')!r}")
+    notes.append(f"foot walk travels {foot_m:.2f} m; as crew: animroot fixed (worst {worst_t:.1e} m), the body sways "
+                 f"{drift:.2f} m and ends {end_drift * 100:.1f} cm from its start, hips {hips:.2f} m, "
+                 f"{a.get('travel_removed_m')} m of travel taken off, role {crew.get('role')!r}")
+    # (c) the bow crewman's fire clip keeps the release marker
+    p.in_place_anim = True
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    f0 = int(round(act.frame_range[0]))
+    act.pose_markers.new("RELEASE").frame = f0 + 12
+    r, fire, clip = export("check_c2_crew_bow_fire")
+    if r != {"FINISHED"} or fire.get("role") != "fire" or fire.get("release_how") != "marked" \
+            or abs((fire.get("release") or 0) - 12 / 20) > 1e-3 or "attached" not in fire \
+            or max(max(abs(c) for c in fr[0][0]) for fr in clip["frames"]) > 1e-4:
+        problems.append(f"bow fire as crew: {r}, role {fire.get('role')}, release {fire.get('release')} "
+                        f"({fire.get('release_how')}), attached {fire.get('attached')}")
+    notes.append(f"bow fire as crew: release {fire.get('release')} s ({fire.get('release_how')})")
+    # (d) Make Animations from Folder as chariot crew
+    clips = OUT / "chariot2_clips"
+    shutil.rmtree(clips, ignore_errors=True)
+    clips.mkdir(parents=True)
+    shutil.copy(MIXAMO_FBX, clips / "standing idle.fbx")
+    p = fresh()
+    p.output_dir = str(OUT / "chariot2_out")
+    shutil.rmtree(OUT / "chariot2_out", ignore_errors=True)
+    p.batch_input_dir = str(clips)
+    p.clip_body = "CHARIOT"
+    r4 = bpy.ops.tw_bridge.make_animations(weapon="BOW")
+    summary = p.one_button_summary
+    made = json.loads((OUT / "chariot2_out" / "anims" / "pharaoh" / "clips.json").read_text())["clips"] \
+        if (OUT / "chariot2_out" / "anims" / "pharaoh" / "clips.json").is_file() else []
+    if r4 != {"FINISHED"} or "chariot crewman" not in summary or "Chariot and crew" not in summary \
+            or not made or not all(c.get("attached") for c in made) or "Missing for a full unit: walk" in summary:
+        problems.append(f"Make Animations {r4}: attached {[c.get('attached') for c in made]}; {summary[:400]!r}")
+    # (e) CA's own crew clip
+    ca = "CA_ANIMS_DIR not set: CA's crew clip not checked"
+    f = next(Path(CA_ANIMS_DIR).rglob("hu1_wm_chariot01_bow2_stand_01.anim"), None) if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir() else None
+    if f is not None:
+        c = ae.read_anim(f.read_bytes())
+        bind = ae.skeletons()["bind"]
+        frames = [[(t if t is not None else tuple(bind[nm][0]), q if q is not None else tuple(bind[nm][1]))
+                   for (nm, _p), (t, q) in zip(c["bones"], fr)] for fr in c["frames"]]
+        before = [[(tuple(t), tuple(q)) for t, q in fr] for fr in frames]
+        got = cc.pin(c["bones"], frames)
+        moved = max(abs(a_ - b_) for f1, f2 in zip(before, frames) for (t1, q1), (t2, q2) in zip(f1, f2)
+                    for a_, b_ in zip(t1 + q1, t2 + tuple(x * (1 if q1[3] * q2[3] >= 0 else -1) for x in q2)))
+        ca = f"CA's {f.stem}: pinning moves it {moved:.1e}, hips {got.get('hips_m')} m"
+        if moved > 1e-4 or not got.get("hips_m") or not 0.8 <= got["hips_m"][0] <= got["hips_m"][1] <= 1.0:
+            problems.append(ca)
+    elif CA_ANIMS_DIR:
+        ca = f"CA's crew stand clip not found in {CA_ANIMS_DIR}"
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; {'; '.join(notes)}; Make Animations: {(summary.splitlines() or [''])[0][:80]}; {ca}"
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

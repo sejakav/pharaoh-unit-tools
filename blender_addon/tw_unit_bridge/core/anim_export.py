@@ -34,6 +34,7 @@ from .skirt_clear import skirt_clear
 from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summary as cloth_summary   # D5, separate AI
 from . import clip_checks   # A7 (separate AI)
 from . import missile   # D6 (separate AI): bows, slings and javelins
+from . import crew_clip   # D10 P1 (separate AI, chariot2): chariot crew clips stay on the chariot
 
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -386,7 +387,7 @@ def keyed_bones(action) -> set:
 
 
 def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=True, role=None,
-                  attacks_return=True, weapon_bone=None, cloth=True) -> dict:
+                  attacks_return=True, weapon_bone=None, cloth=True, attached=None) -> dict:
     """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). cloth (D5, separate AI): swing
     the cape and turn the shoulder pads with the arms (core/cape_motion.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
     None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
@@ -394,8 +395,13 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
     v0.7 (D2/D3, separate AI): every blow (markers IMPACT, IMPACT.001..., or guessed with weapon_bone, the weapon
     set's own bone) goes into info['impacts']; an attack whose root ends JUMP_MIN_M or more forward is also written
     as <name>_jump.anim with its travel kept, role 'jump attack' (info['jump'], the same keys); a 'jump attack'
-    (by name) keeps its travel."""
+    (by name) keeps its travel.
+    attached (D10 P1, separate AI, chariot2): a chariot crewman's clip, pinned to the chariot (core/crew_clip.py);
+    None: the scene's Who moves choice (Foot soldier by default)."""
     bones, frames, info = sample_action(context, arm, action, skeleton)
+    pinned = crew_clip.attached_on(context) if attached is None else bool(attached)   # D10 P1 (separate AI)
+    if pinned:   # a chariot crewman: root at the origin, no travel
+        info["attached"] = crew_clip.pin(bones, frames)
     if skirt:   # D4: the kilt's back panel kept out of the legs, unless the action keys it itself
         keep = keyed_bones(action) & set(SKIRT_PANEL)
         turned = skirt_clear(bones, frames, skeletons()["bind"], keep=keep)
@@ -548,6 +554,8 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f].update(missile.clip_entry(info))
         if info.get("turned_deg"):   # D6 round 3 (separate AI): turned to shoot forward (Face the Shot Forward)
             old[f]["turned_deg"] = info["turned_deg"]
+        if info.get("attached"):   # D10 P1 (separate AI, chariot2): a chariot crewman's clip, pinned to the chariot
+            old[f]["attached"] = info["attached"]
         if role in missile.ROLES and info.get("speed", 0.0) > missile.STILL_MPS:
             old[f]["role"] = ""   # D6: aiming or shooting while walking is not the unit's standing aim or fire
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,

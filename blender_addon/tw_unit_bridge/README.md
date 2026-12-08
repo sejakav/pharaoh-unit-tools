@@ -285,6 +285,27 @@ replaced CA clip's timing file says that (FIRE_POS); the unit editor now moves i
   CA_ANIMS_DIR, that CA's own bow and javelin fire clips pass both checks. The editor's side: tests 12 to 14 of
   `py test_anim_timing.py` in phar_scan.
 
+### Chariot crew clips (added by a separate AI, roadmap D10 P1, "chariot2")
+
+- **Who moves: Foot soldier / Chariot crew (stands on the chariot)**, in Start Here and in panel 2 under Mark
+  Release Here. Foot soldier (the default) changes nothing. With Chariot crew every Pharaoh `.anim` export (Export
+  Pharaoh Animation, Batch Retarget, Make Animations from Folder) pins the clip to the chariot (`core/crew_clip.py`):
+  the root's first-frame facing and its height go into the bones hung on the root, its travel and later turning are
+  taken off, and `animroot` stays at the origin with no rotation in every frame, as in CA's crew clips (measured on
+  `hu1_wm_chariot01_bow2_stand_01`: root fixed in all 105 frames, hips 0.91 m). The game glues the crewman to the
+  chariot's crew bone, so any travel would walk him off it. The pose is not changed; the built-in rig's hips come
+  out about 0.92 m up.
+- A walk or run exported this way loses its role (a crewman doesn't walk); attacks get no `_jump` copy; a bow's fire
+  clip keeps its release (Mark Release Here or the guess), so the unit editor fits the shot to it as for foot archers.
+- clips.json marks each such clip `"attached": {"travel_removed_m", "turn_removed_deg", "hips_m"}`; the export
+  report says how much travel was taken off. Make Animations from Folder says the clips are for a chariot crewman,
+  leaves walks and runs out of "Missing for a full unit", and points at the editor's **Chariot and crew** section,
+  where each crewman can get his own animations from these clips (stand and idles, fire in the four directions,
+  spear attacks, shield up; the editor turns one clip to each direction).
+- Check 32 tests a walk as Foot soldier (still travels) and as Chariot crew (root fixed, no travel, hips 0.8-1.0 m),
+  a bow fire clip keeping its release marker, Make Animations' summary, and with CA_ANIMS_DIR that CA's own crew
+  stand clip is already pinned. The editor's side: `py test_chariot_anim.py` in phar_scan. Not yet tested in game.
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.
