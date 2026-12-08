@@ -602,7 +602,7 @@ function animHtml(u) {
       <input id="aclips" style="flex:1" placeholder="e.g. C:\\TWTest\\output_pharaoh\\anims\\pharaoh" value="${esc(folder)}">
       <button id="aclipsload">Load</button></div>
     ${!folder ? '' : !od ? '<div class="hint">Reading your clips…</div>' : od.error ? `<div class="hint">${esc(od.error)}</div>`
-      : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>
+      : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>${animPresetHint(od, base)}
         <div class="row"><label></label><button id="aautofill" title="Puts each of your clips in every action of its kind: standing, walking, running, attacking, leaping (charge) attacks, and deaths on the side they fall from. Walks and runs are played at CA's pace.">Use my clips</button>
           <span class="hint" style="flex:1">${u._afill ? u._afill.map(esc).join('<br>') : 'fills the actions below by what each clip is'}</span></div>`}`;
   return head + `<div class="hint">Plays ${esc(base.table)}'s animations (on ${esc(base.skeleton)}). Change an action to play your
@@ -612,6 +612,17 @@ function animHtml(u) {
       hand, sounds, blending. Their timing is fitted to your clip: for an attack the blow (where damage is dealt) moves to your
       clip's impact moment, marked in Blender with Mark Impact Here or guessed from the fastest swing; a clip with several blows (markers IMPACT, IMPACT.001…) gets one for each. An attack that travels forward comes as two clips: its _jump copy (the leap kept) for the Charge attacks (jumping), and an in-place one for the other attacks. Clips from a table made for another weapon hold that weapon their way. A walk or run that travels
       at another speed than CA's slides its feet a little.</div></section>`;
+}
+// A8 (presets, separate AI): the weapon type the clips were made for in Blender ("What does this unit fight with?"),
+// and whether the copied unit's table suits it; if not, the CA unit to copy instead (unit_anim.preset_fit says the same)
+function animPresetHint(od, base) {
+  const up = od && od.unit_preset;
+  if (!up || !up.copy_from) return '';
+  const c = up.copy_from, tables = [c.table].concat((up.alternatives || []).map(a => a.table));
+  if (tables.includes(base.table)) return `<div class="hint">Made in Blender for <b>${esc(up.label)}</b>: ${esc(base.table)} suits it.</div>`;
+  return `<div class="msg bad">Your clips were made for <b>${esc(up.label)}</b>, but this unit plays ${esc(base.table)}: the actions
+    your clips don't replace hold another weapon. Copy <b>${esc(c.name || c.unit)}</b> (${esc(c.unit)}) in section 1 instead, or
+    take those actions from ${esc(c.table)} (Change… on each).</div>`;
 }
 function animPicker(u, base, a) {
   const k = base.table + '|' + a.slot, src = ASRC[k];
