@@ -120,7 +120,7 @@ class Clip:
         x = max(0.0, min(secs * self.fps, len(self.frames) - 1))
         k = int(math.floor(x))
         u, k1 = x - k, min(len(self.frames) - 1, k + 1)
-        (p0, q0), (p1, _q1) = self._world(k, i), self._world(k1, i)
+        (p0, q0), (p1, _) = self._world(k, i), self._world(k1, i)
         return tuple(p0[j] + (p1[j] - p0[j]) * u for j in range(3)), q0
 
 
