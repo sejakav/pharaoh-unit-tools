@@ -18,6 +18,16 @@ on a FAIL. What it checks:
      the same clip in place gives the 'will not leap' note;
   7. with the game's animation_tables.animpack beside the samples: the jumping attacks' own category and labels, and
      Use my clips putting a '_jump' clip there and an in-place one in the standing attacks.
+Added for roadmap D6 (missile units, parts P0 and P1; separate AI, builder "missile"):
+  8. the missile tags (FIRE_POS, ANIMATED_PROP / PROP v12, SPLICE v12, WEAPON_ON v15, DOCK_EQPT v11) all read at
+     their known size and decode;
+  9. CA's bow fire timing file onto another CA bow clip, released at that clip's own FIRE_POS time (unit_anim._timing):
+     FIRE_POS on the release, WEAPON_ON ending within a frame of it, DOCK_EQPT keys and the sounds moved by the same
+     map, FIRE_POS within 15 cm of CA's own on that clip (bow-hand rule), read back byte-identical; both ways round;
+ 10. a sling and a javelin the same way (sling: CA's point moved with the root, within 1 cm), and a clip with no
+     release: stretched evenly with a note;
+ 11. with animation_tables.animpack: the Shooting category (aim, fire, moving fire and the shooting-stance
+     transitions, none left under Standing or Idles) and Use my clips putting fire and aim clips there.
 """
 import io
 import math
@@ -36,6 +46,7 @@ except Exception:          # the test needs only Problem from it
 import anim_meta as am     # noqa: E402
 import tw_anim             # noqa: E402
 import unit_anim as ua     # noqa: E402
+import unit_missile as um  # noqa: E402  (D6)
 
 H = 'animations/battle/humanoid01/'
 FAILS = []
@@ -258,6 +269,145 @@ def tables(s, where):
         f'the _jump clip in {into_jump}, the in-place one in {into_plain}')
 
 
+# ---------------------------------------------------------------- D6 missile units (separate AI, builder "missile")
+
+MISSILE_TAGS = (('FIRE_POS', 10), ('ANIMATED_PROP', 12), ('PROP', 12), ('SPLICE', 12), ('WEAPON_ON', 15),
+                ('DOCK_EQPT_RHAND', 11), ('DOCK_EQPT_LHAND', 11), ('DOCK_EQPT_BACK', 11))
+
+
+def missile_tags(s):
+    count = dict.fromkeys(MISSILE_TAGS, 0)
+    props, bad = set(), 0
+    for k in sorted(s.names):
+        if not k.endswith('.meta'):
+            continue
+        try:
+            m = am.read(s.read(H + k))      # read() checks every known tag's size
+        except (ValueError, struct.error, UnicodeDecodeError):
+            bad += 1
+            continue
+        for e in m['entries']:
+            key = (e['tag'], e['ver'])
+            if key in count:
+                count[key] += 1
+                d = am.decode(e)
+                if d is None:
+                    bad += 1
+                elif e['tag'] == 'ANIMATED_PROP':
+                    props.add(d[2].rsplit('/', 1)[-1])
+    ok = bad == 0 and count[('FIRE_POS', 10)] > 200 and count[('ANIMATED_PROP', 12)] > 0 and count[('WEAPON_ON', 15)] > 0
+    say(ok, '8 missile tags read at their size', ', '.join(f'{t} v{v}: {n}' for (t, v), n in count.items())
+        + f'; {bad} bad; prop models e.g. {", ".join(sorted(props)[:3])}')
+
+
+def _fire_case(s, ca, ca_meta_ext, ours, slot=1889):
+    """CA clip `ca`'s timing files retimed onto CA clip `ours`, released at ours' own FIRE_POS time."""
+    tpl = {'anim': s.find(ca + '.anim'), 'meta': s.find(ca + ca_meta_ext), 'snd': s.find(ca + '.snd.meta'),
+           'skeleton': 'humanoid01'}
+    tpl = {k: v for k, v in tpl.items() if v}
+    own_meta = s.find(ours + '.anm.meta') or s.find(ours + '.meta')
+    data = s.read(s.find(ours + '.anim'))
+    truth = am.fire(am.read(s.read(own_meta)))
+    info = {'release': truth[0], 'release_how': 'marked', 'role': 'fire'}
+    log = {}
+    _fields, out = ua._timing(s, 'test', tpl, slot, 'animations/battle/humanoid01/test', 'mine', data, info, log)
+    return tpl, data, truth, out, log
+
+
+def bow_fire(s):
+    lines, ok = [], True
+    for ca, ext, ours in (('hu1_archer_bow_aim_fire_stand_01', '.meta', 'hu1_hippo_bow_moving_fire_fwd_01'),
+                          ('hu1_hippo_bow_moving_fire_fwd_01', '.anm.meta', 'hu1_archer_bow_aim_fire_stand_01')):
+        tpl, data, truth, out, log = _fire_case(s, ca, ext, ours)
+        before = am.read(s.read(tpl['meta']))
+        meta_b = next(v for k, v in out.items() if k.endswith(ext))
+        m = am.read(meta_b)
+        same = am.write(m) == meta_b
+        ca_len, our_len = clip_len(s, tpl['anim']), ua.anim_head(data)[2]
+        ca_t = am.fire(before)[0]
+        f = am.warp([(ca_t, truth[0])], ca_len, our_len)
+        t, pos = am.fire(m)
+        off_cm = 100 * math.dist(pos, truth[1])
+        won = [am.times(e)[1] for e in m['entries'] if e['tag'] == 'WEAPON_ON' and am.times(e)[0] < t]
+        mapped = all(abs(a - b) < 1e-4 for e0, e1 in zip(before['entries'], m['entries'])
+                     for a, b in zip(am.times(e1) or (), (am.times(e0) if am.times(e0) == (0.0, 0.0) else
+                                                          tuple(f(x) for x in am.times(e0))) if am.times(e0) else ()))
+        keys = [(am.key_times(e0), am.key_times(e1), am.times(e0)) for e0, e1 in zip(before['entries'], m['entries'])
+                if am.key_times(e0)]
+        keys_ok = all(abs(b - (f(t0[0] + a) - f(t0[0]))) < 1e-4 or (t0 == (0.0, 0.0) and abs(a) < 1e-6)
+                      for k0, k1, t0 in keys for a, b in zip(k0, k1) if not (t0 == (0.0, 0.0) and a == 0))
+        snd = next((v for k, v in out.items() if k.endswith('.snd.meta')), None)
+        snd_ok = True
+        if snd and tpl.get('snd'):
+            s0, s1 = am.read(s.read(tpl['snd'])), am.read(snd)
+            snd_ok = all(abs(am.times(b)[0] - (am.times(a)[0] if am.times(a) == (0.0, 0.0) else f(am.times(a)[0]))) < 1e-4
+                         for a, b in zip(s0['entries'], s1['entries']) if am.times(a))
+        good = (abs(t - truth[0]) < 1e-4 and won and abs(won[0] - t) <= 0.05 and mapped and keys_ok and snd_ok
+                and off_cm < 15 and same and any('bow hand' in n for n in log.get('notes', [])))
+        ok = ok and good
+        lines.append(f'{ca} onto {ours}: FIRE_POS {ca_t:.3f} -> {t:.3f} s (release {truth[0]:.3f}), arrow hidden at '
+                     f'{won[0] if won else None:.3f} s, {off_cm:.1f} cm from CA\'s own point; times mapped {mapped}, '
+                     f'{sum(len(k[0]) for k in keys)} dock keys {keys_ok}, sounds {snd_ok}, identical {same}')
+    say(ok, '9 bow fire clip retimed on the release', '; '.join(lines))
+
+
+def sling_javelin(s):
+    lines, ok = [], True
+    for ca, ours, kind, limit in (('hu1_switch_swsl_fire_to_sling_01', 'hu1_switch_swsl_fire_to_sling_02', 'sling', 1.0),
+                                  ('hu1_switch_swsl_fire_to_sling_02', 'hu1_switch_swsl_fire_to_sling_01', 'sling', 1.0),
+                                  ('hu1_2hax_throw_torch_01', 'hu1_2hsp_throw_torch_01', 'javelin', 15.0),
+                                  ('sws_javelin_throw_moving_fwd_001', 'sws_javelin_throw_001', 'javelin', None)):
+        tpl, data, truth, out, log = _fire_case(s, ca, '.anm.meta', ours)
+        m = am.read(next(v for k, v in out.items() if k.endswith('.anm.meta')))
+        t, pos = am.fire(m)
+        cm = 100 * math.dist(pos, truth[1])
+        # the throwing hand keeps CA's distance to the launch point (CA's own javelin clips: 0.3 to 1.4 m)
+        ca_clip, our_clip = um.Clip(s.read(tpl['anim'])), um.Clip(data)
+        ca_t, ca_p = am.fire(am.read(s.read(tpl['meta'])))
+        hand = um.LAUNCH_HAND.get(kind)
+        kept = True if not hand else abs(math.dist(pos, our_clip.at(hand, t)[0]) - math.dist(ca_p, ca_clip.at(hand, ca_t)[0])) < 1e-3
+        good = abs(t - truth[0]) < 1e-4 and (limit is None or cm < limit) and kept
+        ok = ok and good
+        lines.append(f'{kind} {ca} onto {ours}: at {t:.3f} s, {cm:.1f} cm from CA\'s own point'
+                     + (' (CA puts these two 63 cm apart in height: no rule predicts that; hand distance kept '
+                        f'{kept})' if limit is None else ''))
+    # no release: an even stretch and a note
+    tpl = {'anim': s.find('sws_javelin_throw_001.anim'), 'meta': s.find('sws_javelin_throw_001.anm.meta'),
+           'skeleton': 'humanoid01'}
+    data = s.read(s.find('hu1_2hsp_moving_throw_stick_01.anim'))
+    log = {}
+    _f, out = ua._timing(s, 'test', tpl, 1889, 'animations/battle/humanoid01/test', 'mine', data, {'role': 'fire'}, log)
+    t = am.fire(am.read(next(iter(out.values()))))[0]
+    want = 0.58 * ua.anim_head(data)[2] / clip_len(s, tpl['anim'])
+    note = any('Mark Release Here' in n for n in log.get('notes', []))
+    ok = ok and abs(t - want) < 1e-3 and note
+    lines.append(f'no release: shot stretched to {t:.3f} s (even: {want:.3f}), note given {note}')
+    say(ok, '10 sling and javelin fire clips; no release', '; '.join(lines))
+
+
+def shooting_actions(s, where):
+    path = os.path.join(where, *ua.TABLES.split('/')) if not s.zip else ''
+    if not path or not os.path.isfile(path):
+        return print('[INFO] 11 shooting actions: no animation_tables.animpack beside the samples, not tested')
+    t = ua.Tables(_Pack(path))
+    lines, ok = [], True
+    clips = [{'file': 'f.anim', 'name': 'my_fire', 'role': 'fire'}, {'file': 'a.anim', 'name': 'my_aim', 'role': 'aim'}]
+    for key in ('hu1_basic_sword_and_longbow', 'hu1_basic_sword_and_sling', 'hu1_basic_sword_and_shield_javelin'):
+        acts = {a['slot']: a for a in t.actions(key)}
+        shoot = sorted(sl for sl, a in acts.items() if a['category'] == 'shoot')
+        want = {1880, 1883, 1886, 1889, 1801, 1802, 1803, 1804, 1807, 1808}
+        slots, fill = ua.autofill(t, key, clips)
+        into = {int(k): v['own'] for k, v in slots.items()}
+        good = (want <= set(shoot) and not any(acts[x]['category'] in ('stand', 'idle') for x in want)
+                and into.get(1889) == ['f.anim'] and into.get(1880) == ['a.anim'] and set(into) <= {1880, 1889})
+        ok = ok and good
+        lines.append(f"{key}: Shooting {shoot} ({', '.join(acts[x]['label'] for x in (1880, 1883, 1889, 1803))}); "
+                     f"Use my clips: {sorted(into)}")
+    slots, fill = ua.autofill(t, 'hu1_basic_sword_and_shield', clips)
+    left_out = not slots and any('no aim or fire' in x for x in fill)
+    say(ok and left_out, '11 Shooting actions and Use my clips', '; '.join(lines) + f'; a sword unit: {fill}')
+
+
 def main():
     where = sys.argv[1] if len(sys.argv) > 1 else next(
         (p for p in ('/home/claude/ca_samples', os.path.join(HERE, 'out', 'anim_samples.zip')) if os.path.exists(p)), '')
@@ -266,9 +416,10 @@ def main():
         return 2
     s = Samples(where)
     print(f'{len(s.names)} sample files in {where}')
-    for test in (round_trip, two_blows, extra_blow, pairing_and_keys, jumping, tables):
+    for test in (round_trip, two_blows, extra_blow, pairing_and_keys, jumping, tables,
+                 missile_tags, bow_fire, sling_javelin, shooting_actions):   # D6 (separate AI): the last four
         try:
-            test(s, where) if test is tables else test(s)
+            test(s, where) if test in (tables, shooting_actions) else test(s)
         except Exception as exc:   # a crash is a failure of that test, the others still run
             say(False, test.__name__, f'crashed: {type(exc).__name__}: {exc}')
     print('all passed' if not FAILS else f'{len(FAILS)} failed')

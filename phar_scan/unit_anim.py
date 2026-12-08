@@ -33,6 +33,7 @@ import struct
 
 import unit_creator as uc
 import anim_meta
+import unit_missile   # D6 missile units (separate AI): the shooting actions and fire-clip timing
 
 TABLES = 'animations/animation_tables/animation_tables.animpack'
 GENERATED = {}          # table key -> .frg bytes built this run (the card renderer finds the stand pose there)
@@ -165,6 +166,7 @@ class Tables:
             cat = next((c for c in CATEGORY_ORDER if c in label), '')
             if 'jumping' in names[0].lower():   # D2: CA's jumping attacks travel 2.5 to 4.4 m; their own category
                 cat = JUMP_ATTACK
+            cat, label = unit_missile.shooting(slot, names[0], cat, label)   # D6 (separate AI): Shooting
             out.append({'slot': slot, 'label': label, 'category': cat, 'count': len(rs), 'clips': names[:4]})
         return out
 
@@ -376,7 +378,9 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
         notes.append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark Impact Here); the blow "
                      f"of {ca_name} was stretched to {ca_hits[0] * our_len / ca_len:.2f} s")
     ahead = None   # (yours, CA's): metres from the start to where the main blow lands
-    if ca_hits and our_hits:
+    if not ca_hits and any(anim_meta.fires(m) for _p, m in parsed.values()):   # D6 (separate AI): a fire clip
+        unit_missile.fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_name)
+    elif ca_hits and our_hits:
         m = parsed[hold][1]
         other = next((mm for fld, (_p, mm) in parsed.items() if fld != hold), None)
         _f, pairs, rep = anim_meta.retime_blows(m, ca_len, our_len, our_hits, main, snd=other)
@@ -523,6 +527,7 @@ def autofill(tables, base_key, clips):
             spec['own'].append(c['file'])
         if hit:
             lines.append(f"Deaths: {c['name']} (falls {c['fall']}) in the {len(hit)} 'hit from the {side}' death actions")
+    unit_missile.autofill(acts, by_role, slots, lines)   # D6 (separate AI): fire and aim clips
     return slots, lines
 
 

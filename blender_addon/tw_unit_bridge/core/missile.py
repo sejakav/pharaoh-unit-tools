@@ -1,0 +1,129 @@
+"""Bows, slings and javelins (roadmap D6, part P1): when a fire clip lets go of its projectile, for the unit editor.
+
+Added 8 Dec 2026 by a separate AI (Claude, builder "missile"), not the add-on's original author. Design:
+docs/designs/d6-missile-units.md (approved by the user) and docs/designs/missile.md.
+
+The game launches the arrow, stone or javelin at the fire clip's FIRE_POS moment, from FIRE_POS's place, and hides
+the one in the hand then. The unit editor copies the replaced CA clip's timing file and fits it to your clip around
+its release, so the export writes into clips.json:
+  release       seconds into the clip (a pose marker named RELEASE wins, else the guess below)
+  release_how   'marked' or 'guessed'
+  missile       bow, sling or javelin (from the clip's name, else the weapon set it was baked with, else bow)
+  release_hand  the launch hand: the bow hand (hand_left) for bows, the throwing hand (hand_right) otherwise
+  release_point that hand's place against the soldier's root at the release (game axes, metres)
+The guess, measured on CA's clips (prototype /home/claude/agents/d6/proto.py): the middle of the step where the right
+hand moves fastest against the root lands 0.03 to 0.07 s from CA's FIRE_POS, just after it for bows (the string hand
+flies back) and just before it for throws; nudged by PEAK_TO_RELEASE it is within 0.02 s on 4 CA clips.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+RELEASE_MARKER = "RELEASE"
+FPS = 20
+PEAK_TO_RELEASE = {"bow": -0.05, "sling": 0.04, "javelin": 0.06}
+LAUNCH_HAND = {"bow": "hand_left", "sling": "hand_right", "javelin": "hand_right"}
+ROLES = ("fire", "aim")
+STILL_MPS = 0.5          # a fire or aim clip whose root travels faster than this walks: no role (moving fire is P3)
+# words in a clip's name; the first that matches wins (a 'spear' throw is a javelin)
+KIND_WORDS = (("sling", ("sling",)), ("bow", ("bow", "arrow", "archer")),
+              ("javelin", ("javelin", "jav", "spear", "throw", "stick", "pilum")))
+CLIP_KEYS = ("release", "release_how", "missile", "release_hand", "release_point")
+WHAT = {"bow": "the arrow", "sling": "the stone", "javelin": "the javelin"}
+
+
+def markers(action) -> list:
+    """Pose markers named RELEASE (or RELEASE.001 ...), in time order: [(frame, name)]."""
+    return sorted((m.frame, m.name) for m in getattr(action, "pose_markers", [])
+                  if m.name.strip().upper().startswith(RELEASE_MARKER))
+
+
+def set_missile(profile: dict, set_key: str) -> str:
+    """The weapon set's missile ('bow', 'javelin') or ''."""
+    try:
+        return (profile.get("weapon_sets", {}).get(set_key or "", {}) or {}).get("missile", "")
+    except AttributeError:
+        return ""
+
+
+def kind_of(name: str, set_key: str = "", profile: dict | None = None) -> str:
+    """bow, sling or javelin: the clip's name first, then the weapon set it was baked with, then bow."""
+    n = name.lower()
+    for kind, words in KIND_WORDS:
+        if any(w in n for w in words):
+            return kind
+    if set_key:
+        if profile is None:
+            from . import profile_loader
+            profile = profile_loader.load_skeleton_profile("")
+        got = set_missile(profile, set_key)
+        if got:
+            return got
+    return "bow"
+
+
+def _hand_track(bones, frames, hand):
+    from .anim_export import _weapon_track      # the bone against the soldier's root, every frame (game axes)
+    return _weapon_track(bones, frames, hand)
+
+
+def guess_release(bones, frames, kind: str) -> float | None:
+    """Seconds: the middle of the step where the right hand moves fastest against the root, plus the weapon's nudge,
+    kept a frame inside the clip. None without hands or with under 3 frames."""
+    names = {n for n, _p in bones}
+    if not {"animroot", "hand_right"} <= names or len(frames) < 3:
+        return None
+    rel = _hand_track(bones, frames, "hand_right")
+    step = max(range(len(rel) - 1), key=lambda i: (rel[i + 1] - rel[i]).length)
+    t = (step + 0.5) / FPS + PEAK_TO_RELEASE.get(kind, 0.0)
+    return min(max(t, 1.0 / FPS), (len(frames) - 2) / FPS)
+
+
+def release_info(action, bones, frames, frame_start: int, name: str, set_key: str = "", profile=None) -> dict:
+    """The clips.json keys of a fire or aim clip (CLIP_KEYS); {} when there is no release (an aim loop has none
+    unless marked)."""
+    kind = kind_of(name, set_key, profile)
+    marks = markers(action)
+    if marks:
+        t = max(0.0, min((len(frames) - 1) / FPS, (marks[0][0] - frame_start) / FPS))
+        how = "marked"
+    else:
+        t = guess_release(bones, frames, kind)
+        how = "guessed"
+    if t is None:
+        return {"missile": kind}
+    hand = LAUNCH_HAND[kind]
+    out = {"release": t, "release_how": how, "missile": kind}
+    if hand in {n for n, _p in bones} and "animroot" in {n for n, _p in bones}:
+        rel = _hand_track(bones, frames, hand)
+        x = t * FPS
+        i = min(int(x), len(rel) - 2)
+        u = x - i
+        p = rel[i].lerp(rel[i + 1], u)
+        out.update(release_hand=hand, release_point=[float(p.x), float(p.y), float(p.z)])
+    return out
+
+
+def for_export(action, bones, frames, role: str, out_path) -> dict:
+    """What export_action adds for a fire clip (role 'fire', or a RELEASE marker on any clip); {} otherwise."""
+    if role != "fire" and not markers(action):
+        return {}
+    return release_info(action, bones, frames, int(round(action.frame_range[0])), Path(out_path).stem,
+                        action.get("tw_weapon_set", "") if hasattr(action, "get") else "")
+
+
+def clip_entry(info: dict) -> dict:
+    """The keys write_clips_list copies into clips.json (rounded)."""
+    out = {}
+    for k in CLIP_KEYS:
+        if k in info:
+            v = info[k]
+            out[k] = round(v, 3) if isinstance(v, float) else [round(x, 5) for x in v] if isinstance(v, list) else v
+    return out
+
+
+def describe(info: dict) -> str:
+    """'; the arrow leaves at 0.42 s (guessed)' for the export's report, or ''."""
+    if "release" not in info:
+        return ""
+    return f"; {WHAT.get(info.get('missile'), 'the shot')} leaves at {info['release']:.2f} s ({info['release_how']})"

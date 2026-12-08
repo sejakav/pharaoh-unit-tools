@@ -7,9 +7,11 @@ from mathutils import Vector
 from . import bone_match_ui   # D7: other animation sources (separate AI)
 from . import library_ui   # A3: the shared library folder (separate AI, builder ux)
 from . import one_button      # A8, A9, A6: weapon type, Mixamo shopping list, one button per job (separate AI)
+from . import missile_ui   # D6: bows, slings and javelins (separate AI)
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
+from .core import missile   # D6 (separate AI)
 
 
 def _is_armature(self, obj):
@@ -111,6 +113,14 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
                ("pharaoh_two_handed_axe", "Two-Handed Axe, Hammer or Mace",
                 "Axe, hammer or mace in both hands (be_prop_0), aimed through both fists in every frame, head past the "
                 "higher hand. Measured from CA's two-handed hammer and axe clips", "NONE", 7),
+               # D6 (separate AI): missile units; numbers 8 and 9, after D1's
+               ("pharaoh_bow", "Bow",
+                "Bow in the left hand (be_prop_3), arrow at the right-hand nock (be_prop_4), as CA's archers hold them. "
+                "Clips baked with it that are named fire, shoot or aim tell the unit editor when the arrow leaves",
+                "NONE", 8),
+               ("pharaoh_javelin_shield", "Javelin + Shield",
+                "Javelin in the right hand (be_prop_5), shield on the left forearm. Grip measured from CA's javelin "
+                "clips; fire / throw clips tell the unit editor when the javelin leaves", "NONE", 9),
                ("pharaoh_one_hand_shield", "Older: Sword + Shield, CA's Own Shield Grip",
                 "Right hand holds be_prop_1, left hand holds be_prop_2, at the grip measured from CA's sword-and-shield "
                 "clips (the knuckles through the shield: looks flat in Mixamo's poses)", "NONE", 1),
@@ -619,6 +629,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
             hit = f"; {len(info['impacts'])} blows at {', '.join(f'{x:.2f}' for x in info['impacts'])} s ({info['impact_how']})"
         if info.get("jump"):   # v0.7 (D2, separate AI)
             hit += f"; also {Path(info['jump']['path']).name}, its {info['jump']['travel_m']:.1f} m leap kept (role: jump attack)"
+        hit += missile.describe(info)   # D6 (separate AI): when the arrow, stone or javelin leaves
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
         back += f"; {info['cloth_note']}" if info.get("cloth_note") else ""   # D5 (separate AI): the cape and pads
         self.report({"WARNING"} if miss else {"INFO"},
@@ -1404,6 +1415,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
             row.operator("tw_bridge.mark_impact", icon="MARKER_HLT")
             row.operator("tw_bridge.guess_impacts", text="Guess", icon="MARKER")   # v0.7 (D3)
             row.prop(props, "attacks_return", text="Attacks Return")
+            missile_ui.draw(box)   # D6 (separate AI): Mark Release Here, Guess
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
             library_ui.draw_anim(box, props)   # A3 (separate AI): which clip set in the library
 
@@ -1545,6 +1557,7 @@ CLASSES = (
     TWBRIDGE_OT_add_pharaoh_rig,
     TWBRIDGE_OT_mark_impact,
     TWBRIDGE_OT_guess_impacts,
+    *missile_ui.CLASSES,   # D6
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

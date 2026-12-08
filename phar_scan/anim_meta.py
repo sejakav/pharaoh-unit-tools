@@ -29,6 +29,18 @@ FIELDS = {
 DOCK_V15 = ('DOCK_EQPT_RHAND', 'DOCK_EQPT_LHAND', 'DOCK_EQPT_BACK', 'DOCK_EQPT_LWAIST', 'DOCK_EQPT_RWAIST')
 FIELDS.update({(t, 15): 'iffN' for t in DOCK_V15})
 KEY_BYTES = 32
+# D6 missile units (separate AI, builder "missile", 8 Dec 2026; design docs/designs/d6-missile-units.md): the tags of
+# CA's bow, sling and javelin clips, layouts from AssetEditor's Definitions, checked on all 16,418 CA timing files
+# (every entry of these tags has exactly this size; 'b' one byte). ANIMATED_PROP / PROP version 12 start with two bools
+# in Pharaoh (AssetEditor's v12 has one). DOCK_EQPT version 11 ends with one byte (AssetEditor's Troy layout), so its
+# size is checked now too.
+FIELDS.update({
+    ('FIRE_POS', 10): 'v3', ('FACE_POSE', 10): 'if',
+    ('ANIMATED_PROP', 12): 'bbsssv3v4iiiff', ('PROP', 12): 'bbsssv3v4iiiff',
+    ('SPLICE', 12): 'ssiiffffffffsssss',
+    ('WEAPON_ON', 15): 'ifff', ('DISABLE_PERSISTENT_ID', 15): 'ifff',
+    ('DOCK_EQPT_RHAND', 11): 'iffb', ('DOCK_EQPT_LHAND', 11): 'iffb', ('DOCK_EQPT_BACK', 11): 'iffb',
+})
 
 
 def _str(b, i):
@@ -58,6 +70,8 @@ def _size(b, i, fields):
             _, j = _str(b, j)
         elif c == 'N':   # an int count, then that many 32-byte keys (DOCK_EQPT_* version 15)
             j += 4 + KEY_BYTES * struct.unpack_from('<i', b, j)[0]
+        elif c == 'b':   # D6 (separate AI): one byte (a bool)
+            j += 1
         else:
             j += 4
         k += 1
@@ -337,3 +351,70 @@ def dock_entry(tag, prop_id, start=0.0, end=0.0, blend_in=0.0, blend_out=0.0):
 
 def hand_pose_entry(tag, pose_id, start=0.0, end=0.0, weight=1.0):
     return new_entry(tag, struct.pack('<if', pose_id, weight), start, end)
+# ---------------------------------------------------------------- missile units (roadmap D6, parts P0 and P1)
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile"); design docs/designs/d6-missile-units.md. A fire clip's
+# timing file says when the projectile leaves (FIRE_POS time), where from (FIRE_POS position, metres in the clip's
+# space, as IMPACT_POS) and when the arrow / javelin in the hand is shown (WEAPON_ON) or docked (DOCK_EQPT_*). In every
+# CA fire clip the in-hand projectile is hidden or undocked within 0.02 s of FIRE_POS.
+FIRE_TAGS = ('FIRE_POS',)
+
+
+def decode(e):
+    """The tag's own fields as a list (for tests and reports), for tags in FIELDS; None otherwise. A DOCK_EQPT
+    version 15 key list comes as [(time, 4 bytes as hex, 6 floats)]."""
+    known = FIELDS.get((e['tag'], e['ver']))
+    if known is None:
+        return None
+    b = e['body']
+    j, out, k = _shared_end(b), [], 0
+    while k < len(known):
+        c = known[k]
+        if c == 'v':
+            n = int(known[k + 1])
+            out.append(struct.unpack_from(f'<{n}f', b, j)); j += 4 * n; k += 2
+            continue
+        if c == 's':
+            v, j = _str(b, j); out.append(v)
+        elif c == 'b':
+            out.append(b[j]); j += 1
+        elif c == 'N':
+            n = struct.unpack_from('<i', b, j)[0]; j += 4
+            keys = []
+            for _ in range(n):
+                keys.append((struct.unpack_from('<f', b, j)[0], b[j + 4:j + 8].hex()) + struct.unpack_from('<6f', b, j + 8))
+                j += KEY_BYTES
+            out.append(keys)
+        elif c == 'i':
+            out.append(struct.unpack_from('<i', b, j)[0]); j += 4
+        else:
+            out.append(struct.unpack_from('<f', b, j)[0]); j += 4
+        k += 1
+    return out
+
+
+def fires(m):
+    """Every FIRE_POS with a time: [(seconds, entry)] in time order."""
+    out = [(times(e)[0], e) for e in m['entries'] if e['tag'] in FIRE_TAGS and e['ver'] >= 10]
+    return sorted(out, key=lambda x: x[0])
+
+
+def fire(m):
+    """The first FIRE_POS: (seconds, position) or None."""
+    f = fires(m)
+    return (f[0][0], vector(f[0][1])) if f else None
+
+
+def retime_release(m, src_len, dst_len, src_release, dst_release, snd=None):
+    """Retime a fire clip's timing file (and its sound file) from CA's clip (src_len seconds, projectile leaving at
+    src_release, its FIRE_POS time) to yours (dst_len, leaving at dst_release): times before the release stretch to fit
+    before yours, times after it after yours; the keys inside DOCK_EQPT version 15 entries move with them. Every
+    FIRE_POS lands on its mapped time (the first on dst_release). Returns the time map."""
+    if not (0 < src_release < src_len and 0 < dst_release < dst_len):
+        def f(t):
+            return min(max(t, 0.0), src_len) * dst_len / src_len
+    else:
+        f = warp([(src_release, dst_release)], src_len, dst_len)
+    retime_map(m, f)
+    if snd is not None and snd is not m:
+        retime_map(snd, f)
+    return f

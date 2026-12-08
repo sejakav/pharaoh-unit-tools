@@ -33,6 +33,7 @@ from mathutils import Matrix, Quaternion, Vector
 from .skirt_clear import skirt_clear
 from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summary as cloth_summary   # D5, separate AI
 from . import clip_checks   # A7 (separate AI)
+from . import missile   # D6 (separate AI): bows, slings and javelins
 
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -422,6 +423,7 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
         if attacks_return and role == "attack":
             info["returned_m"] = end_at_start(frames)
         _blows(info, frames, ks, main, how)
+    info.update(missile.for_export(action, bones, frames, role, out_path))   # D6 (separate AI): the release
     return _write_info(info, skeleton, bones, frames, out_path)
 
 
@@ -462,6 +464,10 @@ def _write_info(info, skeleton, bones, frames, out_path) -> dict:
 CLIPS_FORMAT = "tw_unit_bridge pharaoh clips 1"
 ROLES = (("death", ("death", "die", "dying")), ("celebrate", ("celebrat", "cheer", "victory", "power up", "taunt")),
          ("attack", ("attack", "slash", "stab", "strike", "kick", "swing")), ("charge", ("charge",)),
+         # D6 (separate AI): a missile unit's fire and aim clips (core/missile.py); before walk and stand, so
+         # "standing aim idle" is an aim clip (a fire or aim clip that travels gets no role, see write_clips_list)
+         ("fire", ("fire", "shoot", "throw", "recoil", "release")),
+         ("aim", ("aim", "overdraw", "draw_arrow", "draw arrow", "draw_bow", "draw bow")),
          ("run", ("run", "sprint")), ("walk", ("walk",)), ("stand", ("idle", "stand", "block idle")))
 
 
@@ -537,6 +543,10 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["checks"] = info["checks"]
         if info.get("weapon"):   # v0.7 (D1, separate AI): the weapon bones it holds and their docking, for timing files
             old[f]["weapon"] = info["weapon"]
+        if "release" in info or "missile" in info:   # D6 (separate AI): when and from which hand the shot leaves
+            old[f].update(missile.clip_entry(info))
+        if role in missile.ROLES and info.get("speed", 0.0) > missile.STILL_MPS:
+            old[f]["role"] = ""   # D6: aiming or shooting while walking is not the unit's standing aim or fire
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
     if made_for:   # A8 (presets, separate AI): the weapon type and the CA unit to copy, for the unit editor
