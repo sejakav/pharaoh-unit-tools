@@ -75,6 +75,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   scale) and the bodyguards keep the copied unit's look; nothing of CA's changes. Older specs without the choice
   build as before (bodyguards). Generals on chariots or horses are refused for now; a legendary lord's bigger
   skeleton (humanoid01s2) gives a warning. Files: `hero_creator.py`; `py test_hero.py` tests it with fakes.
+  A general whose card has no portrait (`ui/units/portholes/<card>.png`, which all 62 of the game's general cards
+  have) gets a warning, and the notes give CA's portrait sizes for the copied general's card.
   Not yet tested in game. Design and next parts (portraits, one-figure heroes, campaign portraits):
   `docs/designs/d8.md`.
 

@@ -1577,6 +1577,7 @@ class Data:
                         self._rendered = getattr(self, '_rendered', {}); self._rendered[u.get('key')] = cid
                         return cid, notes
                     art_files.update(ucard.build(self.files, CARDS, u, rows, log, render_card))   # unit card (separate AI)
+                    hero.portrait_check(self.gdb, ua._Overlay(self.files, art_files), u, rows, log, warns)   # general's portrait (separate AI "d8")
                     px = getattr(self, '_parts_export', None)
                     if px and px[0] == u.get('key'):   # Copy parts for Blender (separate AI)
                         self._parts_done = ucr.export_parts(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, px[2], px[1])

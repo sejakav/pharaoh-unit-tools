@@ -119,3 +119,53 @@ def apply(gdb, u, rows, log, warns):
         warns.append(f"{key}: the general {pers['key']} moves on the legendary lords' bigger skeleton ({BIG}, "
                      f"animations {anim}); a model made on the normal soldier skeleton may look stretched. "
                      "Copy a generic general instead, or let the bodyguards wear it.")
+
+
+# ---------------------------------------------------------------- portraits (D8 P1 groundwork)
+# Every one of the game's 62 general cards has ui/units/portholes/<card>.png and minspec_portholes/<card>.png
+# (48 also portholes/large/); no regular unit's card has any (measured on the game's file index). The pixel sizes
+# could not be read where this was written, so the build reads them from CA's files on the user's PC and says them.
+PORTRAITS = ('portholes', 'portholes/large', 'minspec_portholes')
+
+
+def portrait_path(folder, card):
+    return f'ui/units/{folder}/{card}.png'
+
+
+_SIZES = {}   # card -> sizes; the editor checks on every edit, and CA's portraits are up to 3 MB each
+
+
+def portrait_sizes(files, card):
+    """{folder: (width, height)} of the game's portrait files for a card (folders it has no file in are left out)."""
+    import unit_card
+    if card in _SIZES:
+        return _SIZES[card]
+    out = _SIZES[card] = {}
+    for folder in PORTRAITS:
+        p = portrait_path(folder, card)
+        if card and files.exists(p):
+            size = unit_card.png_size(files.read(p)[:24])
+            if size:
+                out[folder] = size
+    return out
+
+
+def portrait_check(gdb, files, u, rows, log, warns):
+    """After the unit card is settled (unit_card.build): a general whose card has no portrait gets a warning, and
+    the note says CA's portrait sizes for the copied general's card (what part P1 will render). Never blocks."""
+    import unit_card
+    mu = {r['unit']: r for r in gdb.table('main_units')['rows']}
+    src = mu.get(u.get('clone_from')) or {}
+    if src.get('caste') != 'lord':
+        return
+    mine = next((r for r in rows.get('unit_variants', []) if r.get('unit') == u['key']), None)
+    card = ((mine or {}).get('unit_card') or '').lower()
+    src_card = unit_card.source_card(gdb, u['clone_from'], src.get('land_unit'))
+    sizes = portrait_sizes(files, src_card)
+    if sizes:
+        log.setdefault('notes', []).append(f"portraits of {src_card}: " + ', '.join(
+            f'{f} {w}x{h}' for f, (w, h) in sizes.items()))
+    if card and not any(files.exists(portrait_path(f, card)) for f in PORTRAITS):
+        warns.append(f"{u['key']}: its card {card} has no general's portrait (ui/units/portholes/{card}.png); every "
+                     "general card of the game has one, so the general's portrait may show empty. Portraits for "
+                     "own cards come in a later part; a card picked from the game's general cards has them.")

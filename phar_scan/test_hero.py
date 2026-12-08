@@ -193,8 +193,44 @@ def t_measured():
           len(same) >= 0.95 * len(foot), f'{len(same)} of {len(foot)} (the rest: legendary characters)')
 
 
+class Files:
+    """Fake game files: {path: bytes}."""
+    def __init__(self, d):
+        self.d = d
+
+    def exists(self, p):
+        return p in self.d
+
+    def read(self, p):
+        return self.d[p]
+
+
+def png(w, h):
+    import struct
+    return b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', w, h) + b'\x08\x06\0\0\0'
+
+
+def t_portraits():
+    hc._SIZES.clear()
+    card = 'phar_main_bodyguard_hero_can_bay_axe_average_default'
+    f = Files({f'ui/units/portholes/{card}.png': png(300, 400), f'ui/units/minspec_portholes/{card}.png': png(150, 200)})
+    g = game(); rows = unit_rows(g); rows['unit_variants'][0]['unit_card'] = KEY
+    log, warns = {}, []
+    hc.portrait_check(g, f, spec(), rows, log, warns)
+    check('portraits: CA\'s sizes for the copied general\'s card are noted',
+          any('portholes 300x400' in n and 'minspec_portholes 150x200' in n for n in log.get('notes', [])), str(log))
+    check('portraits: an own card without a portrait warns', len(warns) == 1 and 'portrait' in warns[0], str(warns))
+    rows = unit_rows(g); log, warns = {}, []
+    hc.portrait_check(g, f, spec(), rows, log, warns)
+    check('portraits: the copied general card has them, no warning', warns == [], str(warns))
+    g.t['main_units'][1]['unit'] = 'phar_main_nat_royal_khopesh_guards'
+    rows = unit_rows(g); rows['unit_variants'][0]['unit_card'] = KEY; log, warns = {}, []
+    hc.portrait_check(g, f, spec(clone_from='phar_main_nat_royal_khopesh_guards'), rows, log, warns)
+    check('portraits: a regular unit is left alone', warns == [] and not log, str(warns))
+
+
 if __name__ == '__main__':
-    for t in (t_general, t_both, t_bodyguards_and_default, t_problems, t_big_skeleton, t_measured):
+    for t in (t_general, t_both, t_bodyguards_and_default, t_problems, t_big_skeleton, t_portraits, t_measured):
         t()
     print(f'{sum(RESULTS)} of {len(RESULTS)} passed')
     sys.exit(0 if all(RESULTS) else 1)
