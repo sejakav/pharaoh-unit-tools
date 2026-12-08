@@ -23,6 +23,7 @@ import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
+import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1527,6 +1528,7 @@ class Data:
                         if u.get('kind') == 'change' else f"Unit {u.get('name') or u.get('key')}")
             art_files = {}   # own unit models and textures (unit_art.py), added to the pack's files below
             anim_entries, anim_frgs = [], {}   # the units' own animation tables (separate AI, unit_anim.py)
+            camp_looks, camp_used = {}, set()   # campaign portrait and card: unit key -> card (separate AI, builder general2)
             for u in spec.get('units', []):
                 part = unit_label(u)
                 if u.get('kind') == 'change':
@@ -1571,6 +1573,10 @@ class Data:
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
+                    if ganim.wanted(u):   # the general's own clips (separate AI, builder general2, general_anim.py)
+                        entry, frgs, own = ganim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, warns)
+                        if entry:
+                            anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
                         a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
                         warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
@@ -1599,7 +1605,12 @@ class Data:
                     if getattr(self, '_render_now', None) == u.get('key') and u.get('key') not in getattr(self, '_rendered', {}):
                         render_card()   # the look's Preview renders the unit whatever card it has
                     if u.get('bodyguard_for'):
-                        ch_over[gc.JUNC] += gc.bodyguard_rows(self.gdb, u, u['key'], log)
+                        jrows = gc.bodyguard_rows(self.gdb, u, u['key'], log)
+                        art_files.update(gart.for_bodyguard(self.gdb, ua._Overlay(self.files, art_files), u, rows, jrows, log, warns))   # campaign portrait (separate AI, general2)
+                        camp_used |= {u['key']} if jrows and gart.wanted(u) else set()
+                        ch_over[gc.JUNC] += jrows
+                    if gart.wanted(u):   # for new general types below (separate AI, builder general2)
+                        camp_looks[u['key']] = gart.unit_card_name(u, rows)
                     if 'recruit' in u:
                         if rix is None:
                             rix = self._rix(area_rows, spec.get('areas'))
@@ -1622,6 +1633,9 @@ class Data:
                     log = {}
                     rows, rem, loc = gc.clone_general(self.gdb, self.defs, gspec, {u.get('key') for u in spec.get('units', [])},
                                                       self._campaign_factions(), log, warns)
+                    if camp_looks:   # bodyguards of this mod showing their portrait and card (separate AI, builder general2)
+                        got, gfiles = gart.for_general_type(self.gdb, ua._Overlay(self.files, art_files), rows, camp_looks, log, warns)
+                        camp_used |= got; art_files.update(gfiles)
                     for t, rs in rows.items():
                         all_rows[t] += rs
                     for t, ks in rem.items():
@@ -1632,6 +1646,7 @@ class Data:
                 except uc.Problem as e:
                     probs.append(str(e))
                 mark(f"General type {gspec.get('name') or gspec.get('key')}")
+            gart.unused_warnings(spec.get('units', []), camp_used, warns)   # campaign look no general leads (separate AI, general2)
             bkeys = set()
             for bspec in spec.get('buildings') or []:
                 try:
@@ -2063,6 +2078,24 @@ class Data:
                 lines = [fit] + lines
         return {'slots': slots, 'lines': lines}
 
+    def anim_general(self, key, folder):
+        """The general of a game general's unit: his own animation table, and your clips to his actions by role
+        (separate AI, builder general2, general_anim.py): {general, table, skeleton, slots, lines}."""
+        with self.lock:
+            m = next((r for r in self.gdb.table('main_units')['rows'] if r['unit'] == key), None)
+            if not m or m.get('caste') != 'lord':
+                raise uc.Problem(f'animations: {key} is not a general\'s unit')
+            lu = next((r for r in self.gdb.table('land_units')['rows'] if r['key'] == m['land_unit']), {})
+            if any(lu.get(f) for f in ('mount', 'engine', 'articulated_record')):
+                raise uc.Problem(f'animations: {key} is a general on a chariot or a mount; only a general on foot can get clips of his own for now')
+            pers, table = ganim.general_table(self.gdb, lu)
+            t = self._anim_tables()
+            if table not in t.entries:
+                raise uc.Problem(f"animations: the general's table {table or '(none)'} is not in the game's animation tables")
+            slots, lines = ganim.autofill(t, table, folder) if folder else ({}, [])
+            return {'general': pers['key'], 'table': table, 'skeleton': t.entries[table]['skeleton'], 'slots': slots,
+                    'lines': lines, 'actions': len(t.actions(table))}
+
     def anim_clips(self, folder):
         """The unit's own clips in a folder the Unit Bridge add-on wrote (separate AI, step B1)."""
         return uanim.own_clips(folder)
@@ -2233,6 +2266,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, DATA_OBJ.anim_autofill(q['key'], q.get('dir', '')))
                 except uc.Problem as exc:
                     return self._send(200, {'error': plain_errors.explain(str(exc))})   # A5: plain words
+            if u.path == '/api/anim/general':   # the general's own clips (separate AI, builder general2)
+                try:
+                    return self._send(200, DATA_OBJ.anim_general(q['key'], q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/anim/clips':   # your own clips from Blender (separate AI)
                 try:
                     return self._send(200, DATA_OBJ.anim_clips(q.get('dir', '')))
