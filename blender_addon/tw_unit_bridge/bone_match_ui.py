@@ -9,7 +9,7 @@ Retarget included.
 import json
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
+from bpy.props import EnumProperty, FloatProperty, StringProperty
 
 from .core import bone_matcher, profile_loader
 
@@ -123,16 +123,23 @@ def _fill_list(props, prof):
 
 def draw_status(layout, context, props):
     """The status line under Source Rig, and the question when the match is unsure."""
+    try:
+        _draw_status(layout, context, props)
+    except Exception as exc:   # never break the panel
+        layout.label(text=f"Couldn't check the bones: {exc}", icon="ERROR")
+
+
+def _draw_status(layout, context, props):
     src = props.source_armature
     if src is None or props.custom_skeleton_map:
         return
     from . import _profile
     try:
-        prof, err = current(props, _profile(props))
-    except FileNotFoundError as exc:
-        prof, err = None, str(exc)
+        prof, _err = current(props, _profile(props))
+    except FileNotFoundError:
+        prof = None
     if prof is None:
-        layout.label(text="Couldn't recognise this rig's bones", icon="ERROR")
+        layout.label(text="Couldn't recognise this rig's bones (Auto-Align says why)", icon="ERROR")
         return
     text, icon = bone_matcher.describe(src, prof)
     layout.label(text=text, icon=icon)

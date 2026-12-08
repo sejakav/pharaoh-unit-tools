@@ -769,6 +769,7 @@ def make_profile(base_profile: dict, res: MatchResult, source_name: str) -> dict
     p["merge_weights"] = {conv(k): v for k, v in base_profile.get("merge_weights", {}).items()
                           if conv(k) and conv(k) not in p["direct_map"]}
     p.pop("collapse_weights_into", None)
+    p.pop("_bone_match_user", None)
     p["root_motion"] = dict(base_profile.get("root_motion", {}), source_hips=res.slots.get("Hips", "Hips"))
     p["_auto_match"] = {"written_by": "a separate AI's bone matcher (D7)", "confidence": round(res.overall, 2),
                         "asked": res.ask_user, "up": res.up, "notes": list(res.notes),

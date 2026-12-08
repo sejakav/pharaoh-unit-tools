@@ -1128,7 +1128,7 @@ def c_other_sources(name):
             and "automatically" in c.get("bones", "") and (GAME != "PHARAOH" or c.get("anim"))
         log("PASS" if ok else "FAIL", name + " (BVH batch)",
             f"{c.get('clip')}: {c.get('status')} {c.get('reason', '')}, {c.get('frames')} frames (the FBX gave {k_end + 1}); "
-            f"'{c.get('bones')}'" + (f"; .anim written" if c.get("anim") else ""))
+            f"'{c.get('bones')}'" + ("; .anim written" if c.get("anim") else ""))
 
     # (c) Blender's Rigify human metarig, an arm and a leg posed
     rigify_was_on = addon_utils.check("rigify")[1]
