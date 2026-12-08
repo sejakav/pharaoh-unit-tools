@@ -5,6 +5,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerPro
 from mathutils import Vector
 
 from . import bone_match_ui   # D7: other animation sources (separate AI)
+from . import library_ui   # A3: the shared library folder (separate AI, builder ux)
 from .bridge import ae_bridge
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 
@@ -199,6 +200,20 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     )
 
     export_name: StringProperty(name="Export Name", default="custom_unit")
+    # A3 (added by a separate AI, builder ux): exports go into one library folder the unit editor lists
+    save_to_library: BoolProperty(
+        name="Save in Library",
+        description="Save each unit and clip set in a folder of its own in the library (<Output Folder>/library, or the "
+                    "Library Folder in the add-on's preferences), where the unit editor lists them. Off: the old "
+                    "<Output Folder>/textures and <Output Folder>/anims/pharaoh",
+        default=True,
+    )
+    clip_set_name: StringProperty(
+        name="Clip Set Name",
+        description="The library folder Export Pharaoh Animation and Batch Retarget write .anim files to. Empty: the "
+                    "Mixamo Clips Folder's name, else my_clips",
+        default="",
+    )
     export_include_anims: BoolProperty(name="Include Active Animation", default=False)
     open_folder_after: BoolProperty(name="Open Folder After Export", default=False)
     texture_size: EnumProperty(
@@ -532,12 +547,15 @@ class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
                 tw_fps=_fps(props), weapon_set=props.weapon_set,
                 write_anims=props.batch_write_anims and props.game == "PHARAOH",
                 attacks_return=props.attacks_return,
+                anim_dir=library_ui.clip_dir(props),   # A3 (separate AI): the library's clip set folder
             )
         except (FileNotFoundError, profile_loader.BoneMapError) as exc:
             return self.fail(exc)
         ok = [r for r in results if r["status"] == "OK"]
         bad = [r for r in results if r["status"] != "OK"]
         msg = f"Exported {len(ok)}/{len(results)} clip(s) to {_out_dir(props) / 'anims'}."
+        if props.batch_write_anims and props.game == "PHARAOH":   # A3 (separate AI): where the game's clips went
+            msg = msg[:-1] + f"; .anim files and clips.json in {library_ui.clip_dir(props)}."
         if bad:
             msg += f" {bad[0]['clip']}: {bad[0].get('reason', bad[0]['status'])}"
         notes = next((r["prop_notes"] for r in ok if r.get("prop_notes")), [])
@@ -557,7 +575,8 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
     bl_idname = "tw_bridge.export_pharaoh_anim"
     bl_label = "Export Pharaoh Animation"
     bl_description = ("Write the TW rig's active action as the game's own animation file (.anim, humanoid01, 20 FPS) "
-                      "to <Output Folder>/anims/pharaoh, and add it to clips.json for the unit editor's section 10")
+                      "to the library (library/<Clip Set Name>; Save in Library off: <Output Folder>/anims/pharaoh), "
+                      "and add it to clips.json for the unit editor's section 10")
 
     def execute(self, context):
         props = context.scene.tw_bridge
@@ -569,7 +588,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         if not props.output_dir:
             self.report({"ERROR"}, "Set an Output Folder first.")
             return {"CANCELLED"}
-        folder = _out_dir(props) / "anims" / "pharaoh"
+        folder = library_ui.clip_dir(props)   # A3 (separate AI): library/<clip set>, or anims/pharaoh
         folder.mkdir(parents=True, exist_ok=True)
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
@@ -743,7 +762,8 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
     """Added by a separate AI (v0.5.4): textures, model and far-away stand-in in one go, without AssetEditor."""
     bl_idname = "tw_bridge.export_pharaoh_unit"
     bl_label = "Export Pharaoh Unit"
-    bl_description = ("Write everything Section 7 of the unit editor needs to <Output Folder>/textures: the textures, "
+    bl_description = ("Write everything Section 7 of the unit editor needs to the library (library/<Export Name>; "
+                      "Save in Library off: <Output Folder>/textures): the textures, "
                       "the model (.rigid_model_v2, 4 LODs like CA's soldiers) and a far-away stand-in model. "
                       "No AssetEditor step")
     bl_options = {"REGISTER"}
@@ -767,7 +787,7 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
             return {"CANCELLED"}
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        out = _out_dir(props) / "textures"
+        out = library_ui.unit_dir(props)   # A3 (separate AI): library/<Export Name>, or textures
         stem = gltf_exporter.safe_stem(props.export_name)
         try:
             results, manifest = pharaoh_textures.export_pharaoh_textures(
@@ -820,7 +840,7 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
             return {"CANCELLED"}
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        out = _out_dir(props) / "textures"
+        out = library_ui.unit_dir(props)   # A3 (separate AI): library/<Export Name>, or textures
         stem = gltf_exporter.safe_stem(props.export_name)
         skel = _skeleton_name(context, props)
         groups = {}
@@ -910,7 +930,7 @@ class TWBRIDGE_OT_check_detail_levels(bpy.types.Operator):
 
     def execute(self, context):
         props = context.scene.tw_bridge
-        out = _out_dir(props) / "textures"
+        out = library_ui.unit_dir(props)   # A3 (separate AI): library/<Export Name>, or textures
         stem = gltf_exporter.safe_stem(props.export_name)
         mode = props.export_part
         wanted = out / (f"{stem}_parts.json" if mode == "PARTS" else f"{stem}.rigid_model_v2")
@@ -1188,7 +1208,8 @@ class TWBRIDGE_OT_export_pharaoh_textures(bpy.types.Operator):
     bl_idname = "tw_bridge.export_pharaoh_textures"
     bl_label = "Export Pharaoh Textures"
     bl_description = ("Write the selected meshes' materials as Pharaoh's four textures (_diffuse, _specular, _normal, "
-                      "_mask .dds) to <Output Folder>/textures, named after Export Name, plus <name>_parts.json for the unit editor")
+                      "_mask .dds) to library/<Export Name> (Save in Library off: <Output Folder>/textures), named after "
+                      "Export Name, plus <name>_parts.json for the unit editor")
 
     def execute(self, context):
         props = context.scene.tw_bridge
@@ -1202,7 +1223,7 @@ class TWBRIDGE_OT_export_pharaoh_textures(bpy.types.Operator):
             return {"CANCELLED"}
         try:
             results, manifest = pharaoh_textures.export_pharaoh_textures(
-                meshes, _out_dir(props) / "textures", props.export_name,
+                meshes, library_ui.unit_dir(props), props.export_name,   # A3 (separate AI)
                 size=int(props.texture_size), mask_image=props.faction_mask)
         except Exception as exc:
             self.report({"ERROR"}, f"Texture export failed: {exc}")
@@ -1214,7 +1235,7 @@ class TWBRIDGE_OT_export_pharaoh_textures(bpy.types.Operator):
                 item.severity, item.obj_name, item.message = "WARNING", res.material, w
         n_warn = sum(len(r.warnings) for r in results)
         msg = (f"Wrote {sum(len(r.files) for r in results)} textures for {len(results)} material(s) at "
-               f"{results[0].size}px to {_out_dir(props) / 'textures'}")
+               f"{results[0].size}px to {library_ui.unit_dir(props)}")
         msg += f", with {manifest.name} (which part wears which set)"
         self.report({"WARNING"} if n_warn else {"INFO"}, msg + (f"; {n_warn} warning(s) listed in the panel" if n_warn else "."))
         return {"FINISHED"}
@@ -1287,6 +1308,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
             row.operator("tw_bridge.guess_impacts", text="Guess", icon="MARKER")   # v0.7 (D3)
             row.prop(props, "attacks_return", text="Attacks Return")
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
+            library_ui.draw_anim(box, props)   # A3 (separate AI): which clip set in the library
 
         box = layout.box()
         box.label(text="Batch: folder -> one .glb per clip", icon="FILE_FOLDER")
@@ -1306,6 +1328,7 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         layout, props = self.layout, context.scene.tw_bridge
         box = layout.box()
         box.prop(props, "output_dir")
+        library_ui.draw_export(box, props)   # A3 (separate AI)
         markers = gltf_exporter.scene_markers(context)
         if markers:
             box.label(text=f"Skeleton marker: {markers[0].name}" + (f" (+{len(markers) - 1} more)" if len(markers) > 1 else ""), icon="CHECKMARK")
@@ -1401,6 +1424,7 @@ CLASSES = (
     TWPartSettings,
     TWBridgeIssueItem,
     *bone_match_ui.CLASSES,
+    *library_ui.CLASSES,   # A3/A11 (separate AI): the add-on's preferences
     TWBridgeSettings,
     TWBRIDGE_OT_validate,
     TWBRIDGE_OT_fix_weights,

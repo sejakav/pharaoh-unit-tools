@@ -16,6 +16,7 @@ import unit_card as ucard   # unit cards (added by a separate AI, see unit_card.
 import unit_card_render as ucr   # cards rendered from the unit in Blender (same)
 import unit_look as ulook   # a unit's look mixed from the game's parts (same)
 import unit_anim as uanim   # a unit's own animation table (same)
+import game_state, plain_errors, editor_control, unit_library as ulib   # A5 safer building, A3 library (separate AI, builder ux)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1918,6 +1919,13 @@ class Data:
             if capture is not None:
                 capture['rows'] = all_rows
             res = {'ok': not probs, 'problems': probs, 'warnings': sorted(set(warns)), 'log': logs}
+            if build and not probs:   # A5 (separate AI, builder ux): never write a pack while the game runs
+                running, names, why = game_state.game_running(GAME)
+                if running:
+                    probs.append(game_state.RUNNING_MESSAGE.format(names=', '.join(names)))
+                    res['ok'] = False
+                elif running is None:
+                    res['warnings'].append(why[0].upper() + why[1:] + '. If the game is open, close it and build again.')
             if build and not probs:
                 path = os.path.join(DATA, mod + '.pack')
                 try:
@@ -1927,6 +1935,7 @@ class Data:
                     json.dump(saved_spec, open(os.path.join(SPECS, mod + '.json'), 'w', encoding='utf-8'), indent=1)
                 except (uc.Problem, OSError) as e:
                     res['ok'] = False; res['problems'] = [f'Pack not written: {e}']
+            res['problems'] = [plain_errors.explain(p) for p in res['problems']]   # A5 (separate AI): plain words
             return res
 
     # ---- unit cards (added by a separate AI, see unit_card.py) ----
@@ -2174,11 +2183,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.area(q['key']))
             if u.path == '/api/open':
                 return self._send(200, DATA_OBJ.open_spec(q['name']))
+            # ---- A5 / A3 (separate AI, builder ux): restart handshake, the shared library folder ----
+            if u.path == '/api/ping':
+                return self._send(200, {'editor': editor_control.WHO})
+            if u.path == '/api/library':
+                if self.headers.get('Host', '').split(':')[0] not in ('127.0.0.1', 'localhost'):
+                    return self._send(403, {'error': 'local use only'})
+                return self._send(200, ulib.listing(OUT, q.get('dir') or None))
             return self._send(404, {'error': 'not found'})
         except uc.Problem as e:
-            return self._send(400, {'error': str(e)})
+            return self._send(400, {'error': plain_errors.explain(str(e))})   # A5 (separate AI): plain words
         except Exception as e:
-            traceback.print_exc(); return self._send(500, {'error': f'{type(e).__name__}: {e}'})
+            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}')})
 
     def do_POST(self):
         try:
@@ -2219,18 +2235,56 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.art_check(body))
             if self.path == '/api/save':
                 return self._send(200, DATA_OBJ.save(body))
+            # ---- A5 / A3 (separate AI, builder ux) ----
+            if self.path == '/api/library':
+                try:
+                    ulib.set_library(OUT, body.get('folder', ''))
+                except ValueError as e:
+                    raise uc.Problem(f'Library folder: {e}')
+                return self._send(200, ulib.listing(OUT))
+            if self.path == '/api/shutdown':
+                if not TOKEN or body.get('token') != TOKEN:
+                    return self._send(403, {'error': 'wrong token'})
+                if DATA_OBJ:
+                    DATA_OBJ.lock.acquire(timeout=120)   # let a running build finish; none starts after this
+                self._send(200, {'stopping': True})
+                print('Another editor is taking over this port (Restart editor for an open page.bat). Stopping.')
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return None
             return self._send(404, {'error': 'not found'})
         except uc.Problem as e:
-            return self._send(400, {'error': str(e)})
+            return self._send(400, {'error': plain_errors.explain(str(e))})   # A5 (separate AI): plain words
         except Exception as e:
-            traceback.print_exc(); return self._send(500, {'error': f'{type(e).__name__}: {e}'})
+            traceback.print_exc(); return self._send(500, {'error': plain_errors.explain(f'{type(e).__name__}: {e}')})
 
 
-def main(open_browser=True, port=None):
-    """Runs on the port given, else on the one it used last time (so a page left open reconnects), else any."""
-    global DATA_OBJ
-    DATA_OBJ = Data()
+def main(open_browser=True, port=None, restart=False):
+    """Runs on the port given, else on the one it used last time (so a page left open reconnects), else any.
+    restart (A5, separate AI, builder ux): first stop an editor still running on the remembered port, then take it."""
+    global DATA_OBJ, TOKEN
+    missing = plain_errors.startup_checks(HERE, GAME, SCHEMA, AK_DB, os.path.join(OUT, 'requirements_profile.json'))
+    if missing:   # A5: say what is missing in plain words, not with a traceback
+        print('\nThe editor can\'t start yet:\n\n' + '\n\n'.join('- ' + m for m in missing) + '\n')
+        raise SystemExit(1)
     pf = os.path.join(OUT, 'editor_port.txt')
+    try:   # read the game first: an editor still running keeps serving the page meanwhile
+        DATA_OBJ = Data()
+    except Exception as e:
+        msg = plain_errors.startup_problem(e, HERE, GAME)
+        if msg is None:
+            raise
+        print('\nThe editor can\'t start: ' + msg + '\n')
+        raise SystemExit(1)
+    if restart:
+        port = port or editor_control.remembered_port(OUT)
+        if port:
+            ok, msg = editor_control.stop(port, editor_control.read_token(OUT))
+            print(('' if ok else 'Could not restart on the same port: ') + msg[0].upper() + msg[1:] + '.')
+            if not ok:
+                raise SystemExit(1)
+        else:
+            print('No earlier editor port is remembered; starting on a new one.')
+            open_browser = True
     tries = [port] if port else []
     try:
         tries.append(int(open(pf).read().strip()))
@@ -2243,6 +2297,7 @@ def main(open_browser=True, port=None):
         except OSError:
             continue
     open(pf, 'w').write(str(srv.server_address[1]))
+    TOKEN = editor_control.new_token(OUT)   # A5: only Restart editor for an open page.bat can stop this editor
     url = f'http://127.0.0.1:{srv.server_address[1]}/'
     print(f'Unit editor running at {url}  (close this window to stop it)')
     if open_browser:
@@ -2250,6 +2305,10 @@ def main(open_browser=True, port=None):
     srv.serve_forever()
 
 
+TOKEN = ''
+
+
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if a.isdigit()]
-    main(open_browser='--no-browser' not in sys.argv, port=int(args[0]) if args else None)
+    main(open_browser='--no-browser' not in sys.argv and '--restart' not in sys.argv,
+         port=int(args[0]) if args else None, restart='--restart' in sys.argv)
