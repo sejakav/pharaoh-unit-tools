@@ -61,8 +61,8 @@ hr1_warhorse pairs them (42/43/53/54/128, 482-486, 505-511, 530, 230-261); alter
   - CA's length and frame count, and CA's animroot on every frame (the horse's path, so rider and horse stay paired);
   - CA's hips (translation and rotation) and CA's legs and kilt bones (upperleg, lowerleg, foot, toe, skirt_*): the
     hips stay in the saddle and the feet in the stirrups;
-  - your upper body (spine and everything above, arms, head, cape), stretched in time to CA's length, turned so it
-    keeps its own lean relative to the hips (spine_0' = CA hips^-1 x your hips x your spine_0);
+  - your upper body (spine and everything above, arms, head, cape), stretched in time to CA's length, upright as you
+    made it and rocking with CA's hips about their average (see the build notes);
   - your weapon bones (be_prop_*) re-attached to the hand that held them (clips.json weapon bones, else the nearer
     hand, else the hips), so the lance stays in the hand.
   - The timing file is CA's, retimed as today (B2): blows at your blow times scaled to CA's length. Speed matching (A1)
@@ -100,3 +100,17 @@ order of alternatives in every rider slot, own clips replace all alternatives on
 far-away horsemen look wrong with our man stand-in, keep CA's (a one-line change); (3) a model made for standing may
 poke through the horse at the thighs (CA's seat spreads the legs): look in game; (4) only 7 of CA's rider clips
 were measured here (no horse clips; horse lengths taken to equal the paired rider clips, as AssetEditor does).
+
+## Build notes (same builder, after the code)
+- **Upper body rule changed while building.** Keeping the torso's lean against CA's hips (the first idea) tilts it
+  with CA's seated pelvis, which CA's own spine compensates for: the rider leaned back. Now spine_0 under CA's hips is
+  CA_mean^-1 x your hips x your spine_0, so the torso keeps your clip's lean against the ground and rocks with CA's
+  hips about their average (measured: the head turns at most 7 deg from yours in the walk, 16 deg in the charge,
+  26 deg in the leaping attack). The add-on's fixed seat uses the same rule with no rocking.
+- CA's clips leave many translations out (spine, arms, upper kilt bones); the seat reads them with humanoid01's bind
+  pose (humanoid01_bind.json) so the copied kilt bones keep their length.
+- Seating happens only where the replaced CA clip sits (hips 1.2 m or more above its animroot), so a rider table's
+  on-foot rows and mount/dismount clips are filled as before. Own clips in rider slots get `_slot<N>` file names (one
+  clip seated on two CA clips makes two files).
+- The far-away stand-in follows section 7 as for foot units (yours, or none); see risk 2.
+- Not built: a saddle marker in Blender's preview; the editor's clip previews (A4) show the seated rider without a horse.

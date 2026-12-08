@@ -162,7 +162,8 @@ def make_animations(context, props) -> tuple[str, list[str]]:
             auto_detect_in_place=props.batch_auto_in_place, default_in_place=props.in_place_anim,
             match_rest_pose=props.match_rest_pose, props_follow_hands=props.props_follow_hands,
             game_skeleton=props.game_skeleton, include_meshes=props.batch_include_mesh, tw_fps=_fps(props),
-            weapon_set=props.weapon_set, write_anims=props.game == "PHARAOH", attacks_return=props.attacks_return)
+            weapon_set=props.weapon_set, write_anims=props.game == "PHARAOH", attacks_return=props.attacks_return,
+            seat="rider" if getattr(props, "clip_kind", "FOOT") == "RIDER" else None)   # D10 P2b (separate AI "cavalry")
     except Exception as exc:
         raise _Stop(f"Stopped while retargeting: {exc}") from None
     ok = [r for r in results if r["status"] == "OK"]

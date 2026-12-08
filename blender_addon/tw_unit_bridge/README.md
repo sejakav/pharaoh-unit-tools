@@ -325,6 +325,25 @@ be_prop_2 along the forearm instead:
 
 The CA grip is still in the list for clips made with CA's hold.
 
+## Horsemen: rider clips (added by a separate AI, builder "cavalry", roadmap D10 P2)
+
+A copied CA horsemen unit can wear your model (section 7 of the unit editor; the horse stays CA's) and play your
+own rider clips. A rider's clip is not a foot clip: in CA's rider clips the root carries the horse's whole path
+(walk 1.3 m/s to gallop 9.6 m/s) and the hips sit 1.5-1.7 m up in the saddle with the legs in the stirrups.
+
+- **Clip is for** (panel 2, above Export Pharaoh Animation): **Foot soldier** (the default, as before) or **Rider (sits
+  on a horse)**. Rider writes the clip seated: no travel, the hips at 1.66 m and the thighs, shins, feet and kilt in
+  the seat measured on CA's rider walk (core/rider.py, numbers only), your upper body upright as you made it, and
+  every weapon bone kept where it was against the hand (or body part) holding it. `clips.json` marks it
+  `"seat": "rider"` and keeps its role (walk, attack...) though it doesn't travel. Batch Retarget and Make
+  Animations from Folder honour it too.
+- The unit editor (section 10 of a horsemen unit) then seats every clip put in a rider action on the CA rider clip it
+  replaces: CA's length and path (so rider and horse stay paired), CA's hips and legs frame by frame, your upper body
+  stretched to fit. Use my clips fills the rider actions by role; deaths stay CA's.
+- Check 33 tests the seated export (animroot still, hips at the saddle on every frame, legs in the seat, upper body
+  and weapon bones unchanged against the body, clips.json). The editor's side: `py test_rider.py` in phar_scan.
+- Not yet tested in game. Your own horses, and clips for the horse, are not part of this.
+
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 
 A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks

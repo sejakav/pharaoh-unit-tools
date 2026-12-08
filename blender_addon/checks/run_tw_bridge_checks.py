@@ -2631,6 +2631,96 @@ def c_missile2(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+@check("33 rider clips (Clip is for: Rider)")
+def c_rider(name):
+    """Added by a separate AI (builder "cavalry", roadmap D10 P2b, docs/designs/cavalry.md). A Mixamo walk exported
+    with "Clip is for: Rider" is written seated: the animroot stays at the origin (no travel), the hips sit at the
+    saddle height measured on CA's rider walk (1.66 m) on every frame, the thighs, shins and kilt hold CA's seat, the
+    upper body keeps the lean it has in the foot export, and every weapon bone stays where it was against the body
+    part holding it. clips.json marks it seat "rider" and keeps its role (walk) though it doesn't travel. A Foot
+    soldier export of the same clip is the plain walk, as before. (The editor's part, putting a rider clip on the
+    CA rider clip's path, is tested in phar_scan/test_rider.py.)"""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Quaternion
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    rd = importlib.import_module(ADDON + ".core.rider")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+    t0 = time.time()
+
+    def export(stem, kind):
+        p.clip_kind = kind
+        act.name = stem + "_TW"
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        return r, listed.get(stem + ".anim") or {}, ae.read_anim((folder / (stem + ".anim")).read_bytes())
+    r1, foot, fa = export("check_rider_walk_foot", "FOOT")
+    r2, ride, ra = export("check_rider_walk_seated", "RIDER")
+    p.clip_kind = "FOOT"
+    problems = []
+    if r1 != {"FINISHED"} or r2 != {"FINISHED"}:
+        problems.append(f"export {r1} {r2}")
+    names = [n for n, _p in ra["bones"]]
+    par = [pp for _n, pp in ra["bones"]]
+
+    def q(v):
+        return Quaternion((v[3], v[0], v[1], v[2]))
+
+    def under(fr, bone):   # (position, rotation) relative to the animroot
+        chain, i = [], names.index(bone)
+        while i > 0:
+            chain.append(i)
+            i = par[i]
+        P, R = Vector((0, 0, 0)), Quaternion()
+        for i in reversed(chain):
+            P, R = P + R @ Vector(fr[i][0]), R @ q(fr[i][1])
+        return P, R
+    root_off = max(Vector(fr[0][0]).length + (1 - abs(q(fr[0][1]).w)) for fr in ra["frames"])
+    hips = [fr[names.index("root")][0][1] for fr in ra["frames"]]
+    legs = max(1 - abs(q(fr[names.index(b)][1]).dot(q(rd.SEAT_ROT[b]))) for fr in ra["frames"]
+               for b in ("upperleg_left", "upperleg_right", "lowerleg_left", "skirt_back_0"))
+    lean = max(1 - abs(under(f, "spine_0")[1].dot(under(g, "spine_0")[1])) for f, g in zip(ra["frames"], fa["frames"]))
+    travel_foot = (Vector(fa["frames"][-1][0][0]) - Vector(fa["frames"][0][0][0])).length
+    prop_cm = 0.0
+    for b in [n for n in names if n.startswith("be_prop_")]:
+        i = names.index(b)
+        best = min(max(((under(f, a)[1].inverted() @ (Vector(f[i][0]) - under(f, a)[0]))
+                        - (under(g, a)[1].inverted() @ (Vector(g[i][0]) - under(g, a)[0]))).length
+                       for f, g in zip(ra["frames"], fa["frames"])) for a in rd.ANCHORS if a in names)
+        prop_cm = max(prop_cm, best * 100)
+    if root_off > 1e-4:
+        problems.append(f"the animroot moves or turns ({root_off:.5f})")
+    if not all(abs(h - rd.SEAT_HIPS[0][1]) < 0.02 for h in hips):
+        problems.append(f"hips at {min(hips):.3f}-{max(hips):.3f} m, not {rd.SEAT_HIPS[0][1]} m")
+    if legs > 1e-4:
+        problems.append(f"legs off the seat pose ({legs:.5f})")
+    if lean > 1e-3:
+        problems.append(f"the upper body's lean changed ({lean:.5f})")
+    if prop_cm > 1.0:
+        problems.append(f"a weapon bone moved {prop_cm:.1f} cm against the hand holding it")
+    if ride.get("seat") != "rider" or ride.get("role") != "walk" or ride.get("direction") != "still":
+        problems.append(f"clips.json rider entry {({k: ride.get(k) for k in ('seat', 'role', 'direction')})}")
+    if foot.get("seat") or foot.get("role") != "walk" or travel_foot < 0.5 or len(fa["frames"]) != len(ra["frames"]):
+        problems.append(f"foot export: seat {foot.get('seat')} role {foot.get('role')} travel {travel_foot:.2f} m")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; foot walk travels {travel_foot:.2f} m; rider walk: animroot still, hips "
+        f"{min(hips):.3f}-{max(hips):.3f} m, legs in CA's seat, upper body as made (worst {lean:.1e}), weapon bones "
+        f"within {prop_cm:.2f} cm of their hands, clips.json seat {ride.get('seat')}, role {ride.get('role')}"
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
