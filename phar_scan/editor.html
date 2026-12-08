@@ -848,7 +848,7 @@ function horseHtml(u, d) {
   const rigHow = (p, skf) => p.builtin_rig === false ? `Add Rig from Skeleton File with ${esc(skf)} (the add-on has no built-in ${esc(p.noun || one)} rig yet)`
     : `${Rig(p.noun || one)} (or Add Rig from Skeleton File with ${esc(skf)})`;
   const copied = HP ? `<div class="msg ${HP.error ? 'bad' : 'good'}">${HP.error ? esc(HP.error) :
-      `Copied ${HP.files} files to ${esc(HP.folder)}. In Blender: ${rigHow(HP, HP.skeleton)}, then Import CA Model with parts.json.${(HP.clips || []).length ? ` Also ${HP.clips.length} of CA's horse clips in its clips folder, for Import CA Horse Clip.` : ''}`}</div>` : '';
+      `Copied ${HP.files} files to ${esc(HP.folder)}. In Blender: ${rigHow(HP, HP.skeleton)}, then Import CA Model with parts.json.${(HP.clips || []).length ? ` Also ${HP.clips.length} of CA's ${esc(HP.noun || one)} clips in its clips folder, for Import CA ${esc(cap1(HP.noun || one))} Clip.` : ''}`}</div>` : '';
   if (!own.can) return `<div class="hint">Mount: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
   const sel = `<div class="row"><label>Mount</label><select data-horse="1">
       <option value="ca" ${mine ? '' : 'selected'}>CA's (look ${esc(h.look || '?')})</option>
@@ -898,24 +898,27 @@ function wireHorse(u) {
 // walk, trot, canter, gallop, charge and attacks by role; each clip keeps the length and path of the CA clip it
 // replaces (riders and chariots are paired with them frame for frame). Spec: u.horse_anim = {clips, slots}.
 const HORSEAFILL = {};
+const cap1 = w => w[0].toUpperCase() + w.slice(1);   // round 9 (separate AI, beastclips): horse -> Horse, ox -> Ox
 function horseClipsHtml(u, d) {
   const c = d.horse && d.horse.clips; if (!c) return '';
-  if (!c.can) return `<div class="hint">Horse clips: CA's${c.why ? ' (' + esc(c.why) + ')' : ''}.</div>`;
+  // round 9 (separate AI, builder "beastclips", docs/designs/beastclips.md): oxen and camels too, in their own words
+  const one = c.one || 'horse', One = cap1(one), horse = one === 'horse';
+  if (!c.can) return `<div class="hint">${One} clips: CA's${c.why ? ' (' + esc(c.why) + ')' : ''}.</div>`;
   const a = u.horse_anim, own = !!a;
-  const sel = `<div class="row"><label>Horse clips</label><select data-horseanim="1">
+  const sel = `<div class="row"><label>${One} clips</label><select data-horseanim="1">
       <option value="ca" ${own ? '' : 'selected'}>CA's (${esc(c.table)})</option>
       <option value="own" ${own ? 'selected' : ''}>your clips…</option></select></div>`;
   if (!own) return sel;
   const n = Object.keys(a.slots || {}).length, lines = HORSEAFILL[u.key];
   const lib = libPick('clips', a.clips || '').replace('data-lib="clips"', 'data-horsealib="1"');
   return sel + `<div style="margin-left:20px">${lib}
-    <div class="row"><label title="A folder the Unit Bridge add-on wrote horse clips into (Who moves: Horse on the horse rig)">Clips</label>
-      <input type="text" data-horseadir="1" value="${esc(a.clips || '')}" placeholder="e.g. C:\\TWTest\\library\\my_horse_clips" style="flex:1">
-      <button data-horseafill="1" ${a.clips ? '' : 'disabled'} title="Puts your horse clips in the horse's actions by role: ${esc((c.roles || []).join(', '))}">Use my clips</button></div>
-    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of the horse's actions play your clips.` : 'Press Use my clips.'}</div>
-    <div class="hint">The horses get their own animation table (a copy of CA's ${esc(c.table)}). Each of your clips keeps the length and
+    <div class="row"><label title="A folder the Unit Bridge add-on wrote ${one} clips into (Who moves: ${horse ? 'Horse on the horse rig' : 'Horse, ox or camel on the ' + one + ' rig'})">Clips</label>
+      <input type="text" data-horseadir="1" value="${esc(a.clips || '')}" placeholder="e.g. C:\\TWTest\\library\\my_${one}_clips" style="flex:1">
+      <button data-horseafill="1" ${a.clips ? '' : 'disabled'} title="Puts your ${one} clips in the ${one}'s actions by role: ${esc((c.roles || []).join(', '))}">Use my clips</button></div>
+    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of the ${one}'s actions play your clips.` : 'Press Use my clips.'}</div>
+    <div class="hint">The ${horse ? 'horses get' : one === 'ox' ? 'oxen get' : 'camels get'} their own animation table (a copy of CA's ${esc(c.table)}). Each of your clips keeps the length and
       path of the CA clip it replaces, because ${d.kind === 'cavalry' ? "the rider's clips are" : 'the chariot is'} paired with it frame for frame; deaths stay CA's.
-      In Blender: Copy CA's horse for Blender, Add Pharaoh Horse Rig, Import CA Horse Clip (from its clips folder), edit, Export Pharaoh Animation with Who moves: Horse.
+      In Blender: Copy CA's ${horse ? 'horse' : 'mount'} for Blender, Add Pharaoh ${One} Rig, Import CA ${One} Clip (from its clips folder), edit, Export Pharaoh Animation with Who moves: ${horse ? 'Horse' : 'Horse, ox or camel'}.
       Not yet tested in game.</div></div>`;
 }
 function wireHorseClips(u) {

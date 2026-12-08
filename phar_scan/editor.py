@@ -2234,7 +2234,8 @@ class Data:
             c = d['horse'].get('clips') or {}
             if not c.get('can'):
                 raise uc.Problem(f"horse clips: {c.get('why') or 'this unit has no horses'}")
-            slots, lines = uhanim.autofill(tables, c['table'].lower(), uanim.own_clips(folder)['clips'])
+            slots, lines = uhanim.autofill(tables, c['table'].lower(), uanim.own_clips(folder)['clips'],
+                                           c.get('skeleton') or uhanim.SKELETON)   # round 9 (separate AI "beastclips"): oxen and camels
         return {'slots': slots, 'lines': lines, 'table': c['table']}
 
     def chariot_body(self, key):   # the chariot's model, skeleton and detail levels, read-only (separate AI "chariotbody", D10 P3)
