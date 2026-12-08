@@ -35,6 +35,7 @@ import unit_creator as uc
 import anim_meta
 import unit_missile   # D6 missile units (separate AI): the shooting actions and fire-clip timing
 import unit_rider     # D10 P2b cavalry (separate AI, builder "cavalry"): rider clips seated on CA's
+import unit_horsearcher   # round 8 (separate AI, builder "horsearcher"): riders that shoot
 
 TABLES = 'animations/animation_tables/animation_tables.animpack'
 GENERATED = {}          # table key -> .frg bytes built this run (the card renderer finds the stand pose there)
@@ -170,6 +171,7 @@ class Tables:
             cat, label = unit_missile.shooting(slot, names[0], cat, label)   # D6 (separate AI): Shooting
             if '_rider' in names[0].lower():   # D10 P2b (separate AI "cavalry"): a horseman's rider actions
                 label, cat = unit_rider.action(slot, names[0], CATEGORY_ORDER, JUMP_ATTACK)
+            label, cat = unit_horsearcher.action(slot, label, cat, self.entries.get(key.lower(), {}).get('mount'))   # round 8 (separate AI "horsearcher")
             out.append({'slot': slot, 'label': label, 'category': cat, 'count': len(rs), 'clips': names[:4]})
         return out
 
@@ -276,7 +278,9 @@ def anim_head(b):
     ver, _one, fps = struct.unpack_from('<IIf', b, 0)
     n = struct.unpack_from('<h', b, 12)[0]
     skel = b[14:14 + n].decode('latin-1')
-    secs = struct.unpack_from('<f', b, 14 + n + 4)[0]
+    # round 8 (separate AI "horsearcher"): CA's version 5 clips (15 of CA's rider clips read from the game, e.g. the
+    # horse archer's fire left) have no list of strings before the length, as tw_anim.read reads them
+    secs = struct.unpack_from('<f', b, 14 + n + (4 if ver > 6 else 0))[0]
     return ver, skel, secs
 
 
@@ -476,6 +480,7 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
     fire or attack in one of CA's four directions."""
     rows, out = [], {}
     infos = infos or {}
+    kept_ca = False   # round 8 (separate AI "horsearcher"): a rider shot kept CA's clip
     for name in names:
         path = os.path.join(folder, name)
         if not os.path.isfile(path):
@@ -497,8 +502,13 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
         role = (infos.get(name) or {}).get('role')
         info_n, seated = infos.get(name, {}), False
         if mount and files is not None:   # D10 P2b (separate AI "cavalry", unit_rider.py): seated on CA's rider clip
-            data, info_n, seated = unit_rider.seat_for_slot(files, key, name, data, template, slot, info_n,
-                                                            log if log is not None else {})
+            try:
+                data, info_n, seated = unit_rider.seat_for_slot(files, key, name, data, template, slot, info_n,
+                                                                log if log is not None else {})
+            except unit_horsearcher.KeepCA as why:   # round 8 (separate AI "horsearcher"): a rider shot that can't be fitted
+                unit_horsearcher.keep_note(log if log is not None else {}, name, slot, str(why))
+                kept_ca = True
+                continue
             if seated:
                 game_path = game_path[:-5] + f'_slot{slot}.anim'
                 unit_rider.SEATED.add(game_path)
@@ -529,6 +539,8 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
             row['weapon_bone'] = _weapon_mask(row['weapon_bone'], infos.get(name, {}).get('weapon'))   # D1
             out.update(got)
         rows.append(row)
+    if kept_ca and not rows:   # round 8 (separate AI "horsearcher"): none of yours fitted: CA's clip stays
+        rows.append(dict(template))
     return rows, out
 
 

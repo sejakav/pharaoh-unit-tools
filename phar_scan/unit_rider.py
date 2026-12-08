@@ -21,6 +21,7 @@ import re
 import numpy as np
 
 import tw_anim
+import unit_horsearcher   # round 8 (separate AI "horsearcher"): riders that shoot
 
 SIT_HIPS_M = 1.2          # a clip whose hips are this high above its animroot sits on a mount (CA's: 1.49-1.72 m)
 SEAT_BONES = ('animroot', 'root', 'upperleg_left', 'upperleg_right', 'lowerleg_left', 'lowerleg_right', 'foot_left',
@@ -121,6 +122,8 @@ def sits(data):
 
 def label(slot, clip):
     """Plain words for a rider slot: 'rider gallop (with the horse's gallop)'; None if not a rider slot."""
+    if slot in unit_horsearcher.LABELS:   # round 8 (separate AI "horsearcher"): the rider's shooting actions
+        return unit_horsearcher.LABELS[slot]
     if slot in RIDER_SLOTS:
         words, _hs, horse = RIDER_SLOTS[slot]
         return f"rider {words}" + (f" (with the horse's {horse})" if horse else '')
@@ -162,6 +165,7 @@ def autofill(acts, clips):
         lines.append(f"{title}: your {', '.join(c['name'] for c in mine)} in {len(hit)} rider action"
                      f"{'s' if len(hit) > 1 else ''}, seated on CA's clips (the horse's path and length)"
                      + ('' if seated == len(mine) else "; tip: export rider clips with 'Clip is for: Rider' in Blender"))
+    unit_horsearcher.autofill(acts, by_role, slots, lines)   # round 8 (separate AI "horsearcher"): fire clips
     if by_role.get('death'):
         lines.append("Deaths: CA's rider deaths kept (the rider falls off with the horse)")
     return slots, lines
@@ -321,6 +325,8 @@ def scaled_info(info, factor):
 def seat_for_slot(files, key, name, data, template, slot, info, log):
     """unit_anim._own_rows' hook: (data, info) seated on the CA clip of a rider slot, or unchanged when that CA clip
     doesn't sit on a horse (the mount/dismount and on-foot rows of a rider table)."""
+    if slot in unit_horsearcher.FIRE_SLOTS:   # round 8 (separate AI "horsearcher"): shooting from the saddle
+        return unit_horsearcher.seat_fire(files, key, name, data, template, slot, info, log)
     if not files.exists(template['anim']):
         return data, info, False
     ca = files.read(template['anim'])
