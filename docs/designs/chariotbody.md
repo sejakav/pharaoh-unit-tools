@@ -193,3 +193,73 @@ hamashhith), and the editor's read-out of 10 chariot units' rows. Facts only; no
 - The Rome II note "every vertex rigid (255 on one bone)" does not hold for Pharaoh's chariots (above).
 Kit check 40 does this round trip when CA_REAL_DIR points at the copied chariots (INFO without it); its always-on part
 checks the one-byte blend rule on a made-up chariot.
+
+## Round 8 addendum: your own textures, your own wreck, the break-up (builder "chariottex", a separate AI)
+Written 8 Dec 2026 before the code. Opt-in and additive: a chariot exported as before builds exactly as before (CA's
+textures, CA's wreck, CA's break-up stay the default).
+
+**Measured (6 real chariots in ca_real; the pack index's 658 chariot.pack names; CA's Pharaoh shield model).**
+- Material, all 6 chariots, every part, all 4 LODs alike: type 65 (weighted), vertex type 3 (weighted2), shader
+  `default_dry`, one attach entry (`root`), texture_dir = the model folder's `tex/`, one int parameter, and five texture
+  slots: 0 diffuse, 1 normal, 11 specular, 3 mask, 12 gloss_map. The mask is `<folder>/tex/test_mask.dds` on 5 of 6
+  and the gloss_map always names a file that is in **no pack** (chariot.pack holds no gloss_map and no test_mask file):
+  the game copes with a missing mask/gloss. Real masks exist for 10 models (e.g. the Hittite chariot's `_substance_mask`).
+  Textures are 2048 x 2048 BC3 (DX10 header, 12 mips, 5.6 MB). tex/ suffixes in chariot.pack: diffuse 59, normal 54,
+  specular 54, ao 16, metallic 16, mask 10. Texture paths live inside the RMV2 (no .wsmodel on these 6).
+- Wreck: 49 `<model>_destroyed.rigid_model_v2` (0.9-3.2x the live model's bytes: seneny_01 750 KB vs 508 KB). 17 tech
+  wreck skeletons (`tech/<model>_destroyed.anim` 54/59 bytes, `.bone_inv_trans_mats` 8 bytes = 0 bones); the others
+  (Hittite, Mesopotamian, egyptian_chariot_01, all Troy) have no wreck skeleton at all. So the wreck is drawn without
+  bones. The only bone-less Pharaoh model on this machine (CA's phar_elit_pha_generic_shield_01) is material 68
+  (default), vertex type 0 (static, 32 bytes: half4 position with w 0, half2 uv, half2 uv2, byte4 normal with x and z
+  swapped against the weighted layout (face/normal agreement 0.80 swapped, 0.50 not), tangent, bitangent, rgba 255),
+  empty header skeleton, 4 LODs. **CA's wreck files are not on this machine**: their layout is still a guess.
+- Break-up: 48 `<model>_destruct.anim` clips next to the models (13 are empty, 54-120 bytes), 17 break-up skeletons
+  (`tech/<model>_destruct.*`, 0-65 bones: 12-35 typical, one per flying piece), 6 Troy `_destruct.meta`.
+
+**P0b, your own textures.** Blender: the "Your chariot body" box gets a checkbox **My own textures** (kept on the
+chariot rig, off by default). On: Export Chariot Body also writes, for each material of the chariot meshes, the four
+Pharaoh textures (diffuse / specular+gloss / normal / mask, 2048 px) with the add-on's Export Pharaoh Textures code
+(`pharaoh_textures.export_pharaoh_textures`: a "tw diffuse" etc. node wins, so CA's unchanged .dds are copied byte for
+byte and a repainted one is written from its pixels; a new material's Principled BSDF is converted). Files
+`<name>[_<material>]_<suffix>.dds` next to the model; the model's parts name them by bare file name in slots 0, 1, 11
+and 3 (slot 12, gloss, stays CA's path: CA's is never a real file either); the `_chariot.json` lists them.
+Editor: copies those .dds to `warmachines/chariot/<mod>/<key>/tex/` and rewrites, in every part of every detail level
+(and in the wreck), each texture path whose bare name is one of the user's files to that folder (texture_dir too).
+Refused: a named texture missing from the folder, a file that is not a DDS, a path over the RMV2's 255 letters.
+Warned: a texture that is not 2048 px square (CA's size). Off: nothing changes (CA's texture paths, nothing copied).
+
+**P1b, your own wreck.** Copy chariot for Blender (read-only) now also copies CA's wreck and its skeleton (if any), the
+break-up model, clip, skeleton and .meta, and lists them in chariot.json, so the next PC run brings them here.
+Import CA Chariot remembers the wreck's format when it was copied (header skeleton, detail levels, each part's
+material type, vertex type and material block). New button **Export Wreck**: the chariot meshes **as they are posed
+now** (pose the rig to tip the body or drop a wheel, or leave it standing), baked without bones, written next to the
+body as `<name>_destroyed.rigid_model_v2` + `<name>_destroyed.json`, in CA's wreck's format when it was copied (static
+or weighted2 on bone 0; any other layout is refused in plain words), otherwise as the static default above (marked
+"format guessed"). Detail levels: CA's wreck's (else the chariot's), cut to the same shares. Textures: the body's
+(CA's or yours, P0b). Editor: when the folder holds a wreck, CA's wreck is read from the packs and ours is used only
+if its format matches (RMV2 7, same header skeleton name, every part's material and vertex type one CA's wreck uses);
+otherwise a warning and CA's wreck stays. Used: `<base>/<key>_destroyed.rigid_model_v2`, byte copies of CA's wreck
+skeleton under `<base>/tech/<key>_destroyed.*` when CA has one, engine.destroyed_model -> ours (CA's spelling).
+So a guessed format never reaches the game unless CA's real wreck has it.
+Visible cost: CA's break-up still plays CA's pieces before your wreck appears (P1c).
+
+**P1c, your own break-up (design only; the files are now copied, nothing written yet).** Plan: your chariot is cut at
+its loose parts (mesh islands; the user may separate more), each piece bound wholly to one of CA's break-up bones (the
+bone nearest the piece's centre at the break-up skeleton's bind pose, each bone used once where possible), written in
+CA's `_destruct` model's format; CA's break-up clip and skeleton copied under the unit key; engine destruct_model /
+destruct_anim (/ destruct_meta) -> ours. Needs from the PC first: one `_destruct` model, its clip and skeleton read
+(vertex type, header skeleton name, whether bone 0 is a root, where the pieces sit at frame 0 and how far they fly),
+and whether chariots without a break-up skeleton (Hittite, Mesopotamian) take their pieces from the model alone.
+Risks: pieces much bigger or smaller than CA's fly oddly; 13 clips are empty (those chariots have no break-up to
+reuse). Size M.
+
+**Checks.** Kit check 42: the CA-shaped chariot of check 38 plus a made-up static wreck in its folder; My own textures
+writes 4 DDS per material (BC3, the size asked) and the model names them by bare name in slots 0/1/11/3 with gloss
+kept; off keeps CA's paths; Export Wreck as posed (a tipped body) writes a bone-less wreck in the copied wreck's format
+(static, 0 bones, its detail levels, the body's textures, positions moved by the pose), and without a copied wreck the
+guessed static default; a template with an unknown vertex layout is refused. phar_scan/test_chariot_body.py: copy
+for Blender lists the wreck and break-up files; the build copies textures and rewrites paths in every LOD and the
+wreck, refuses a missing texture / not-a-DDS, uses a matching wreck (destroyed_model, tech copies), keeps CA's wreck
+with a warning on a format mismatch or an unreadable CA wreck; without textures or wreck the build is as before.
+In game (the user, later): the chariot shows your paint at all four distances; when destroyed, CA's pieces fly and
+your wreck stays on the field.
