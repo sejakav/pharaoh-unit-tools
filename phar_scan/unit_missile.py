@@ -1,0 +1,198 @@
+"""Missile units in a unit's own animation table (roadmap D6, parts P0 and P1): the shooting actions, and your fire
+clip's timing fitted around its release.
+
+Written 8 Dec 2026 by a separate AI (Claude, builder "missile"), not by this toolkit's author. Design:
+docs/designs/d6-missile-units.md (approved by the user 8 Dec 2026) and docs/designs/missile.md.
+
+What was measured (CA's tables and clips, see the design):
+  * CA's missile tables have aim (slot 1880; 1879 / 1881 low and high on one giant), aim to stand (1883), stand to aim
+    (1886), fire (1889; 1888 / 1890) and fire while moving (1898), plus the transitions in and out of the shooting
+    stance (1801-1804, 1807, 1808). Their CA names read as 'stand to aim', 'aim fire stand' or 'stand to combat idle',
+    so they used to be listed under Standing and Idles.
+  * A fire clip's timing file has FIRE_POS: when the projectile leaves (its time) and where from (its position, in the
+    clip's space like IMPACT_POS). The arrow or javelin in the hand is hidden (WEAPON_ON) or undocked (DOCK_EQPT_*)
+    within 0.02 s of it in every CA clip, so retiming the file around the release moves all of that together.
+  * FIRE_POS against the hands at release: bows 17-19 cm above the bow (left) hand; javelins and sticks ahead of the
+    throwing (right) hand; slings at the pouch, 71-85 cm beyond the hand, at the same point in both CA sling clips. So
+    bows and javelins keep CA's offset from the launch hand at your hand (predicting one CA bow clip from the other: 11 cm
+    off, against 29 cm with the root rule), slings keep CA's point moved with the root (exact on CA's two sling clips).
+"""
+import json
+import math
+import os
+
+import anim_meta
+
+SHOOT = 'shoot'                       # the Shooting category of section 10
+SHOOT_LABELS = {1879: 'aim low (loops)', 1880: 'aim (loops)', 1881: 'aim high (loops)',
+                1882: 'aim low to stand', 1883: 'aim to stand', 1884: 'aim high to stand',
+                1885: 'stand to aim low', 1886: 'stand to aim', 1887: 'stand to aim high',
+                1888: 'fire low', 1889: 'fire', 1890: 'fire high', 1898: 'fire while moving'}
+SHOOT_TRANSITIONS = (1801, 1802, 1803, 1804, 1807, 1808)   # into and out of the shooting stance
+FIRE_SLOTS = (1888, 1889, 1890)       # Use my clips: a 'fire' clip goes here (moving fire 1898 is part P3)
+AIM_SLOTS = (1879, 1880, 1881)        # ... an 'aim' clip here
+LAUNCH_HAND = {'bow': 'hand_left', 'javelin': 'hand_right'}   # a sling: CA's point moved with the root
+_BIND = None
+
+
+def shooting(slot, clip, cat, label):
+    """(category, label) of an action: the shooting ones get SHOOT and a plain label, the others stay as they are."""
+    if slot in SHOOT_LABELS:
+        return SHOOT, SHOOT_LABELS[slot]
+    if slot in SHOOT_TRANSITIONS:
+        words = clip.lower().split('_')
+        k = next((i for i, w in enumerate(words[:5]) if w in ('shoot', 'stand', 'combat', 'aim', 'sling')), 2)
+        return SHOOT, ' '.join(w for w in words[k:] if not w.isdigit()) or label
+    return cat, label
+
+
+def kind_of(name):
+    """bow, sling or javelin (any throw) from a clip's name."""
+    n = name.lower()
+    if 'sling' in n or 'swsl' in n:
+        return 'sling'
+    if 'bow' in n or 'arrow' in n:
+        return 'bow'
+    return 'javelin'
+
+
+# ---------------------------------------------------------------- the hands, from a clip (forward kinematics)
+
+def _bind():
+    global _BIND
+    if _BIND is None:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'humanoid01_bind.json'), encoding='utf-8') as fh:
+            _BIND = json.load(fh)['bind']
+    return _BIND
+
+
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def _qrot(q, v):
+    x, y, z, w = q
+    tx, ty, tz = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
+    return (v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx)
+
+
+def _qinv(q):
+    return (-q[0], -q[1], -q[2], q[3])
+
+
+def _unit(q):
+    n = math.sqrt(sum(c * c for c in q)) or 1.0
+    return tuple(c / n for c in q)
+
+
+class Clip:
+    """A clip's frames with bones its file leaves out at humanoid01's bind pose: where a bone is at a time."""
+
+    def __init__(self, data):
+        import tw_anim
+        self.a = tw_anim.read(data)
+        bind = _bind()
+        b = [(tuple(bind[n][0]), tuple(bind[n][1])) if n in bind else ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+             for n, _p in self.a['bones']]
+        self.frames = list(tw_anim.frames(self.a, b))
+        self.names = [n for n, _p in self.a['bones']]
+        self.fps = self.a['fps']
+
+    def _world(self, k, upto):
+        """World (translation, rotation) of bone `upto` and its parents in frame k."""
+        chain, i = [], upto
+        while i >= 0:
+            chain.append(i)
+            i = self.a['bones'][i][1]
+        t, q = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)
+        for i in reversed(chain):
+            lt, lq = self.frames[k][i]
+            r = _qrot(q, lt)
+            t, q = (t[0] + r[0], t[1] + r[1], t[2] + r[2]), _unit(_qmul(q, _unit(lq)))
+        return t, q
+
+    def at(self, bone, secs):
+        """(position, rotation) of a bone in the clip's space at a time (positions interpolated between frames)."""
+        i = self.names.index(bone)
+        x = max(0.0, min(secs * self.fps, len(self.frames) - 1))
+        k = int(math.floor(x))
+        u, k1 = x - k, min(len(self.frames) - 1, k + 1)
+        (p0, q0), (p1, _q1) = self._world(k, i), self._world(k1, i)
+        return tuple(p0[j] + (p1[j] - p0[j]) * u for j in range(3)), q0
+
+
+def launch_point(ca_pos, ca_clip, ca_t, our_clip, our_t, kind):
+    """Where your clip's projectile leaves: (position, rule). Bows and javelins: CA's offset from its launch hand
+    (turned with the root) at your launch hand; slings, or a clip without the hand: CA's point moved with the root."""
+    hand = LAUNCH_HAND.get(kind)
+    ca_root, ours_root = ca_clip.at('animroot', ca_t), our_clip.at('animroot', our_t)
+    if hand and hand in ca_clip.names and hand in our_clip.names:
+        ca_h, ours_h = ca_clip.at(hand, ca_t)[0], our_clip.at(hand, our_t)[0]
+        off = _qrot(_qinv(ca_root[1]), tuple(ca_pos[j] - ca_h[j] for j in range(3)))
+        turned = _qrot(ours_root[1], off)
+        return tuple(ours_h[j] + turned[j] for j in range(3)), hand
+    rel = _qrot(_qinv(ca_root[1]), tuple(ca_pos[j] - ca_root[0][j] for j in range(3)))
+    turned = _qrot(ours_root[1], rel)
+    return tuple(ours_root[0][j] + turned[j] for j in range(3)), 'root'
+
+
+# ---------------------------------------------------------------- the timing files of a fire clip
+
+def fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_name):
+    """Retime the replaced CA fire clip's timing files (parsed: {field: (path, timing file)}, one with a FIRE_POS) on
+    your clip's release (clips.json 'release', from Mark Release Here or the add-on's guess) and put each FIRE_POS at
+    your launch hand. Without a release the files stretch evenly, with a note. Returns a report dict."""
+    hold = next(fld for fld, (_p, m) in parsed.items() if anim_meta.fires(m))
+    m = parsed[hold][1]
+    other = next((mm for fld, (_p, mm) in parsed.items() if fld != hold), None)
+    shots = anim_meta.fires(m)
+    ca_t = shots[0][0]
+    ours = info.get('release')
+    marked = ours is not None and 0 < ours < our_len and 0 < ca_t < ca_len
+    f = anim_meta.retime_release(m, ca_len, our_len, ca_t if marked else 0, ours if marked else 0, snd=other)
+    kind = kind_of(ca_name)
+    if not marked:
+        notes.append(f"Animations: {stem} has no release moment (mark one in Blender with Mark Release Here, or name the "
+                     f"clip fire / shoot / throw so the add-on guesses it); the shot of {ca_name} was stretched to "
+                     f"{f(ca_t):.2f} s")
+    try:
+        ca_clip, our_clip = Clip(ca_anim), Clip(data)
+    except Exception:   # an unreadable clip keeps CA's point; the timing is still fitted
+        ca_clip = our_clip = None
+    rule = ''
+    for t, e in shots:
+        if ca_clip is None:
+            break
+        pos, rule = launch_point(anim_meta.vector(e), ca_clip, t, our_clip, f(t), kind if marked else 'sling')
+        anim_meta.set_vector(e, pos)
+    mine = info.get('missile')
+    if mine and mine != kind:
+        notes.append(f"Animations: {stem} is a {mine} clip, but {ca_name} shoots a {kind}; it leaves from where a {kind} "
+                     f"would")
+    elif marked:
+        notes.append(f"Animations: {stem} shoots at {ours:.2f} s ({info.get('release_how') or 'given'}; {ca_name} at "
+                     f"{ca_t:.2f} s), from " + ({'hand_left': 'the bow hand', 'hand_right': 'the throwing hand'}.get(
+                         rule, "CA's sling point moved with the root")))
+    return {'ca_release': ca_t, 'release': f(ca_t), 'kind': kind, 'rule': rule, 'marked': marked, 'map': f}
+
+
+# ---------------------------------------------------------------- Use my clips
+
+def autofill(acts, by_role, slots, lines):
+    """Your 'fire' clips into the fire actions, 'aim' clips into the aim loop (moving fire and the transitions keep
+    CA's clips: part P3)."""
+    for role, want, title in (('fire', FIRE_SLOTS, 'Shooting (fire)'), ('aim', AIM_SLOTS, 'Shooting (aim)')):
+        mine = by_role.get(role, [])
+        hit = [a for a in acts if a['slot'] in want]
+        if not mine or not hit:
+            continue
+        for a in hit:
+            slots[str(a['slot'])] = {'own': [c['file'] for c in mine], 'mode': 'replace'}
+        lines.append(f"{title}: your {', '.join(c['name'] for c in mine)} instead of CA's clips in {len(hit)} "
+                     f"action{'s' if len(hit) > 1 else ''}")
+    if (by_role.get('fire') or by_role.get('aim')) and not any(a['slot'] in FIRE_SLOTS + AIM_SLOTS for a in acts):
+        lines.append("Shooting: this unit has no aim or fire actions, so your fire and aim clips were left out; copy "
+                     "one of CA's archers, slingers or javelin men to make a unit that shoots")
