@@ -26,6 +26,7 @@ row names skeleton humanoid01, e.g. 823 of 823 in hu1_warlord_axe_and_shield), s
 them; the legendary lords' tables are on humanoid01s2 (a warning).
 """
 import hero_creator as hero
+import general_mounted as gm   # round 8 (separate AI "mountedgen"): generals on chariots and horses
 import unit_anim as uanim
 import unit_creator as uc
 
@@ -51,10 +52,11 @@ def general_table(gdb, land_row):
     return pers, (pers.get('man_animations_table') or '').lower()
 
 
-def autofill(tables, table, folder):
-    """The general's actions that take the user's clips, by role: (slots, lines). Same rules as the unit's."""
+def autofill(tables, table, folder, files=None):
+    """The general's actions that take the user's clips, by role: (slots, lines). Same rules as the unit's; a chariot
+    general's crew table the crewman's way (round 8, separate AI "mountedgen": general_mounted.autofill, needs files)."""
     own = uanim.own_clips(folder)
-    return uanim.autofill(tables, table, own['clips'])
+    return gm.autofill(tables, files, table, own['clips'])
 
 
 def _one(rows, t, col, val):
@@ -72,7 +74,8 @@ def _chain(gdb, u, rows):
     land = _one(rows, 'land_units', 'key', key)
     if land is None:
         raise uc.Problem(f"{key}: the copied unit's rows are missing")
-    if any(land.get(f) for f in ('mount', 'engine', 'articulated_record')):
+    if any(land.get(f) for f in ('mount', 'engine', 'articulated_record')) and \
+            gm.kind_of(gdb, land) not in ('chariot', 'rider'):   # round 8 (separate AI "mountedgen"): those are fine
         raise uc.Problem(f"{key}: {u.get('clone_from')} is a general on a chariot or a mount; only a general on foot "
                          "can get clips of his own for now (give them to his bodyguards)")
     off, pers = hero.officer_chain(gdb, land)
@@ -104,13 +107,17 @@ def build(gdb, files, tables, u, rows, log, warns):
         raise uc.Problem(f"{key}: the general's clips need the folder of your clips (section 10, Your clips)")
     notes = log.setdefault('notes', [])
 
-    if hero.single_wanted(u):   # the one figure is the general: his clips are the unit's own table
+    own_figure = gm.kind(gdb, u) == 'own_figure'   # round 8 (separate AI "mountedgen"): the rider IS the general
+    if own_figure and uanim.changes(u):
+        notes.append("The general is the unit's own figure (one rider): your clips in section 10 are his")
+        return None, {}, {}
+    if hero.single_wanted(u) or own_figure:   # the one figure is the general: his clips are the unit's own table
         if uanim.changes(u):
             raise uc.Problem(f"{key}: a one-figure hero is the general alone, so his animations are the unit's: give "
                              "your clips to the general or to the bodyguards, not both")
         land = _one(rows, 'land_units', 'key', key)
         table = ((land or {}).get('man_animation') or '').lower()
-        slots = a.get('general_slots') or autofill(tables, table, a['clips'])[0]
+        slots = a.get('general_slots') or autofill(tables, table, a['clips'], files)[0]
         if not slots:
             warns.append(f"{key}: none of your clips has a role the general's actions ({table}) take")
             return None, {}, {}
@@ -123,7 +130,7 @@ def build(gdb, files, tables, u, rows, log, warns):
         raise uc.Problem(f"{key}: the general's animations ({table or 'none'}) are not in the game's animation tables")
     slots = a.get('general_slots')
     if not slots:
-        slots, _lines = autofill(tables, table, a['clips'])
+        slots, _lines = autofill(tables, table, a['clips'], files)
     if not slots:
         warns.append(f"{key}: none of your clips has a role the general's actions ({table}) take, so he keeps CA's")
         return None, {}, {}

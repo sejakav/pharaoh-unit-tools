@@ -60,14 +60,28 @@ ENTRY = {'persistent': 'ssssf', 'poses': 'ssssfi', 'docks': 'ssssfs',
          'actions': 'ssssfsib', 'unk1': '', 'unknown': 'ssssffi', 'unk3': '', 'locomotion': 'ssssffff'}
 GLOBAL_LISTS = ('persistent', 'poses', 'docks')
 STATUS_LISTS = ('idle', 'porthole', 'selection', 'transitions', 'actions', 'unk1', 'unknown', 'unk3', 'locomotion')
+# Round 8 (separate AI "mountedgen"): the game's own sets are VERSION 4 (all 47 .bin files read from the user's game on
+# 8 Dec 2026; AssetEditor reads only 3). Version 4 is version 3 with two more lists after the locomotion of every
+# status but "global": the start (idle to run) and stop (run to idle) clips, entry (clip, type, .anm.meta, .snd.meta,
+# blend, f32 1.0, f32 distance?, i32 0). They are empty in the generic generals' sets (cam_hu1s_warlord_axe_and_shield:
+# 14 statuses: status_normal, status_stance_march, _ambush, _raid, _camp...) and filled in 12 legendary lords' ones
+# (cam_hu1s_amen_axe_and_shield: cam_hu1s_amen_axs_idle_to_run_01 0.5 / 1.0 / 1.07, run_to_idle 0.0 / 1.0 / 3.21).
+# All 47 files read and write back byte for byte with this layout.
+ENTRY.update({'v4_1': 'ssssfffi', 'v4_2': 'ssssfffi'})
+V4_LISTS = STATUS_LISTS + ('v4_1', 'v4_2')
+VERSIONS = (3, 4)
+
+
+def _status_lists(ver, name):
+    return GLOBAL_LISTS if name == 'global' else (V4_LISTS if ver == 4 else STATUS_LISTS)
 
 
 def read_cam_bin(b):
     """{'version', 'name', 'skeleton', 'statuses': [{'name', <list>: [[values...]]}], 'strings'} of a campaign set."""
     try:
         ver, str_at = struct.unpack_from('<ii', b, 0)
-        if ver != 3:
-            raise uc.Problem(f'campaign animation set: version {ver}, this editor knows version 3')
+        if ver not in VERSIONS:   # 4: round 8 (separate AI "mountedgen")
+            raise uc.Problem(f'campaign animation set: version {ver}, this editor knows versions 3 and 4')
         n, i, strings = struct.unpack_from('<i', b, str_at)[0], str_at + 4, []
         for _ in range(n):
             ln = struct.unpack_from('<h', b, i)[0]
@@ -76,7 +90,7 @@ def read_cam_bin(b):
         i, statuses = 24, []
         for _ in range(count):
             st = {'name': strings[struct.unpack_from('<i', b, i)[0]]}; i += 4
-            for lst in (GLOBAL_LISTS if st['name'] == 'global' else STATUS_LISTS):
+            for lst in _status_lists(ver, st['name']):
                 k = struct.unpack_from('<i', b, i)[0]; i += 4
                 if k and not ENTRY[lst]:
                     raise uc.Problem(f'campaign animation set: an entry kind ({lst}) this editor does not know')
@@ -112,7 +126,7 @@ def write_cam_bin(s):
     body = [struct.pack('<iiii', 1, 0, 1, len(s['statuses']))]
     for st in s['statuses']:
         body.append(struct.pack('<i', idx(st['name'])))
-        for lst in (GLOBAL_LISTS if st['name'] == 'global' else STATUS_LISTS):
+        for lst in _status_lists(s.get('version', 3), st['name']):
             rows = st.get(lst) or []
             body.append(struct.pack('<i', len(rows)))
             for row in rows:

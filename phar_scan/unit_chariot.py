@@ -392,7 +392,7 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
                      "own tables, so your clips may not show on the chariot (give a crewman your clips under Chariot "
                      "and crew: Animations)")
     if not crew and not anims:
-        if u.get('art'):
+        if u.get('art') and not log.get('mounted_general'):   # round 8 (separate AI "mountedgen"): the general wears it
             warns.append(f"{key}: no chariot crew wears your model (Chariot and crew: pick who wears it); the crew "
                          "keep CA's look")
         return {}
