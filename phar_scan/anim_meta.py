@@ -19,7 +19,8 @@ FIELDS = {
     ('IMPACT_POS', 10): 'v3', ('IMPACT_SPEED', 10): 'f', ('CAMERA_SHAKE_SCALE', 10): 'f',
     ('LHAND_POSE', 10): 'if', ('RHAND_POSE', 10): 'if', ('DISABLE_PERSISTENT', 10): '',
     ('DOCK_EQPT_RHAND', 10): 'iff', ('DOCK_EQPT_LHAND', 10): 'iff', ('DOCK_EQPT_BACK', 10): 'iff',
-    ('DOCK_EQPT_RHAND', 11): 'ifff', ('DOCK_EQPT_LHAND', 11): 'ifff', ('DOCK_EQPT_BACK', 11): 'ifff',
+    # DOCK_EQPT_* version 11: AssetEditor gives 34 bytes, CA's files have 31 (2.8% of them, checked 8 Dec 2026), so the
+    # size is not checked; retiming touches only the times at bytes 4 to 12.
     ('TRANSFORM', 10): 'iiv3v4ff', ('SOUND_TRIGGER', 10): 'siv3', ('SOUND_TRIGGER', 11): 'siv3s',
 }
 
