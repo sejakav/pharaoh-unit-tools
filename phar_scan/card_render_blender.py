@@ -579,7 +579,7 @@ def main_clip(job_dir, out_dir):
     obs = []
     for j, (k, sk) in enumerate(skins):
         me = bpy.data.meshes.new(f'p{j}')
-        me.from_pydata(posed[0][j].tolist(), [], sk.tri.tolist())
+        me.from_pydata(posed[0][j].tolist(), [], sk.tri[:, ::-1].tolist())   # coordinator: same mirror winding fix as the card and portrait jobs (polish)
         me.update(calc_edges=True)
         me.validate(clean_customdata=False)
         me.polygons.foreach_set('use_smooth', np.ones(len(me.polygons), dtype=bool))

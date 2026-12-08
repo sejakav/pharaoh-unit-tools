@@ -24,7 +24,7 @@ import unit_anim
 import unit_card_render as ucr
 import unit_creator as uc
 
-VERSION = 1                    # raise when the preview's look changes
+VERSION = 2                    # raise when the preview's look changes
 FPS, SIZE = 10, (240, 320)
 HERE = os.path.dirname(os.path.abspath(__file__))
 WRITER = os.path.join(HERE, 'anim_png.py')
