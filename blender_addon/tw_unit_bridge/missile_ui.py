@@ -4,6 +4,7 @@ Added 8 Dec 2026 by a separate AI (Claude, builder "missile"), not the add-on's 
 """
 import bpy
 
+from . import join_ui   # D6 round 5 (separate AI, missile3)
 from .core import anim_export, missile, profile_loader
 
 
@@ -75,6 +76,7 @@ def draw(box):
     props = getattr(bpy.context.scene, "tw_bridge", None)   # round 3 (separate AI, missile2)
     if props is not None and hasattr(props, "missile_face_forward"):
         box.prop(props, "missile_face_forward")
+    join_ui.draw(box)   # D6 round 5 (separate AI, missile3): Join Clips
 
 
-CLASSES = (TWBRIDGE_OT_mark_release, TWBRIDGE_OT_guess_release)
+CLASSES = (TWBRIDGE_OT_mark_release, TWBRIDGE_OT_guess_release, *join_ui.CLASSES)   # join_ui: round 5 (missile3)

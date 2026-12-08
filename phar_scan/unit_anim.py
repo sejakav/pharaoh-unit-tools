@@ -401,7 +401,8 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
     props = {}   # D6 P2 (separate AI, missile2): the bow string / sling cord clips, fitted to your release
     if not ca_hits and any(anim_meta.fires(m) for _p, m in parsed.values()):   # D6 (separate AI): a fire clip
         rep = unit_missile.fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_name)
-        props = unit_missile.prop_clips(parsed, files, rep['map'], ca_len, our_len, game_dir, stem, slot, notes)
+        props = unit_missile.prop_clips(parsed, files, rep['map'], ca_len, our_len, game_dir, stem, slot, notes,
+                                        follow=rep)   # follow: D6 round 5 (separate AI, missile3), sling cords at your hand
     elif ca_hits and our_hits:
         m = parsed[hold][1]
         other = next((mm for fld, (_p, mm) in parsed.items() if fld != hold), None)
@@ -433,7 +434,7 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
     for field, (path, m) in parsed.items():
         if field == 'meta' and info.get('weapon'):   # D1: dock what your clip holds, for the whole clip
             weapon = info['weapon']
-            if info.get('role') in ('fire', 'aim') or anim_meta.fires(m):
+            if info.get('role') in unit_missile.PROJECTILE_ROLES or anim_meta.fires(m):   # roles: D6 round 5 (missile3)
                 weapon = _without_projectiles(weapon)   # D6 (coordinator, merge): CA's timing hides the arrow at release
             dropped = _dock_to_clip(m, weapon, our_len)
             if dropped:
@@ -508,6 +509,8 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
             data = turned(data, float(deg))
             if not game_path.endswith(f'_slot{slot}.anim'):
                 game_path = game_path[:-5] + f'_slot{slot}.anim'
+        if slot in unit_missile.MOVING_SLOTS:   # D6 round 5 (separate AI, missile3): fire while moving stays in place
+            data, game_path = unit_missile.held_in_place(data, game_path, slot, name, log if log is not None else {})
         out[game_path] = data
         row = dict(template, anim=game_path)
         if files is not None:

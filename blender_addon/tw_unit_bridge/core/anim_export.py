@@ -478,6 +478,7 @@ ROLES = (("death", ("death", "die", "dying")), ("celebrate", ("celebrat", "cheer
          ("attack", ("attack", "slash", "stab", "strike", "kick", "swing")), ("charge", ("charge",)),
          # D6 (separate AI): a missile unit's fire and aim clips (core/missile.py); before walk and stand, so
          # "standing aim idle" is an aim clip (a fire or aim clip that travels gets no role, see write_clips_list)
+         *missile.NAME_ROLES,   # D6 round 5 (separate AI, missile3): moving fire, aim start, aim end
          ("fire", ("fire", "shoot", "throw", "recoil", "release")),
          ("aim", ("aim", "overdraw", "draw_arrow", "draw arrow", "draw_bow", "draw bow")),
          ("run", ("run", "sprint")), ("walk", ("walk",)), ("stand", ("idle", "stand", "block idle")))
@@ -565,8 +566,9 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["turned_deg"] = info["turned_deg"]
         if info.get("attached"):   # D10 P1 (separate AI, chariot2): a chariot crewman's clip, pinned to the chariot
             old[f]["attached"] = info["attached"]
-        if role in missile.ROLES and info.get("speed", 0.0) > missile.STILL_MPS:
-            old[f]["role"] = ""   # D6: aiming or shooting while walking is not the unit's standing aim or fire
+        # D6: aiming or shooting while walking is not the unit's standing aim or fire; round 5 (separate AI,
+        # missile3): a fire clip walking forward is the unit's fire while moving
+        old[f]["role"] = missile.travel_role(role, info)
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
     if made_for:   # A8 (presets, separate AI): the weapon type and the CA unit to copy, for the unit editor

@@ -195,6 +195,7 @@ def make_animations(context, props) -> tuple[str, list[str]]:
                         f"{presets.get(key)['label'] if key else 'an older weapon set'} to {out / 'pharaoh'}:")
         order = ["stand", "walk", "run", "charge", "attack", anim_export.JUMP_ROLE, "fire", "aim", "death", "celebrate",
                  "no role"]   # fire, aim: D6 round 3 (separate AI, missile2)
+        order[8:8] = [missile.MOVING_FIRE, missile.AIM_START, missile.AIM_END]   # D6 round 5 (separate AI, missile3)
         for role in sorted(by_role, key=lambda r: order.index(r) if r in order else 50):
             lines.append(f"  {role}: {', '.join(by_role[role])}")
         if "no role" in by_role:

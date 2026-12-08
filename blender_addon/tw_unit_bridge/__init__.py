@@ -331,6 +331,18 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
                     "Rider: seated in the saddle for a horsemen unit (the editor puts it on the horse's path)",
         items=crew_clip.BODIES, default="FOOT")
 
+    # D6 round 5 (separate AI, missile3): Join Clips (join_ui.py): draw + aim + release actions into one fire clip
+    join_draw: PointerProperty(name="Draw", type=bpy.types.Action,
+                               description="Optional: the clip that draws the arrow (or winds up the throw)")
+    join_aim: PointerProperty(name="Aim (hold)", type=bpy.types.Action,
+                              description="Optional: the clip that holds the aim at full draw")
+    join_release: PointerProperty(name="Release", type=bpy.types.Action,
+                                  description="The clip that lets go of the arrow, stone or javelin; its RELEASE "
+                                              "marker is carried over (guessed on it when it has none)")
+    join_full_draw: BoolProperty(
+        name="Start at Full Draw", default=True,
+        description="Join as release, draw, aim so the fire clip starts and ends at full draw, like the game's own fire "
+                    "clips (it then loops after the aim without a jump). Off: draw, aim, release, in that order")
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 

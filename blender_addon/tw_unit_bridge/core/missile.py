@@ -106,7 +106,7 @@ def release_info(action, bones, frames, frame_start: int, name: str, set_key: st
 
 def for_export(action, bones, frames, role: str, out_path) -> dict:
     """What export_action adds for a fire clip (role 'fire', or a RELEASE marker on any clip); {} otherwise."""
-    if role != "fire" and not markers(action):
+    if role not in ("fire", MOVING_FIRE) and not markers(action):   # moving fire: round 5 (separate AI, missile3)
         return {}
     return release_info(action, bones, frames, int(round(action.frame_range[0])), Path(out_path).stem,
                         action.get("tw_weapon_set", "") if hasattr(action, "get") else "")
@@ -144,8 +144,9 @@ def check_and_face(context, action, bones, frames, role, out_path, info) -> None
     """For a fire or aim clip: measure the loop and the shot line into info['checks']['missile'], and turn a bow clip
     that shoots sideways (frames changed in place, the release recomputed). Never raises."""
     from . import clip_checks
-    if role not in ROLES:
+    if role not in SHOT_ROLES:   # round 5 (separate AI, missile3): a moving fire is checked as a fire
         return
+    role = check_role(role)
     try:
         kind = info.get("missile") or kind_of(Path(out_path).stem, action.get("tw_weapon_set", "") if hasattr(action, "get") else "")
         got = clip_checks.missile(bones, frames, role, kind, info.get("release"))
@@ -185,3 +186,46 @@ def check_notes(entry: dict) -> list[str]:
                    + ("turn on Face the Shot Forward and export it again" if shot.get("kind", "bow") == "bow"
                       else "turn the soldier in Blender so the throw goes forward, and export it again"))
     return out
+
+
+# ---------------------------------------------------------------- round 5 (separate AI, "missile3"): D6 part P3
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile3"), not the add-on's original author. Design:
+# docs/designs/missile3.md. Three more roles for the unit editor's Use my clips:
+#   moving fire  fire while moving (slot 1898): a fire clip whose root walks forward faster than STILL_MPS, or one
+#                named like it. CA's own moving fire clips stay in place with frozen legs (the game lays their upper
+#                body over the walk), so the unit editor holds the root of yours in place there.
+#   aim start    into the shooting stance (1801, 1804, 1808)
+#   aim end      out of it (1802, 1803, 1807)
+# NAME_ROLES go into anim_export.ROLES before 'fire' and 'aim' (an 'aim_start' clip is not an aim loop).
+MOVING_FIRE, AIM_START, AIM_END = "moving fire", "aim start", "aim end"
+
+
+def _both(*words):
+    """Each word as written and with spaces for underscores (clip stems are written with underscores)."""
+    return tuple(dict.fromkeys(x for w in words for x in (w, w.replace("_", " "))))
+
+
+NAME_ROLES = (
+    (MOVING_FIRE, _both("moving_fire", "fire_moving", "moving_shoot", "shoot_moving", "moving_throw", "throw_moving",
+                        "walking_shoot", "walking_fire", "walk_shoot", "walk_and_shoot", "fire_while_moving",
+                        "shoot_while_walking")),
+    (AIM_START, _both("aim_start", "start_aim", "aim_begin", "begin_aim", "stand_to_aim", "idle_to_aim",
+                      "to_shoot_stand", "equip_bow", "ready_bow", "raise_bow")),
+    (AIM_END, _both("aim_end", "end_aim", "aim_stop", "stop_aim", "aim_to_stand", "aim_to_idle", "shoot_stand_to",
+                    "disarm_bow", "lower_bow", "put_away_bow")),
+)
+SHOT_ROLES = ("fire", "aim", MOVING_FIRE)       # clips that get the release, loop and shot-line checks
+
+
+def check_role(role: str) -> str:
+    """The role the release guess and clip_checks.missile see: a moving fire is a fire."""
+    return "fire" if role == MOVING_FIRE else role
+
+
+def travel_role(role: str, info: dict) -> str:
+    """The clips.json role once the clip's travel is known: a fire clip whose root walks forward faster than STILL_MPS
+    fires while moving; any other fire or aim clip that travels gets no role (it is not the unit's standing aim or
+    fire). Other roles, and a clip already named moving fire, stay."""
+    if role in ROLES and info.get("speed", 0.0) > STILL_MPS:
+        return MOVING_FIRE if role == "fire" and info.get("direction") == "forward" else ""
+    return role
