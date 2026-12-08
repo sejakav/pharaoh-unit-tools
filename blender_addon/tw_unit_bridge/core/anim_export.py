@@ -35,6 +35,7 @@ from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summa
 from . import clip_checks   # A7 (separate AI)
 from . import missile   # D6 (separate AI): bows, slings and javelins
 from . import crew_clip   # D10 P1 (separate AI, chariot2): chariot crew clips stay on the chariot
+from . import horse_archer   # round 8 (separate AI "horsearcher"): a rider's fire clip, seated after its release
 from . import rider   # D10 P2b (separate AI, builder "cavalry"): rider clips seated in the saddle
 
 FPS = 20
@@ -416,7 +417,10 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
                                      role=role_of(Path(out_path).stem) if role is None else role)
         info["pads"] = pad_follow(bones, frames, bind, keep=keyed & set(PAD_BONES))
         info["cloth_note"] = cloth_summary(info["cape"], info["pads"])
+    pre_seat = {}   # round 8 (separate AI "horsearcher"): a rider's fire clip keeps the release it has as made
     if seat == "rider":   # D10 P2b (separate AI "cavalry"): hips in the saddle, legs in the stirrups, no travel
+        role = horse_archer.rider_role(role_of(Path(out_path).stem) if role is None else role, info)
+        pre_seat = horse_archer.before_seat(context, action, bones, frames, role, out_path)
         info.update(rider.seat_frames(bones, frames, weapon))
     info["checks"] = clip_checks.measure(bones, frames)   # A7 (separate AI): shield and kilt, for the unit editor
     role = role_of(Path(out_path).stem) if role is None else role
@@ -435,7 +439,10 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
             info["returned_m"] = end_at_start(frames)
         _blows(info, frames, ks, main, how)
     info.update(missile.for_export(action, bones, frames, role, out_path))   # D6 (separate AI): the release
-    missile.check_and_face(context, action, bones, frames, role, out_path, info)   # D6 round 3 (separate AI): loop, shot line
+    if pre_seat:   # round 8 (separate AI "horsearcher"): worked out before seating; never turns the seat
+        horse_archer.after_seat(info, pre_seat, bones, frames)
+    else:
+        missile.check_and_face(context, action, bones, frames, role, out_path, info)   # D6 round 3 (separate AI): loop, shot line
     return _write_info(info, skeleton, bones, frames, out_path)
 
 
@@ -536,6 +543,8 @@ def write_clips_list(folder, infos: list) -> Path:
     for info in infos:
         f = Path(info["path"]).name
         role = old.get(f, {}).get("role") or info.get("role") or role_of(Path(f).stem) or role_by_travel(info)
+        if info.get("rider_shot_from"):   # round 8 (separate AI "horsearcher"): a rider's draw clip is a fire clip now
+            role = info["role"]
         if role in ("walk", "run", "charge") and info.get("direction") != "forward" and not info.get("seat"):   # a rider's walk sits still (cavalry)
             role = ""      # a walk backwards or sideways is not the unit's walk
         old[f] = {"file": f, "name": Path(f).stem, "seconds": round(info["seconds"], 3), "frames": info["frames"],

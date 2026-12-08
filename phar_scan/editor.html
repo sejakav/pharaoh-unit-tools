@@ -960,6 +960,12 @@ const ANIM_CATS = [['stand', 'Standing'], ['idle', 'Idles'], ['walk', 'Walking']
 const roleFits = (role, a) => !!role && (a.category.startsWith(role) || (a.category === 'shoot' && (role === 'fire' || role === 'aim'
   || role === 'moving fire' || role === 'aim start' || role === 'aim end')));   // the last three: D6 round 5 (separate AI, missile3)
 function animShootHint(u, base) {
+  // round 8 (separate AI "horsearcher"): a horse archer or javelin rider shoots in 2311 / 2314 / 2317 / 2320
+  if (base.actions.some(a => a.category === 'shoot' && a.slot >= 2311 && a.slot <= 2320)) return `<div class="hint" style="margin-top:6px">
+      Shooting from the saddle: CA's rider shoots forward, left, right and back over the shoulder. A fire clip of yours (a whole shot:
+      nock, draw and loose) is seated on CA's rider in each and turned at the waist to shoot that way; its release gets CA's timing (the
+      arrow or javelin leaves then, and the one in the hand vanishes), and the bow string is fitted to it. Use my clips fills forward,
+      left and right; back takes only a clip named 'fire back'. Where a shot can't be fitted CA's clip stays and the build notes say why.</div>`;
   const shoots = base.actions.some(a => a.category === 'shoot' && (a.slot === 1889 || a.slot === 1880));
   if (!shoots) return '<div class="hint" style="margin-top:6px">This unit does not shoot. To make archers, slingers or javelin men, copy one of the game\'s missile units in step 1: its animations already have the aim and fire actions (Shooting), so your walks, runs and melee clips can go in and CA\'s shooting stays.</div>';
   return `<div class="hint" style="margin-top:6px">Shooting: CA's aim and fire clips are kept unless you give an action your own. A fire clip of yours gets

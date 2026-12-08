@@ -709,6 +709,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
             hit += f"; also {Path(info['jump']['path']).name}, its {info['jump']['travel_m']:.1f} m leap kept (role: jump attack)"
         hit += missile.describe(info)   # D6 (separate AI): when the arrow, stone or javelin leaves
         hit += crew_clip.describe(info)   # D10 P1 (separate AI, chariot2): pinned to the chariot
+        hit += anim_export.horse_archer.describe(info)   # round 8 (separate AI "horsearcher"): a rider's shot
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
         back += f"; {info['cloth_note']}" if info.get("cloth_note") else ""   # D5 (separate AI): the cape and pads
         back += "; seated as a rider (hips in the saddle, no travel)" if info.get("seat") else ""   # D10 P2b (cavalry)
