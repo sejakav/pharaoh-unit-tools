@@ -689,6 +689,10 @@ function libPick(kind, cur) {
   return `<div class="row"><label title="${where}">${label}</label><select data-lib="${kind}" style="flex:1">
     <option value="">${mine ? '' : cur ? 'your own folder (typed below)' : 'pick one…'}</option>${opts}</select>${tools}</div>`;
 }
+window.addEventListener('focus', async () => {   // back from Blender: show what it just exported (only if it changed)
+  if (!LIB || libLoading) return;
+  try { const n = await api('/api/library'); if (JSON.stringify(n) !== JSON.stringify(LIB)) { LIB = n; renderEditor(); } } catch (e) { }
+});
 function wireLib(u) {
   document.querySelectorAll('[data-libre]').forEach(b => b.onclick = () => loadLib(true));
   document.querySelectorAll('[data-libset]').forEach(b => b.onclick = async () => {
