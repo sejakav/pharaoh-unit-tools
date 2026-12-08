@@ -6,7 +6,7 @@ tagline = "Retarget Mixamo rigs and clips onto Total War units"
 maintainer = "Local Developer"
 type = "add-on"
 blender_version_min = "4.2.0"
-license = ["SPDX:MIT"]
+license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
 files = "Write .glb exports and bone maps to your output folder"

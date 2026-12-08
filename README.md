@@ -35,7 +35,10 @@ the tools fill locally (`phar_scan/out`, `battle_maps`, `caime_projects`) are li
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later), see
+[LICENSE](LICENSE). Earlier commits were released under the MIT licence. Code ported from GPL-3.0-only projects
+(such as MrJox's [Warscape Community Editor](https://github.com/MrJox/warscape_community_editor)) says so where it
+is, and is under GPL-3.0-only.
 
 ## Authorship
 
