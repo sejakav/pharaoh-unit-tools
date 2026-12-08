@@ -28,6 +28,14 @@ Added for roadmap D6 (missile units, parts P0 and P1; separate AI, builder "miss
      release: stretched evenly with a note;
  11. with animation_tables.animpack: the Shooting category (aim, fire, moving fire and the shooting-stance
      transitions, none left under Standing or Idles) and Use my clips putting fire and aim clips there.
+Added for D6 round 5 (separate AI, builder "missile3"; docs/designs/missile3.md):
+ 15. a walking fire clip in fire while moving (1898) through unit_anim._own_rows: its root held in place (written as
+     _slot1898), FIRE_POS on the release within 15 cm of CA's own point, a note; and the add-on's role rules
+     (core/missile.travel_role, NAME_ROLES) giving 'moving fire', 'aim start' and 'aim end';
+ 16. with animation_tables.animpack: Use my clips putting moving fire into 1898 and aim start / aim end into the
+     moves into (1801, 1804, 1808) and out of (1802, 1803, 1807) the shooting stance, on bow, sling and javelin tables;
+ 17. the sling cords following your hand: the prop's top-level bone keeps CA's offset from the right hand at every
+     frame of your clip (within 1 mm).
 """
 import io
 import math
@@ -498,7 +506,8 @@ def prop_warp(s):
             x = min(t * fps, len(fr) - 1)
             i = min(int(x), len(fr) - 2)
             u = x - i
-            return [tuple(a + (b - a) * u for a, b in zip(fr[i][k][0], fr[i + 1][k][0])) for k in range(len(fr[0]))]
+            return [tuple(a + (b - a) * u for a, b in zip(fr[i][k][0], fr[i + 1][k][0])) for k in range(len(fr[0]))
+                    if src['bones'][k][1] >= 0]   # round 5 (missile3): the top-level bones follow your hand (test 17)
         err = max(math.dist(a, b) for a, b in zip(at(fs, src['fps'], ca_t), at(fw, w['fps'], ours))) * 1000
         end = max(math.dist(a, b) for a, b in zip(at(fs, src['fps'], src['duration']), at(fw, w['fps'], w['duration']))) * 1000
         noted = any('fitted to your release' in n for n in log.get('notes', []))
@@ -515,6 +524,134 @@ def prop_warp(s):
     say(ok, '14 the sling\'s own clip fitted to your release (D6 P2)', detail + f'; not in the files: kept {kept}')
 
 
+# ---- D6 round 5 (separate AI, missile3): fire while moving, the shooting-stance transitions, sling cords at your hand
+
+def _core_missile():
+    """The add-on's core/missile.py on its own (it imports nothing from Blender at module level)."""
+    import importlib.util
+    path = os.path.join(HERE, '..', 'blender_addon', 'tw_unit_bridge', 'core', 'missile.py')
+    spec = importlib.util.spec_from_file_location('tw_core_missile', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _walking(data, mps):
+    """The clip with its root walking forward (+z) at mps."""
+    a = tw_anim.read(data)
+    bind = um._bind()
+    out = []
+    for k, f in enumerate(tw_anim.frames(a, [(tuple(bind[n][0]), tuple(bind[n][1])) if n in bind else
+                                             ((0, 0, 0), (0, 0, 0, 1)) for n, _p in a['bones']])):
+        f = dict(f)
+        t, q = f[0]
+        f[0] = ((t[0], t[1], t[2] + mps * k / a['fps']), q)
+        out.append(f)
+    return ua._write_anim(a['skeleton'], a['bones'], out, a['fps'])
+
+
+def moving_fire(s):
+    import tempfile
+    ca, ours = 'hu1_hippo_bow_moving_fire_fwd_01', 'hu1_archer_bow_aim_fire_stand_01'
+    tpl = {'anim': s.find(ca + '.anim'), 'meta': s.find(ca + '.anm.meta'), 'snd': s.find(ca + '.snd.meta'),
+           'skeleton': 'humanoid01', 'weapon_bone': 0, 'slot': 1898}
+    truth = am.fire(am.read(s.read(s.find(ours + '.meta'))))
+    data = _walking(s.read(s.find(ours + '.anim')), 1.2)
+    info = {'role': 'moving fire', 'release': truth[0], 'release_how': 'marked'}
+    log = {}
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, 'mine_walk.anim'), 'wb') as fh:
+            fh.write(data)
+        rows, out = ua._own_rows('test', d, ['mine_walk.anim'], tpl, 1898, files=s, infos={'mine_walk.anim': info}, log=log)
+    anim = rows[0]['anim']
+    fr = list(tw_anim.frames(tw_anim.read(out[anim])))
+    held = max(math.dist(fr[0][0][0], f[0][0]) for f in fr)
+    meta = am.read(next(v for k, v in out.items() if k.endswith('.anm.meta')))
+    t, pos = am.fire(meta)
+    cm = 100 * math.dist(pos, truth[1])
+    noted = any('held in place' in n for n in log.get('notes', []))
+    ok = anim.endswith('mine_walk_slot1898.anim') and held < 1e-5 and abs(t - truth[0]) < 1e-4 and cm < 15 and noted
+    # the add-on's roles (core/missile.py): a fire clip walking forward fires while moving; names
+    m = _core_missile()
+    roles = {'walk fwd': m.travel_role('fire', {'speed': 1.2, 'direction': 'forward'}),
+             'walk back': m.travel_role('fire', {'speed': 1.2, 'direction': 'backward'}),
+             'still': m.travel_role('fire', {'speed': 0.0, 'direction': 'still'}),
+             'aim walking': m.travel_role('aim', {'speed': 1.2, 'direction': 'forward'}),
+             'named': m.travel_role(m.MOVING_FIRE, {'speed': 0.0, 'direction': 'still'})}
+
+    def named(n):
+        return next((r for r, words in m.NAME_ROLES if any(w in n.lower() for w in words)), '')
+    names = {n: named(n) for n in ('standing_aim_start', 'Standing Aim End', 'bow_moving_fire', 'aim_to_idle',
+                                   'stand_to_shoot_stand', 'shoot_stand_to_combat_idle', 'standing_aim_recoil')}
+    ok = ok and roles == {'walk fwd': 'moving fire', 'walk back': '', 'still': 'fire', 'aim walking': '',
+                          'named': 'moving fire'} and list(names.values()) == [
+        'aim start', 'aim end', 'moving fire', 'aim end', 'aim start', 'aim end', '']
+    say(ok, '15 fire while moving: held in place, fitted to the release', f'{anim}: root moves {held * 100:.2f} cm (was '
+        f'1.2 m/s), FIRE_POS {t:.3f} s (release {truth[0]:.3f}), {cm:.1f} cm from CA\'s own point, note {noted}; '
+        f'roles {roles}; names {names}')
+
+
+def stance_actions(s, where):
+    path = os.path.join(where, *ua.TABLES.split('/')) if not s.zip else ''
+    if not path or not os.path.isfile(path):
+        return print('[INFO] 16 moving fire and stance transitions: no animation_tables.animpack beside the samples, not tested')
+    t = ua.Tables(_Pack(path))
+    clips = [{'file': 'f.anim', 'name': 'my_fire', 'role': 'fire'}, {'file': 'm.anim', 'name': 'my_walk_fire', 'role': 'moving fire'},
+             {'file': 's.anim', 'name': 'my_aim_start', 'role': 'aim start'}, {'file': 'e.anim', 'name': 'my_aim_end', 'role': 'aim end'}]
+    lines, ok = [], True
+    for key in ('hu1_basic_sword_and_longbow', 'hu1_basic_sword_and_sling', 'hu1_basic_sword_and_shield_javelin'):
+        acts = {a['slot']: a for a in t.actions(key)}
+        slots, fill = ua.autofill(t, key, clips)
+        into = {}
+        for k, v in slots.items():
+            for f in v['own']:
+                into.setdefault(f, []).append(int(k))
+        want_m = [1898] if 1898 in acts else []
+        good = (sorted(into.get('m.anim', [])) == want_m and sorted(into.get('s.anim', [])) == [1801, 1804, 1808]
+                and sorted(into.get('e.anim', [])) == [1802, 1803, 1807] and into.get('f.anim') == [1889]
+                and all(acts[x]['category'] == 'shoot' for x in (1801, 1802, 1803, 1804, 1807, 1808)))
+        ok = ok and good
+        lines.append(f"{key}: moving fire {into.get('m.anim')}, aim start {sorted(into.get('s.anim', []))} "
+                     f"({', '.join(acts[x]['label'] for x in (1801, 1804, 1808))}), aim end {sorted(into.get('e.anim', []))}")
+    slots, fill = ua.autofill(t, 'hu1_basic_sword_and_shield', [clips[2]])
+    ok = ok and not slots and any('no aim or fire' in x for x in fill)
+    say(ok, '16 Use my clips: fire while moving and the shooting-stance transitions', '; '.join(lines))
+
+
+def sling_follow(s):
+    alias = s.find('hu1_swsl_sling_to_stand_01.anim')
+    if not alias or not s.find('hu1_switch_swsl_fire_to_sling_01.anim'):
+        return print('[INFO] 17 sling cords follow the hand: CA sling clips not among the samples, not tested')
+    f = _PropAlias(s, alias)
+    tpl, data, truth, out, log = _fire_case(f, 'hu1_switch_swsl_fire_to_sling_01', '.anm.meta', 'hu1_switch_swsl_fire_to_sling_02')
+    m = am.read(next(v for k, v in out.items() if k.endswith('.anm.meta')))
+    new = next(out[am.decode(e)[um.PROP_ANIM_FIELD]] for e in m['entries'] if e['tag'] == um.PROP_TAG)
+    ca_len, our_len = clip_len(s, tpl['anim']), ua.anim_head(data)[2]
+    ca_t = am.fire(am.read(s.read(tpl['meta'])))[0]
+    fmap = am.warp([(ca_t, truth[0])], ca_len, our_len)
+    ca_clip, our_clip = um.Clip(s.read(tpl['anim'])), um.Clip(data)
+    src, w = tw_anim.read(s.read(alias)), tw_anim.read(new)
+    fs, fw = list(tw_anim.frames(src)), list(tw_anim.frames(w))
+
+    def at(fr, fps, t):
+        x = min(t * fps, len(fr) - 1)
+        i = min(int(x), len(fr) - 2)
+        u = x - i
+        return tuple(a + (b - a) * u for a, b in zip(fr[i][0][0], fr[i + 1][0][0]))
+    err, moved = 0.0, 0.0
+    for k in range(len(fw)):
+        t = k / w['fps']
+        u = um._inverse(fmap, t, ca_len)
+        ours = tuple(p - h for p, h in zip(fw[k][0][0], um._in_root(our_clip, 'hand_right', t)))
+        cas = tuple(p - h for p, h in zip(at(fs, src['fps'], u), um._in_root(ca_clip, 'hand_right', u)))
+        err = max(err, math.dist(ours, cas))
+        moved = max(moved, math.dist(fw[k][0][0], at(fs, src['fps'], u)))
+    noted = any('moved to your hand' in n for n in log.get('notes', []))
+    ok = err < 1e-3 and moved > 0.01 and noted
+    say(ok, '17 the sling cords follow your hand', f'prop root keeps CA\'s offset from the right hand within '
+        f'{err * 1000:.2f} mm over {len(fw)} frames (moved up to {moved * 100:.1f} cm from CA\'s place); note given {noted}')
+
+
 def main():
     where = sys.argv[1] if len(sys.argv) > 1 else next(
         (p for p in ('/home/claude/ca_samples', os.path.join(HERE, 'out', 'anim_samples.zip')) if os.path.exists(p)), '')
@@ -525,9 +662,10 @@ def main():
     print(f'{len(s.names)} sample files in {where}')
     for test in (round_trip, two_blows, extra_blow, pairing_and_keys, jumping, tables,
                  missile_tags, bow_fire, sling_javelin, shooting_actions,   # D6 (separate AI): these four
-                 missile_presets, missile_checks, prop_warp):   # D6 round 3 (separate AI, missile2)
+                 missile_presets, missile_checks, prop_warp,   # D6 round 3 (separate AI, missile2)
+                 moving_fire, stance_actions, sling_follow):   # D6 round 5 (separate AI, missile3)
         try:
-            test(s, where) if test in (tables, shooting_actions, missile_presets) else test(s)
+            test(s, where) if test in (tables, shooting_actions, missile_presets, stance_actions) else test(s)
         except Exception as exc:   # a crash is a failure of that test, the others still run
             say(False, test.__name__, f'crashed: {type(exc).__name__}: {exc}')
     print('all passed' if not FAILS else f'{len(FAILS)} failed')

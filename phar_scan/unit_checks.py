@@ -232,7 +232,7 @@ def anim_warnings(gdb, files, tables, u, art_files):
                      f"{k['frames']} frames (up to {k['worst_cm']:.0f} cm). Export it again with the add-on that turns "
                      "the kilt out of the legs (0.7 or later), or key the kilt bones by hand in Blender")
             # D6 round 3 (separate AI, missile2): a fire or aim clip that doesn't loop, or shoots sideways
-            if role in ('fire', 'aim'):
+            if role in ('fire', 'aim', 'moving fire'):   # moving fire: D6 round 5 (separate AI, missile3)
                 for kind, text in unit_missile.check_warnings(info, clip, label):
                     warn(clip, kind, text)
             # blows

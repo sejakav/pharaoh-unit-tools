@@ -177,15 +177,18 @@ def fire_timing(parsed, ca_anim, data, ca_len, our_len, info, notes, stem, ca_na
         notes.append(f"Animations: {stem} shoots at {ours:.2f} s ({info.get('release_how') or 'given'}; {ca_name} at "
                      f"{ca_t:.2f} s), from " + ({'hand_left': 'the bow hand', 'hand_right': 'the throwing hand'}.get(
                          rule, "CA's sling point moved with the root")))
-    return {'ca_release': ca_t, 'release': f(ca_t), 'kind': kind, 'rule': rule, 'marked': marked, 'map': f}
+    return {'ca_release': ca_t, 'release': f(ca_t), 'kind': kind, 'rule': rule, 'marked': marked, 'map': f,
+            'clips': (ca_clip, our_clip)}   # clips: round 5 (missile3), for the sling cords following your hand
 
 
 # ---------------------------------------------------------------- Use my clips
 
 def autofill(acts, by_role, slots, lines):
-    """Your 'fire' clips into the fire actions, 'aim' clips into the aim loop (moving fire and the transitions keep
-    CA's clips: part P3)."""
-    for role, want, title in (('fire', FIRE_SLOTS, 'Shooting (fire)'), ('aim', AIM_SLOTS, 'Shooting (aim)')):
+    """Your 'fire' clips into the fire actions, 'aim' clips into the aim loop; round 5 (separate AI, missile3): 'moving
+    fire' clips into fire while moving, 'aim start' / 'aim end' clips into the moves into and out of the shooting
+    stance (ROUND5_FILL)."""
+    for role, want, title in (('fire', FIRE_SLOTS, 'Shooting (fire)'), ('aim', AIM_SLOTS, 'Shooting (aim)'),
+                              *ROUND5_FILL):
         mine = by_role.get(role, [])
         hit = [a for a in acts if a['slot'] in want]
         if not mine or not hit:
@@ -194,7 +197,8 @@ def autofill(acts, by_role, slots, lines):
             slots[str(a['slot'])] = {'own': [c['file'] for c in mine], 'mode': 'replace'}
         lines.append(f"{title}: your {', '.join(c['name'] for c in mine)} instead of CA's clips in {len(hit)} "
                      f"action{'s' if len(hit) > 1 else ''}")
-    if (by_role.get('fire') or by_role.get('aim')) and not any(a['slot'] in FIRE_SLOTS + AIM_SLOTS for a in acts):
+    if (any(by_role.get(r) for r in SHOT_FILL_ROLES)
+            and not any(a['slot'] in FIRE_SLOTS + AIM_SLOTS for a in acts)):
         lines.append("Shooting: this unit has no aim or fire actions, so your fire and aim clips were left out; copy "
                      "one of CA's archers, slingers or javelin men to make a unit that shoots")
 
@@ -278,9 +282,10 @@ def _inverse(f, t, hi):
     return (lo_ + hi_) / 2
 
 
-def warp_clip(data, f, ca_len, our_len):
+def warp_clip(data, f, ca_len, our_len, shift=None):
     """A prop clip played on your clip's clock: at your time t it shows CA's frame at f's inverse of t. Same skeleton,
-    bones and frame rate; every bone written in every frame."""
+    bones and frame rate; every bone written in every frame. shift (round 5, missile3): a function (your time, CA's
+    time) -> (x, y, z) added to the top-level bones' places (the sling cords following your hand)."""
     import tw_anim
     from unit_anim import _nlerp, _write_anim
     a = tw_anim.read(data)
@@ -290,20 +295,30 @@ def warp_clip(data, f, ca_len, our_len):
     nb, last = len(a['bones']), len(fr) - 1
     out = []
     for k in range(n_new):
-        x = min(max(_inverse(f, k / fps, ca_len) * fps, 0.0), last)
+        ut = _inverse(f, k / fps, ca_len)          # CA's time (the body clip's clock)
+        x = min(max(ut * fps, 0.0), last)
         i = min(int(x), max(last - 1, 0))
         u = x - i
         j = min(i + 1, last)
         out.append({b: (tuple(p + (q - p) * u for p, q in zip(fr[i][b][0], fr[j][b][0])),
                         _nlerp(fr[i][b][1], fr[j][b][1], u)) for b in range(nb)})
+        if shift is not None:
+            d = shift(k / fps, ut)
+            for b, (_n, parent) in enumerate(a['bones']):
+                if parent < 0:
+                    t, q = out[-1][b]
+                    out[-1][b] = ((t[0] + d[0], t[1] + d[1], t[2] + d[2]), q)
     return _write_anim(a['skeleton'], a['bones'], out, fps)
 
 
-def prop_clips(parsed, files, f, ca_len, our_len, game_dir, stem, slot, notes):
+def prop_clips(parsed, files, f, ca_len, our_len, game_dir, stem, slot, notes, follow=None):
     """The ANIMATED_PROP clips of the replaced CA fire clip's timing files, warped to your clip with the map f (CA
     time -> yours, from fire_timing) and renamed into your unit's folder: {game path: bytes}. The timing entries are
-    changed in place to point at them. A prop clip that isn't in the game's files keeps CA's (with a note)."""
-    out, kept = {}, []
+    changed in place to point at them. A prop clip that isn't in the game's files keeps CA's (with a note).
+    follow (round 5, missile3): fire_timing's report; a prop hung in the soldier's own space (BoneId -1 or 0: CA's
+    sling cords) then also follows your right hand (see hand_shift)."""
+    out, kept, followed = {}, [], []
+    shift = hand_shift(*follow['clips']) if follow and all(follow.get('clips') or (None,)) else None
     for _field, (_path, m) in parsed.items():
         for e in m['entries']:
             if e['tag'] != PROP_TAG or (e['tag'], e['ver']) not in anim_meta.FIELDS:
@@ -314,13 +329,86 @@ def prop_clips(parsed, files, f, ca_len, our_len, game_dir, stem, slot, notes):
             if not files.exists(src):
                 kept.append(src.replace('\\', '/').split('/')[-1])
                 continue
+            follows = shift is not None and anim_meta.decode(e)[PROP_BONE_FIELD] in FOLLOW_BONES
             new = f'{game_dir}/{stem}_slot{slot}_prop{len(out) + 1}.anim'
             if new not in out:
-                out[new] = warp_clip(files.read(src), f, ca_len, our_len)
+                out[new] = warp_clip(files.read(src), f, ca_len, our_len, shift if follows else None)
+                if follows:
+                    followed.append(new)
             set_text(e, PROP_ANIM_FIELD, new)
     if out:
-        notes.append(f"Animations: {stem}: the weapon's own clip (bow string or sling cords) fitted to your release too")
+        notes.append(f"Animations: {stem}: the weapon's own clip (bow string or sling cords) fitted to your release too"
+                     + (", and the sling cords moved to your hand" if followed else ''))
     if kept:
         notes.append(f"Animations: {stem}: the weapon's own clip {', '.join(sorted(set(kept)))} is not in the game's "
                      "files here, so it keeps CA's timing")
     return out
+
+
+# ---------------------------------------------------------------- round 5 (separate AI, "missile3"): D6 part P3
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile3"), not by this toolkit's author. Design:
+# docs/designs/missile3.md. Fire while moving (1898) and the moves into and out of the shooting stance with your own
+# clips (the Unit Bridge add-on's roles 'moving fire', 'aim start', 'aim end'), and the sling cords at your hand.
+# Measured: CA's moving fire clips (bow 1.30 s, javelin 2.40 s, stick 1.50 s) keep the animroot at 0 m and both feet
+# frozen (the bow's right foot raised 0.26 m the whole clip): the game lays their upper body over the walk. Slot names
+# (AssetEditor's Troy list): 1801 STAND_TO_SHOOT_STAND, 1804 COMBAT_READY_TO_SHOOT_STAND, 1808
+# COMBAT_READY_TO_SHOOT_READY (into the stance); 1802 SHOOT_STAND_TO_STAND, 1803 SHOOT_STAND_TO_COMBAT_READY, 1807
+# SHOOT_READY_TO_COMBAT_READY (out of it).
+MOVING_SLOTS = (1898,)
+START_SLOTS = (1801, 1804, 1808)
+END_SLOTS = (1802, 1803, 1807)
+ROUND5_FILL = (('moving fire', MOVING_SLOTS, 'Shooting (fire while moving)'),
+               ('aim start', START_SLOTS, 'Shooting (into the shooting stance)'),
+               ('aim end', END_SLOTS, 'Shooting (out of the shooting stance)'))
+SHOT_FILL_ROLES = ('fire', 'aim', 'moving fire', 'aim start', 'aim end')
+# clips in which CA's copied timing shows, docks and hides the arrow or javelin (D1 leaves the projectile undocked)
+PROJECTILE_ROLES = SHOT_FILL_ROLES
+HOLD_M = 0.15                  # a clip whose root ends further than this from its start travels
+PROP_BONE_FIELD = 7            # ANIMATED_PROP v12 'bbsssv3v4iiiff': ..., BoneId (then AttachMethod, OverrideProp)
+FOLLOW_BONES = (-1, 0)         # hung in the soldier's own space (CA's slings); a bow's string hangs on the bow (4)
+FOLLOW_HAND = 'hand_right'
+
+
+def held_in_place(data, game_path, slot, name, log):
+    """Your clip for fire while moving with its root held at its first frame, when it travels (CA's stay in place:
+    the game moves the soldier and lays the clip's upper body over the walk). Returns (data, game path); a held clip
+    is written as <clip>_slot<N>.anim, with a note."""
+    import tw_anim
+    from unit_anim import _write_anim
+    a = tw_anim.read(data)
+    bind = _bind()   # bones a clip's file leaves out are at the bind pose (as in Clip)
+    fr = list(tw_anim.frames(a, [(tuple(bind[n][0]), tuple(bind[n][1])) if n in bind else
+                                 ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)) for n, _p in a['bones']]))
+    if len(fr) < 2 or a['bones'][0][0] != 'animroot':
+        return data, game_path
+    t0 = fr[0][0][0]
+    moved = max(math.dist(t0, x[0][0]) for x in fr)
+    if moved < HOLD_M:
+        return data, game_path
+    held = [{b: ((t0 if b == 0 else x[b][0]), x[b][1]) for b in range(len(a['bones']))} for x in fr]
+    path = (game_path[:-5] if game_path.lower().endswith('.anim') else game_path) + f'_slot{slot}.anim'
+    log.setdefault('notes', []).append(
+        f"Animations: {name[:-5] if name.lower().endswith('.anim') else name} in slot {slot} (fire while moving) held in "
+        f"place: its root travelled {moved:.1f} m, but the game moves the soldier itself and plays this clip's upper "
+        "body over the walk, as with CA's own")
+    return _write_anim(a['skeleton'], a['bones'], held, a['fps'] or 20), path
+
+
+def _in_root(clip, bone, secs):
+    """A bone's place against the clip's root (animroot) at a time."""
+    p = clip.at(bone, secs)[0]
+    r = clip.at('animroot', secs)
+    return _qrot(_qinv(r[1]), tuple(p[j] - r[0][j] for j in range(3)))
+
+
+def hand_shift(ca_clip, our_clip):
+    """(your time, CA's time) -> how far your right hand is from where CA's was (both against the root): added to a
+    sling prop's top-level bones, its cords keep CA's swing around the hand but hang from yours. Position only (a
+    Mixamo grip can turn the hand differently from CA's). None without hands."""
+    if ca_clip is None or our_clip is None or FOLLOW_HAND not in ca_clip.names or FOLLOW_HAND not in our_clip.names:
+        return None
+
+    def shift(t, u):
+        a, b = _in_root(our_clip, FOLLOW_HAND, t), _in_root(ca_clip, FOLLOW_HAND, u)
+        return tuple(a[j] - b[j] for j in range(3))
+    return shift

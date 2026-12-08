@@ -701,7 +701,8 @@ const ANIM_CATS = [['stand', 'Standing'], ['idle', 'Idles'], ['walk', 'Walking']
   ['jump attack', 'Charge attacks (jumping)'], ['attack', 'Attacks'], ['shoot', 'Shooting'], ['death', 'Deaths'], ['celebrat', 'Celebrating'], ['', 'Everything else']];
 // D6 missile units (separate AI, builder "missile"): the Shooting actions (aim, fire, the shooting stance) and your
 // clips' roles there; a hint on making a unit that shoots
-const roleFits = (role, a) => !!role && (a.category.startsWith(role) || (a.category === 'shoot' && (role === 'fire' || role === 'aim')));
+const roleFits = (role, a) => !!role && (a.category.startsWith(role) || (a.category === 'shoot' && (role === 'fire' || role === 'aim'
+  || role === 'moving fire' || role === 'aim start' || role === 'aim end')));   // the last three: D6 round 5 (separate AI, missile3)
 function animShootHint(u, base) {
   const shoots = base.actions.some(a => a.category === 'shoot' && (a.slot === 1889 || a.slot === 1880));
   if (!shoots) return '<div class="hint" style="margin-top:6px">This unit does not shoot. To make archers, slingers or javelin men, copy one of the game\'s missile units in step 1: its animations already have the aim and fire actions (Shooting), so your walks, runs and melee clips can go in and CA\'s shooting stays.</div>';
@@ -709,7 +710,9 @@ function animShootHint(u, base) {
       CA's timing fitted around its release (the moment the arrow, stone or javelin leaves, marked in Blender with Mark Release Here or
       guessed from the fastest move of the right hand): the projectile leaves then, from your bow hand or throwing hand, and the one in the
       hand vanishes at the same moment. Name Blender clips fire, shoot or throw, and aim, so Use my clips puts them in the fire and aim actions.
-      The bow string and sling cords still move on CA's timing.</div>`;
+      A fire clip that walks forward (or is named moving fire) goes into fire while moving, held in place (the game plays its upper body over
+      the walk, like CA's), and clips named aim start / aim end go into the moves into and out of the shooting stance.
+      The bow string and sling cords are fitted to your release, and the sling cords follow your hand.</div>`;
 }
 const animSlots = u => (u.anim && u.anim.slots) || {};
 // D2 (separate AI): your clip in the wrong kind of attack action: a leap where CA's stays in place, or the reverse
