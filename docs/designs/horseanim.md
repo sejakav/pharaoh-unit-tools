@@ -74,3 +74,28 @@ M. Risks: (1) the game might pair rider and horse by the rider table's mount nam
 counts, order, lengths, paths); (2) CA's horse clips may store fewer bones or static tracks: our clips write all 99
 every frame (as the add-on's soldier clips do); (3) no real CA horse clip has been read yet: bone tracks CA leaves
 static, and its exact lengths, are assumptions until the PC check.
+
+## Build notes (same builder, after the code)
+- **Measured on CA's real horse clips** (105 horse01 clips and the complete animation tables from the user's game,
+  8 Dec 2026, read here and never committed): all are horse01, 20 fps, the 99 bones of horse01 in the skeleton's
+  order (every bone, wings and barding included, has a track in some clip; most tracks are static: e.g. hr1_walk_01
+  keys only animroot and root's translations per frame). 104 are version 7, **one is version 5: hr1_trot_01**, the
+  trot's first alternative (no extra-names count, no static block). The add-on's Import CA Horse Clip and the editor
+  read both; what we write is always version 7 with every bone every frame. Every clip starts with the animroot at
+  the origin and travels along +z only: walk 1.706 m in 1.30 s (27 frames), trot 2.531 m / 0.80 s, canter 3.62 m /
+  0.70 s, gallop 6.696 m / 0.70 s, jumping attack 11.1 m / 1.90 s. The lengths assumed from the rider clips were right.
+- **The pairing rule holds on CA's own files:** over every rider table on hr1_warhorse, all 310 rider/horse clip
+  pairs present (rider slot -> horse slot, alternatives in row order) have the same frame count, and all but the
+  deaths the same animroot travel (within 0.8 cm); in deaths the rider falls off his own way. So keeping CA's length
+  and path per row is what CA does.
+- **Seen in Blender:** CA's Assyrian horse (troy_gen_horse_black + reins) on Add Pharaoh Horse Rig, posed by Import CA
+  Horse Clip with CA's walk, gallop and jumping attack (Workbench renders): natural poses, legs and neck right.
+- Add-on: `core/horse_clip.py` (import, export, the quadruped matcher and retarget), `horse_anim_ui.py`; shared edits
+  are small: one item in `crew_clip.BODIES` ("HORSE"), and in `__init__.py` one import, the Horse branch at the top of
+  Export Pharaoh Animation, a refusal in Batch Retarget, one panel line and one CLASSES line. `anim_export` is not
+  changed (clips.json is patched after `write_clips_list`).
+- Editor: `unit_horse_anim.py`, `horse01_bind.json` (numbers only, from the add-on's horse01_rig.json); hooks in
+  `editor.py` (build after the rider's table, the read-out, Copy CA's horse, `/api/horse/anim/autofill`) and
+  `editor.html` (a Horse clips row under the horse line, the spec's `horse_anim`).
+- The quadruped retarget is a first pass, checked on a small test rig only (legs and sides found, the walk carried
+  over, hooves at the ground); a real horse pack's rig has not been tried.
