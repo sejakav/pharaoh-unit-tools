@@ -180,9 +180,11 @@ def _page(g, tables, folder):
     c = d['horse'].get('clips') or {}
     check('page: chariot horses (hr1_warhorse_draught) have no trot', c.get('can') and 'trot' not in c.get('roles', [])
           and 'walk' in c.get('roles', []), str(c))
-    d = uha.add_to(g, tables, ch.describe(g, f, OXEN))
+    gu = th.unknown_beast()   # round 9 (separate AI, beastclips): oxen take clips now (test_beastclips.py); a mount on
+    d = uha.add_to(gu, tables, ch.describe(gu, f, OXEN))   # a skeleton the tools don't know (dragon01) is refused
     c = (d.get('horse') or {}).get('clips') or {}
-    check('page: oxen are refused in plain words', not c.get('can') and 'oxen' in c.get('why', ''), str(c))
+    check('page: a mount on an unknown skeleton is refused in plain words', not c.get('can')
+          and 'dragon01' in c.get('why', '') and 'horses, oxen and camels' in c.get('why', ''), str(c))
     acts = {a['slot']: a for a in uha.actions(tables, 'hr1_warhorse')}
     check('actions: roles by CA\'s clip (128 is the charge, 43 the trot, 0 and 2 left out), paired rider slots',
           acts[128]['role'] == 'charge' and acts[43]['role'] == 'trot' and acts[53]['role'] == 'canter'
@@ -321,7 +323,8 @@ def _refusals(g, files, tables, folder):
         return problem(gg or g, files, tables, spec(src, key, folder, slots), rows)
     cases = [
         ('a foot unit', p(FOOT, {'42': {'own': ['proud_walk.anim']}}), 'has no horses'),
-        ('oxen', p(OXEN, {'42': {'own': ['proud_walk.anim']}}), 'are not horses'),
+        ('an unknown mount skeleton (round 9: oxen take clips now)', p(OXEN, {'42': {'own': ['proud_walk.anim']}},
+                                                                       gg=th.unknown_beast()), "which the tools don't know"),
         ('row 2 (the skeleton)', p(HORSE, {'2': {'own': ['proud_walk.anim']}}), "holds the horse's skeleton"),
         ('a death', p(HORSE, {'230': {'own': ['my_death.anim']}}), "deaths stay CA's"),
         ('trot on chariot horses', p(CHARIOT, {'43': {'own': ['proud_walk.anim']}}, key=CKEY), 'has no action in slot 43'),

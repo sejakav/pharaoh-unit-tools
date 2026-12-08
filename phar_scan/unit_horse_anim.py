@@ -278,8 +278,9 @@ def _check_clip(key, folder, name, want=SKELETON):
                          f"{'rider' if skel.startswith('humanoid') else skel} clip. Horse clips are exported in Blender "
                          "with Who moves: Horse on the horse rig")
     if skel != want:   # round 9 (separate AI, beastclips): oxen and camels
-        raise uc.Problem(f"{key}: {name} moves the {skel} skeleton, not the {one}'s ({want}): it's a "
-                         f"{'rider' if skel.startswith('humanoid') else skel} clip. {One} clips are exported in Blender "
+        what = 'rider' if skel.startswith('humanoid') else skel
+        raise uc.Problem(f"{key}: {name} moves the {skel} skeleton, not the {one}'s ({want}): it's "
+                         f"{'an' if what[0] in 'aeiou' else 'a'} {what} clip. {One} clips are exported in Blender "
                          f"with Who moves: Horse, ox or camel on the {one} rig (Add Pharaoh {One} Rig)")
     return data
 
@@ -370,7 +371,8 @@ def build(gdb, files, tables, u, rows, log, entries=()):
                              "the rider's clip" if cavalry else "the chariot")
                     raise uc.Problem(
                         f"{key}: your {name[:-5] if name.endswith('.anim') else name} is {rep['seconds']:.2f} s, CA's "
-                        f"{ca_name} in the {one}'s {what} (slot {slot}) is {rep['ca_seconds']:.2f} s. A {one} clip "
+                        f"{ca_name} in the {one}'s {what} (slot {slot}) is {rep['ca_seconds']:.2f} s. "
+                        f"{'An' if one[0] in 'aeiou' else 'A'} {one} clip "
                         f"can't change the length of its slot: {with_} is paired with it frame for frame, so yours "
                         f"would play {fct if fct > 1 else 1 / fct:.1f} times {'faster' if fct > 1 else 'slower'}. In "
                         f"Blender, Import CA {One} Clip of {ca_name} and edit that (its length is kept), or make yours "

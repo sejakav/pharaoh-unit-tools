@@ -71,3 +71,21 @@ skeleton); a mount on a skeleton the tools don't know (not horse01/oxen01/camel0
 ## 5. Risks
 The 1775-2000 camel slots are taken by name (CA plays the same clips there). Matched-combat camel attacks (sync_atk)
 also pair with the victim; length and path are kept, so they should still line up. Not tried in game.
+
+## Build notes (same builder, after the code)
+- Built as designed. Horses are unchanged: every result of unit_horse_anim during test_horse_anim (tables, clips,
+  rows, notes, refusals, Copy CA's horse; 71 calls hashed before and after) is identical except the two oxen cases,
+  which now test a made-up dragon01 skeleton instead. Kit check 41 passes unchanged.
+- Editor: `unit_horse_anim.py` takes the mount's skeleton everywhere (`slot_role`/`actions`/`autofill` get `skel`,
+  `MOUNT_SLOT_ROLES`, `TITLES` for the ox's Jogging/Running, `_bind` per skeleton), `oxen01_bind.json` /
+  `camel01_bind.json` (numbers from the add-on's rig files); `editor.py` passes the skeleton to Use my clips;
+  `editor.html` writes Ox clips / Camel clips and the matching Blender steps (horse wording kept).
+- Add-on: `core/horse_clip.py` (`MOUNT_SKELETONS`, `MOUNT_HOOVES`, `MOUNT_CHAINS`, `mount_of`, `is_mount_rig`, mount
+  words in `role_of`; clips.json facts under `"mount"` for oxen01/camel01), `horse_anim_ui.py` (Import CA Mount Clip,
+  the button in the animal's word), `crew_clip.BODIES` HORSE label "Horse, ox or camel (on its rig)". No `__init__.py`
+  edit. Kit check 47. While running the whole kit, check 45 turned out to have lost its report line in the round 8
+  merge (it ran but printed nothing); the line is restored.
+- Tests: `phar_scan/test_beastclips.py` (50 checks; the 9 real-file ones skip without TW_CA_REAL2): on CA's real files
+  all 31 ox and 65 camel clips are v7 / 20 fps / the bind files' bones, 54 camel rider pairs have equal length and path
+  (deaths apart), CA's ox run (0.49 m start) and camel walk fit onto themselves exactly, and real builds keep every CA
+  length and path.
