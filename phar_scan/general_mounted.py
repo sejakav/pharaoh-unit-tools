@@ -177,7 +177,9 @@ def apply(gdb, files, u, rows, art_files, log, warns):
     log['mounted_general'] = k
 
     held = uchar._slots(files, role['_vmd'])
-    keeps = f"; he keeps CA's {', '.join(held[1])}" if held and held[1] else ''
+    weapon = uchar.role_name(pers['key'], '', pers.get('man_animations_table'))[2] if k == 'chariot' else ''
+    # the crew table says it plainly (a real spearman's spear is CA's troy_spear_handed_chariot, read as "chariot")
+    keeps = f"; he keeps CA's {weapon or ', '.join(held[1])}" if weapon or (held and held[1]) else ''
     if k == 'chariot':
         notes.append(f"The general wears your model on his chariot: he rides {seat(gdb, src_land, pers)} "
                      f"(figure {pers['key']} copied as {pers_key}, from his CA look {pers.get('variant')}{keeps}). "

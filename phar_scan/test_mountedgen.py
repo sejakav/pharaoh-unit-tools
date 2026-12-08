@@ -238,7 +238,8 @@ def t_legend_rider_troy():
     check('a legendary lord on hu1s2_wm_chariot01_spear: built, with the bigger-skeleton warning',
           one(rows, 'battle_personalities', 'key', KEY + '_general') and any('humanoid01s2' in w for w in warns), str(warns))
     vmd = made.get(f'variantmeshes/variantmeshdefinitions/{KEY}_general.variantmeshdefinition', b'').decode()
-    check('a spear general keeps his spear', tc.SPEAR in vmd and tc.BOW not in vmd)
+    check('a spear general keeps his spear (and the note says so, from his crew table)',
+          tc.SPEAR in vmd and tc.BOW not in vmd and "he keeps CA's spear" in ' '.join(log.get('notes', [])))
     rows, made, log, warns = built(g, spec(RIDERG))
     pers = one(rows, 'battle_personalities', 'key', KEY + '_general')
     notes = ' | '.join(log.get('notes', []))
@@ -433,7 +434,8 @@ def cam_set(name=CAMP, skeleton='humanoid01s'):
     idles, a walk, a run and an entry whose name says neither."""
     def status(n):
         return {'name': n,
-                'idle': [[CA_IDLE, n, CA_IDLE[:-5] + '_not_in_game.anm.meta', '', 0.3, 1.0]],
+                'idle': [[CA_IDLE, 'global', CA_IDLE[:-5] + '_not_in_game.anm.meta', '', 0.3, 1.0],
+                         [CA_IDLE[:-7] + '12.anim', 'global', '', '', 0.3, 0.1]],
                 'porthole': [[CA_IDLE, n, '', '', 0.2, 1.0]], 'selection': [], 'transitions': [],
                 'actions': [['animations/battle/humanoid01/sword_and_shield/stand/campaign/cam_hu1_sws_celebrate_13.anim',
                              n, '', '', 0.2, 'celebrate', 7, False]],
@@ -445,7 +447,10 @@ def cam_set(name=CAMP, skeleton='humanoid01s'):
         {'name': 'global', 'persistent': [['animations/campaign/persistent/cam_hu1_base_persistent_metadata_0.anm.meta',
                                            'global', '', '', 0.0]],
          'poses': [], 'docks': [[CA_IDLE, 'global', '', '', 0.2, 'DOCK_EQPT_RHAND']]},
-        status('status_normal'), status('status_battle')]}
+        status('status_normal'),
+        dict(status('status_stance_march'), idle=[[CA_IDLE[:-14] + 'combat_idle_01.anim', 'global', '', '', 0.3, 0.0]],
+             locomotion=[], porthole=[], actions=[]),
+        status('status_battle')]}
 
 
 class Disk(tc.Files):
@@ -518,19 +523,20 @@ def t_map_clips():
         check('map clips: the copy reads back, its own name, CA\'s skeleton, global docks and metadata kept',
               st['name'] == new and st['skeleton'] == 'humanoid01s' and st['statuses'][0] == ca['statuses'][0],
               str(st['statuses'][0]))
-        for i, sn in ((1, 'status_normal'), (2, 'status_battle')):
+        check('a stance keeps CA\'s own idles (march: its combat idle)', st['statuses'][2] == ca['statuses'][2],
+              str(st['statuses'][2].get('idle')))
+        for i, sn in ((1, 'status_normal'), (3, 'status_battle')):
             s1 = st['statuses'][i]
-            idle = [r[0] for r in s1['idle']]
-            check(f'{sn}: idles are your stand clip named idle (not the shield block, not the plain stand)',
-                  len(idle) == 1 and idle[0].endswith(f'cam_{k}_my_stand_idle.anim') and s1['idle'][0][1] == sn, str(idle))
+            idle = [(r[0].rsplit('_', 1)[0].rsplit(k + '_', 1)[-1] + '_' + r[0].rsplit('_', 1)[-1], round(r[5], 2)) for r in s1['idle']]
+            check(f'{sn}: idles: your plain stand as CA\'s main stand (1.0), your idle as CA\'s idle (0.1); no shield block',
+                  [r[0].rsplit('/', 1)[1] for r in s1['idle']] == [f'cam_{k}_my_stand.anim', f'cam_{k}_my_stand_idle.anim']
+                  and [round(r[5], 2) for r in s1['idle']] == [1.0, 0.1] and s1['idle'][0][1] == 'global', str(idle))
             loco = s1['locomotion']
             check(f'{sn}: the walk and run entries are yours, the one named neither (and not longest) stays CA\'s',
                   loco[0][0].endswith('_my_walk.anim') and loco[1][0].endswith('_my_run.anim') and loco[2][0] == CA_FLY,
                   str([r[0] for r in loco]))
-            check(f'{sn}: distances follow your clips (walk 1.25 m, run 3.6 m; second in CA\'s proportion)',
-                  abs(loco[0][6] - 1.25) < 1e-3 and abs(loco[0][7] - 1.2 * 1.25 / 1.6) < 1e-3
-                  and abs(loco[1][6] - 3.6) < 1e-3 and abs(loco[1][7] - 3.1 * 3.6 / 4.2) < 1e-3 and loco[2][6] == 2.0,
-                  str([r[6:] for r in loco]))
+            check(f'{sn}: CA\'s distances and scale kept', [[round(x, 2) for x in r[5:]] for r in loco]
+                  == [[1.0, 1.6, 1.2], [1.0, 4.2, 3.1], [1.0, 2.0, 1.5]], str([r[5:] for r in loco]))
             check(f'{sn}: CA\'s porthole and actions kept', s1['porthole'] == ca['statuses'][i]['porthole'] and s1['actions'] == ca['statuses'][i]['actions'])
         run = out.get(f'animations/battle/humanoid01s/{k}/campaign/cam_{k}_my_run.anim')
         check('map clips: your walk and run are held in place like CA\'s map clips (0.0 m travel)',
@@ -599,6 +605,119 @@ def t_map_clips():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- real CA files (round 8 read-outs; skipped without)
+
+REAL = os.environ.get('TW_CA_REAL2') or '/home/claude/ca_real2'
+
+
+class RealDisk(tc.Files):
+    """Fake files over the real CA files copied from the user's game (never in the repository)."""
+    def exists(self, p):
+        return super().exists(p) or os.path.isfile(os.path.join(REAL, norm(p)))
+
+    def read(self, p):
+        return super().read(p) if super().exists(p) else open(os.path.join(REAL, norm(p)), 'rb').read()
+
+
+def t_real_sets():
+    import glob
+    sets = sorted(glob.glob(os.path.join(REAL, cf.BIN_DIR, '*.bin')))
+    if not sets:
+        print('[SKIP] real campaign sets: not on this machine (TW_CA_REAL2)')
+        return
+    got, same, vers, gens = {}, 0, collections.Counter(), []
+    for f in sets:
+        b = open(f, 'rb').read()
+        try:
+            st = cf.read_cam_bin(b)
+        except uc.Problem as e:
+            got[os.path.basename(f)] = str(e)
+            continue
+        same += cf.write_cam_bin(st) == b
+        vers[st['version']] += 1
+        if os.path.basename(f).startswith(('cam_hu1s_', 'cam_hu1_')):
+            gens.append((os.path.basename(f), st))
+    check(f'real sets: all {len(sets)} of the game\'s campaign sets read (version 4) and write back byte for byte',
+          not got and same == len(sets) and set(vers) == {4}, f'{same}/{len(sets)} {dict(vers)} {list(got.items())[:2]}')
+    one_run = [n for n, st in gens if sum(len(x.get('locomotion') or []) for x in st['statuses']) == 1
+               and cc.loco_kind(next(x for x in st['statuses'] if x['name'] == 'status_normal')['locomotion'][0],
+                                next(x for x in st['statuses'] if x['name'] == 'status_normal')['locomotion']) == 'run']
+    check('real sets: every general\'s set has one locomotion entry, a run, in status_normal (what P2 replaces)',
+          len(one_run) == len(gens) and gens, f'{len(one_run)} of {len(gens)}')
+    skel, note = cf.set_skeleton(RealDisk({}), 'cam_hu1s_warlord_axe_and_shield')
+    check('real sets: D9\'s map-set note reads the generic warlord\'s skeleton (humanoid01s; version 4 was refused)',
+          skel == 'humanoid01s', note)
+    skel, _n = cf.set_skeleton(RealDisk({}), 'cam_hu1s_amen_axe_and_shield')
+    check('real sets: a legendary lord\'s map set is on humanoid01s2 (D9 warns for it)', skel == 'humanoid01s2', str(skel))
+
+    path = os.path.join(REAL, cf.BIN_DIR, CAMP + '.bin')
+    if not os.path.isfile(path):
+        print(f'[SKIP] real set copy: {CAMP} not there')
+        return
+    tmp = tempfile.mkdtemp(prefix='mg_real_')
+    try:
+        folder = map_clips(tmp)
+        s = tcf.spec(); s['art']['campaign_clips'] = folder
+        k = s['key']
+        a, out, logs, warns, probs = map_build(tcf.game(), s, RealDisk({}))
+        binp = f'{cf.BIN_DIR}{CAMP}_{k}.bin'
+        check('real warlord set: copied with your clips, no problems', not probs and binp in out, str(probs))
+        if binp not in out:
+            return
+        ca = cf.read_cam_bin(open(path, 'rb').read())
+        st = cf.read_cam_bin(out[binp])
+        same_idles = [x['name'] for x in ca['statuses'] if x['name'] != 'global' and [r[0] for r in x['idle']]
+                      == [r[0] for r in ca['statuses'][1]['idle']]]
+        changed = [x['name'] for x, y in zip(st['statuses'], ca['statuses']) if x != y]
+        check('real warlord set: version 4, 14 statuses; only status_normal and the statuses with its idles change',
+              st['version'] == 4 and len(st['statuses']) == 14 and set(changed) == set(same_idles), f'{changed} vs {same_idles}')
+        n = next(x for x in st['statuses'] if x['name'] == 'status_normal')
+        check('real warlord set: your stand (1.0) and idle (CA\'s 0.1) in place of CA\'s 4 idles',
+              [r[0].rsplit('/', 1)[1] for r in n['idle']] == [f'cam_{k}_my_stand.anim', f'cam_{k}_my_stand_idle.anim']
+              and [round(r[5], 2) for r in n['idle']] == [1.0, 0.1], str([(r[0], r[5]) for r in n['idle']]))
+        check('real warlord set: CA\'s one run is yours, distances 5.0 / 0.0 and scale 1.0 kept',
+              len(n['locomotion']) == 1 and n['locomotion'][0][0].endswith('_my_run.anim')
+              and [round(x, 2) for x in n['locomotion'][0][5:]] == [1.0, 5.0, 0.0], str(n['locomotion']))
+        notes = ' | '.join(x for l in logs for x in l.get('notes', []))
+        check('real warlord set: the note says CA\'s general has no walk on the map', 'no walk on the map' in notes, notes[-300:])
+        check('real warlord set: CA\'s docks, poses, persistent metadata, selection and porthole kept',
+              st['statuses'][0] == ca['statuses'][0] and n['selection'] == ca['statuses'][1]['selection']
+              and n['porthole'] == ca['statuses'][1]['porthole'])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def t_real_general_looks():
+    import glob
+    looks = sorted(p for p in glob.glob(os.path.join(REAL, 'variantmeshes/variantmeshdefinitions/*_bodyguard_hero_*_chariot_*.variantmeshdefinition')))
+    if not looks:
+        print('[SKIP] real chariot generals\' looks: not on this machine (TW_CA_REAL2)')
+        return
+    held, empty = collections.Counter(), []
+    for p in looks:
+        sl = ch._slots(RealDisk({}), 'variantmeshes/variantmeshdefinitions/' + os.path.basename(p))
+        if not sl or not sl[1]:
+            empty.append(os.path.basename(p))
+        for h in (sl or ([], []))[1]:
+            held[h] += 1
+    check(f'real looks: all {len(looks)} chariot generals\' looks (bowman/spearman, alt, elder) hold something at an '
+          'attach point (bow and arrow, or spear)', not empty, f'{empty[:3]} {held.most_common(6)}')
+    name = 'phar_main_bodyguard_hero_hitt_gen_chariot_bowman.variantmeshdefinition'
+    if not os.path.isfile(os.path.join(REAL, 'variantmeshes/variantmeshdefinitions', name)):
+        return
+    g = game()
+    f = RealDisk({k: v for k, v in files().d.items() if not k.endswith(name)})
+    rows, made, log, warns = built(g, spec(HITG), f)
+    vmd = made.get(f'variantmeshes/variantmeshdefinitions/{KEY}_general.variantmeshdefinition', b'').decode()
+    check('real Hittite general look: his copy keeps CA\'s bow (and the regalia bow), the arrow, all at their attach '
+          'points; your model is his body; helmet and armour emptied',
+          'phar_gen_egy_generic_bow_01' in vmd and 'phar_hit_gen_bow_regalia' in vmd and 'troy_ach_arrow' in vmd
+          and 'be_prop_3' in vmd and f'{KEY}.wsmodel' in vmd and 'phar_gen_hit_commander_heavy_armour_01' not in vmd
+          and 'phar_gen_hit_commander_heavy_helmet' not in vmd, vmd[:400])
+    check('real Hittite general look: CA files his look names that this machine lacks are only a warning',
+          not any('does not resolve' in w for w in warns), str(warns)[:300])
+
+
 if __name__ == '__main__':
     t_kinds()
     t_hittite()
@@ -609,5 +728,7 @@ if __name__ == '__main__':
     t_clips()
     t_rider_clips()
     t_map_clips()
+    t_real_sets()
+    t_real_general_looks()
     print(f'{sum(RESULTS)} of {len(RESULTS)} checks passed')
     sys.exit(0 if all(RESULTS) else 1)

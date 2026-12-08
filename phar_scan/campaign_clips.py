@@ -4,25 +4,32 @@ Written 8 Dec 2026 by a separate AI (Claude, builder "mountedgen"), not by this 
 docs/designs/mountedgen.md (gap 2), on top of docs/designs/d9.md (P0: the map figure wears the model). Untested in game.
 
 What a campaign animation set is (d9.md; AssetEditor's CampaignAnimationBin.cs, read and written by
-unit_campaign_figure.read_cam_bin / write_cam_bin): a small .bin under animations/campaign/database/bin/, version 3,
-naming its skeleton and per status (global; status_normal, status_battle, stances...) lists of entries. Every entry
-starts (clip, type = the status name, .anm.meta, .snd.meta, blend time); an idle entry adds a weight, a locomotion
-entry a model scale (1.0 in CA's) and two distances. CA's map clips are ordinary battle-format clips (.anim v7, 20 fps,
-humanoid01 bones), runs of 0.9-1.0 s.
+unit_campaign_figure.read_cam_bin / write_cam_bin): a small .bin under animations/campaign/database/bin/ naming its
+skeleton and per status (global; status_normal, status_battle, status_deploy, 11 stances...) lists of entries. Every
+entry starts (clip, type, .anm.meta, .snd.meta, blend time); an idle entry adds a weight, a locomotion entry a model
+scale and two distances.
+Measured on the game's own 47 sets (read from the user's PC, 8 Dec 2026; facts only, no CA file kept):
+  * all are VERSION 4 (two more lists per status: start and stop clips; see unit_campaign_figure); type is 'global'
+    in every entry; skeletons humanoid01s2 25, humanoid01 11, humanoid01s 7, humanoid01b 3, ship 1 (the legendary
+    lords' cam_hu1s_<lord>_* sets are on humanoid01s2, the generic generals' cam_hu1s_* on humanoid01s).
+  * every set has exactly ONE locomotion entry, in status_normal: the run (agents: a walk), distances 5.0 / 0.0 in
+    every general's set (agents 3.0-5.0), scale 1.0. The stances have idles only (CA's combat idles, weight 0).
+  * the generic general's status_normal idles: the stand (weight 1.0) and three idles (0.1, 0.1, 0.05).
+  * CA's map clips stay in place: animroot travel 0.0 m in all 13 local samples (runs of 0.9-1.0 s); the map moves
+    the army.
 
 Spec (inside a copied general's "art", next to D9's campaign_figure; nothing happens without both):
   "art": {..., "campaign_figure": true, "campaign_clips": "<a folder the Unit Bridge add-on wrote, with clips.json>"}
 After the map figure (unit_campaign_figure.apply_all) made the unit's copies of CA's art sets (the shared
 general_art.ArtSetCopies), every CA map set their looks name (land_animation) is copied once per unit as
-<CA set>_<key>, and the copied looks point at the copy. In the copy, in every status:
-  idle        -> the user's stand clips (those named idle if any; shield-up and crew/rider clips left out)
-  locomotion  -> walk entries (CA's clip name says walk) the user's walk, run entries (run / jog / sprint) the user's run;
-                 an entry whose name says neither is the run when it has the status's longest distance
-Measured on CA's 13 campaign clips in ca_samples: every one stays in place (its animroot travels 0.0 m; runs of
-0.9-1.0 s): the map moves the army, the clip only moves the body. So the user's walk and run are held in place at
-their first frame's root (as unit_missile.held_in_place does for fire-while-moving), and the entry's first distance
-(AssetEditor: "probably a root-motion distance for matching playback to movement speed", unconfirmed) is set to how far
-the clip travelled as made, the second kept in CA's proportion to it. A clip that does not travel keeps CA's numbers.
+<CA set>_<key>, and the copied looks point at the copy. In the copy (copy_set):
+  idle        -> in status_normal and the statuses with the same idles (status_battle): the user's stand clips
+                 (plain stands as CA's main stand, those named idle as CA's occasional idles; shield-up, crew and
+                 rider clips left out); the stances keep CA's poses
+  locomotion  -> walk entries (CA's clip name says walk) the user's walk, run entries (run / jog / sprint) the user's
+                 run (his walk when he gave no run); an entry whose name says neither is the run when it has the
+                 status's longest distance. The user's clip is held in place at its first frame's root, like CA's;
+                 CA's distances are kept.
 CA's timing files of a replaced entry are retimed to the user's clip. Docks, poses, persistent metadata, porthole,
 selection, actions and transitions stay CA's. Clips: animations/battle/humanoid01s/<key>/campaign/cam_<key>_<clip>.anim.
 """
@@ -69,13 +76,15 @@ def wanted(u):
 
 
 def pick(clips):
-    """The user's clips for the map: {'idle': [...], 'walk': [...], 'run': [...]} (clips.json entries)."""
+    """The user's clips for the map: {'stand': [...], 'idle': [...], 'walk': [...], 'run': [...]} (clips.json
+    entries; 'idle' are the stand clips named idle)."""
     usable = [c for c in clips if not c.get('attached') and c.get('seat') != 'rider'
               and (c.get('direction') or 'forward') not in TRAVELS]
     stands = [c for c in usable if c.get('role') == 'stand'
               and not any(w in (c.get('name') or '').lower() for w in SHIELD_WORDS)]
     idles = [c for c in stands if 'idle' in (c.get('name') or '').lower()]
-    return {'idle': idles or stands, 'walk': [c for c in usable if c.get('role') == 'walk'],
+    return {'stand': [c for c in stands if c not in idles], 'idle': idles,
+            'walk': [c for c in usable if c.get('role') == 'walk'],
             'run': [c for c in usable if c.get('role') == 'run']}
 
 
@@ -119,6 +128,10 @@ class _Made:
         self.out, self.raw, self.notes = {}, {}, []
         self.dir = f"animations/battle/humanoid01s/{key.lower()}/campaign"
 
+    def say(self, note):
+        if note not in self.notes:
+            self.notes.append(note)
+
     def data(self, c):
         if c['file'] not in self.raw:
             path = os.path.join(self.src_dir, c['file'])
@@ -149,10 +162,8 @@ class _Made:
             if ours_m > HOLD_M:
                 travel = ours_m
                 b = in_place(b)
-                note = (f"your {c['name']} travels {ours_m:.2f} m a loop: held in place like CA's map clips (the map "
-                        "moves the army), its distance set to that")
-                if note not in self.notes:
-                    self.notes.append(note)
+                self.say(f"your {c['name']} travels {ours_m:.2f} m a loop as made: held in place like CA's map clips "
+                         "(the map moves the army)")
         path = f"{self.dir}/cam_{self.key.lower()}_{stem}.anim"
         if self.files.exists(path) and path not in self.out:
             raise uc.Problem(f"{self.key}: the game already has {path}; give the unit another key")
@@ -180,40 +191,64 @@ class _Made:
         return path
 
 
+def _idle_rows(made, mine, ca_rows):
+    """The user's stand clips in place of CA's idle list: plain stands take CA's first entry (CA's main stand, weight
+    1.0 in cam_hu1s_warlord_axe_and_shield), stands named idle CA's later ones (its occasional idles, 0.1 / 0.1 / 0.05),
+    the last one's settings repeating."""
+    plain, idles = mine['stand'], mine['idle']
+    if not plain:   # only idle-named clips: the first is the main stand
+        plain, idles = idles[:1], idles[1:]
+    rows = []
+    for n, c in enumerate(plain + idles):
+        ca = ca_rows[0] if n < len(plain) else ca_rows[min(len(ca_rows) - 1, 1 + n - len(plain))]
+        path, secs, _t = made.clip(c)
+        rows.append([path, ca[1], made.timing(ca[2], ca[0], path, secs, '.anm.meta'),
+                     made.timing(ca[3], ca[0], path, secs, '.snd.meta'), ca[4], ca[5] if len(ca) > 5 else 1.0])
+    return rows
+
+
 def copy_set(s, made, mine, new_name):
-    """The CA set s with the user's idle / walk / run (mine: pick()); returns (new set, {what: count})."""
+    """The CA set s with the user's stand / walk / run (mine: pick()); returns (new set, {what: count}).
+    Idles change in status_normal and in every status whose idles are status_normal's (status_battle); a stance's own
+    idles (march, ambush, raid, camp... CA's combat idles) stay CA's. Locomotion (CA's: one entry, a run, in
+    status_normal) takes the user's run, or the walk when there is no run clip; its distances stay CA's (5.0 / 0.0 in
+    the generic generals' sets). A version 4 set's start and stop clips (idle to run, run to idle; legendary lords'
+    sets only) are left out where the run is the user's, as they were made to blend into CA's run."""
     out = {'version': s.get('version', 3), 'name': new_name, 'skeleton': s['skeleton'], 'statuses': []}
-    done = {'idle': 0, 'walk': 0, 'run': 0}
+    done = {'idle': 0, 'walk': 0, 'run': 0, 'start/stop': 0}
+    normal = next((st for st in s['statuses'] if st['name'] == 'status_normal'), None)
+    normal_idles = [r[0] for r in (normal or {}).get('idle') or []]
     for st in s['statuses']:
-        st = {k: (list(v) if isinstance(v, list) else v) for k, v in st.items()}
+        st = {k: ([list(r) for r in v] if isinstance(v, list) else v) for k, v in st.items()}
         if st['name'] != 'global':
-            if mine['idle'] and st.get('idle'):
-                first = st['idle'][0]
-                rows = []
-                for c in mine['idle']:
-                    path, secs, _f = made.clip(c)
-                    rows.append([path, first[1], made.timing(first[2], first[0], path, secs, '.anm.meta'),
-                                 made.timing(first[3], first[0], path, secs, '.snd.meta'), first[4],
-                                 first[5] if len(first) > 5 else 1.0])
-                st['idle'] = rows
-                done['idle'] += len(rows)
-            loco = st.get('locomotion') or []
-            new = []
+            same = st['name'] == 'status_normal' or (normal_idles and [r[0] for r in st.get('idle') or []] == normal_idles)
+            if (mine['stand'] or mine['idle']) and st.get('idle') and same:
+                st['idle'] = _idle_rows(made, mine, st['idle'])
+                done['idle'] += len(st['idle'])
+            loco, new, swapped = st.get('locomotion') or [], [], False
             for r in loco:
                 k = loco_kind(r, loco)
-                if not k or not mine[k]:
-                    new.append(list(r))
+                use = mine.get(k) if k else None
+                if k == 'run' and not use and mine['walk']:
+                    use, k = mine['walk'], 'walk'
+                    made.say("you gave no run clip: your walk takes CA's map run")
+                if not use:
+                    new.append(r)
                     continue
-                path, secs, travel = made.clip(mine[k][0], moving=True)
-                dist, dmin = r[6], r[7]
-                if travel:
-                    dist, dmin = travel, (r[7] * travel / r[6] if r[6] else r[7])
-                row = [path, r[1], made.timing(r[2], r[0], path, secs, '.anm.meta'),
-                       made.timing(r[3], r[0], path, secs, '.snd.meta'), r[4], r[5], dist, dmin]
-                new.append(row)
+                path, secs, _travel = made.clip(use[0], moving=True)
+                new.append([path, r[1], made.timing(r[2], r[0], path, secs, '.anm.meta'),
+                            made.timing(r[3], r[0], path, secs, '.snd.meta'), r[4], r[5], r[6], r[7]])
                 done[k] += 1
+                swapped = True
             st['locomotion'] = new
+            if swapped:
+                for lst in ('v4_1', 'v4_2'):
+                    if st.get(lst):
+                        done['start/stop'] += len(st[lst])
+                        st[lst] = []
         out['statuses'].append(st)
+    if mine['walk'] and not done['walk'] and done['run']:
+        made.say("CA's general has no walk on the map (one run only), so your walk is not used")
     return out, done
 
 
@@ -267,9 +302,10 @@ def _one_unit(gdb, files, u, all_rows, logs, warns, copies):
         gm_kind = None
     lines = ["Campaign map clips: " + '; '.join(notes)]
     lines += made.notes
-    left = [w for w in ('idle', 'walk', 'run') if not mine[w]]
-    if left:
-        lines.append(f"no {' or '.join(left)} clip of yours, so CA's {' and '.join(left)} stay{'s' if len(left) == 1 else ''}")
+    if not (mine['stand'] or mine['idle']):
+        lines.append("no stand clip of yours, so CA's idles stay")
+    if not (mine['walk'] or mine['run']):
+        lines.append("no walk or run clip of yours, so CA's map run stays")
     if gm_kind in ('chariot', 'rider'):
         warns.append(f"{key}: on the campaign map this general may ride (a chariot or a horse); your map clips are "
                      "made for a figure on foot. Not yet covered: check him on the map.")

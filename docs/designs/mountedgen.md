@@ -86,3 +86,31 @@ Untested in game. (1) The real general personality's attach point and table (rea
 place?). (2) Whether the game draws the officer on his own chariot with his own variant (CA does it for its own look).
 (3) What the locomotion distances mean (scaled with the clip so speed per second stays CA's either way). (4) Whether
 `land_animation` holds a bare set name (the build note says which).
+
+## 6. Build notes (round 8): what CA's real files changed
+
+Built as above (`phar_scan/general_mounted.py`, `phar_scan/campaign_clips.py`, small hooks in hero_creator.apply,
+general_anim, unit_chariot.apply's crew warning, editor.py and editor.html; `phar_scan/test_mountedgen.py`, 80 checks).
+Then checked against the real files the coordinator copied from the user's game (`/home/claude/ca_real2`, never
+committed; the real-file checks skip without it):
+- **The game's campaign sets are version 4, not 3.** All 47 `.bin` files; version 4 adds two lists after every
+  status's locomotion: the start (idle to run) and stop (run to idle) clips, entry (clip, type, metas, blend, f32,
+  f32, f32, i32), filled only in 12 legendary lords' sets. `unit_campaign_figure.read_cam_bin`/`write_cam_bin` now
+  read and write both versions; all 47 files round-trip byte for byte. (D9 P0's map-set note would have said
+  "version 4, this editor knows version 3" on the PC for every set.)
+- **Real set shape:** type is `global` in every entry; 14 statuses in the generic warlord's set (normal, battle,
+  deploy, 11 stances); exactly **one locomotion entry, a run, in status_normal** in every general's set, distances
+  5.0 / 0.0; stances carry their own combat idles; status_normal idles: stand 1.0 + idles 0.1 / 0.1 / 0.05. So P2
+  now: idles change only in status_normal and statuses with the same idles (stances keep their poses); the user's
+  plain stand takes CA's main stand, idle-named stands the occasional idles; the run takes the user's run (his walk if
+  he has no run; a note says the general has no walk on the map); **CA's distances are kept** (the first version set
+  them from the clip; every CA general uses 5.0). Clips held in place as before (CA's map clips travel 0.0 m).
+- **Legendary lords' map sets are on humanoid01s2** (`cam_hu1s_amen_*` etc.; 25 sets on humanoid01s2, 7 on
+  humanoid01s, 11 humanoid01), not humanoid01s as d9.md guessed; P0 warns and P2 leaves them CA's.
+- **Chariot generals' looks** (192: bowman/spearman, `_alt`, `_elder`): all hold their weapon at an attach point
+  (bow at be_prop_3 + arrow at be_prop_4, or `troy_spear_handed_chariot` at be_prop_0), with tagged bodies and crowns.
+  The general's copy made from the real Hittite look keeps both bows (default and regalia) and the arrow, puts the
+  user's model in the body slot and empties helmet/armour/boots. The note names his weapon from his crew table
+  (the spear's file name reads "chariot").
+- The complete animation tables have no general-only chariot table: generals play `hu1_wm_chariot01_sword_and_bow`
+  / `_spear` (legendary lords `hu1s2_wm_chariot01_*`), as built.

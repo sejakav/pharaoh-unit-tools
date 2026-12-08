@@ -249,8 +249,11 @@ def t_anim(tmp):
     s = dict(spec(folder, **{'for': 'general'}), clone_from='phar_main_nat_royal_khopesh_guards')
     check('a regular unit: plain problem', 'not a general' in problem(lambda: build(g, files, tables, s, rows)))
     g = game(mount='phar_gen_egy_horse_medium'); rows = unit_rows(g)
-    check('a general on a horse or chariot: refused for now',
-          'chariot or a mount' in problem(lambda: build(g, files, tables, spec(folder, **{'for': 'general'}), rows)))
+    # round 8 (separate AI "mountedgen", general_mounted.py): a general riding as the unit's officer now gets his own
+    # table (test_mountedgen.py covers chariot and horse generals); only a mount with no officer chain is refused
+    (e, _f, _o), _log, _w = build(g, files, tables, spec(folder, **{'for': 'general'}), rows)
+    check('a general riding as the unit\'s officer: his own table (round 8, was refused)',
+          e is not None and any(r['key'] == KEY + '_general' for r in rows.get('battle_personalities', [])))
     g = game(gen_table=BIGTABLE); rows = unit_rows(g)
     (_e, _f, _o), log, warns = build(g, files, tables, spec(folder, **{'for': 'general'}), rows)
     check('a legendary lord\'s bigger skeleton: a warning', any('humanoid01s2' in w for w in warns), str(warns))

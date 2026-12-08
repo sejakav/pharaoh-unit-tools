@@ -2123,7 +2123,7 @@ class Data:
             t = self._anim_tables()
             if table not in t.entries:
                 raise uc.Problem(f"animations: the general's table {table or '(none)'} is not in the game's animation tables")
-            slots, lines = ganim.autofill(t, table, folder, self.files) if folder else ({}, [])
+            slots, lines = ganim.autofill(t, table, folder, getattr(self, 'files', None)) if folder else ({}, [])
             return {'general': pers['key'], 'table': table, 'skeleton': t.entries[table]['skeleton'], 'slots': slots,
                     'lines': lines, 'actions': len(t.actions(table))}
 
