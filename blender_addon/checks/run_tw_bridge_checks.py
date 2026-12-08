@@ -1701,6 +1701,206 @@ def c_multi_blow(name):
         f"{', '.join(f'{n} at {f / ae.FPS:.2f} s' for f, n in marks)}" + (f"; problems: {problems}" if problems else ""))
 
 
+
+# ----------------------------------------------------------------------------- check 28 (added by a separate AI, presets)
+def _bad_downloads(folder, good_dir):
+    """Mixamo downloads with wrong settings, made from good ones with Blender's FBX exporter: (file, words the fix must
+    say). 60 fps; an attack with keyframe reduction (sparse keys); a walk made In Place; a character without skin;
+    Collada; a text (ASCII) FBX."""
+    folder.mkdir(parents=True, exist_ok=True)
+    good = sorted(f for f in Path(good_dir).iterdir() if f.suffix.lower() == ".fbx")
+    walk = next((f for f in good if "walk" in f.stem.lower()), None)
+    attack = next((f for f in good if any(w in f.stem.lower() for w in ("slash", "attack"))), None)
+    want = []
+
+    def export(src_file, name, fps=None, simplify=0.0, in_place=False, skinless=False):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        objs = import_any(src_file)
+        arm = arm_of(objs)
+        if in_place:   # Mixamo's In Place: the hips keep their height but not their travel
+            act = arm.animation_data.action
+            fcs = list(getattr(act, "fcurves", None) or [])
+            for layer in getattr(act, "layers", []):
+                for strip in layer.strips:
+                    for bag in getattr(strip, "channelbags", []):
+                        fcs += list(bag.fcurves)
+            for fc in fcs:
+                if fc.data_path.endswith("location") and "Hips" in fc.data_path and fc.array_index in (0, 2):
+                    for k in fc.keyframe_points:
+                        k.co[1] = fc.keyframe_points[0].co[1]
+                        k.handle_left[1] = k.handle_right[1] = k.co[1]
+        if fps:
+            bpy.context.scene.render.fps = fps
+        keep = [arm] + ([] if skinless else [o for o in objs if o.type == "MESH"])
+        select_only(keep, arm)
+        bpy.ops.export_scene.fbx(filepath=str(folder / name), use_selection=True, object_types={"ARMATURE", "MESH"},
+                                 add_leaf_bones=False, bake_anim=not skinless, bake_anim_use_all_actions=False,
+                                 bake_anim_use_nla_strips=False, bake_anim_simplify_factor=simplify)
+    if walk is not None:
+        export(walk, "sword and shield walk 60.fbx", fps=60)
+        want.append(("sword and shield walk 60.fbx", "30"))
+        export(walk, "sword and shield walk in place.fbx", in_place=True)
+        want.append(("sword and shield walk in place.fbx", "In Place off"))
+    if attack is not None:
+        export(attack, "sword and shield slash reduced.fbx", simplify=40.0)
+        want.append(("sword and shield slash reduced.fbx", "Keyframe Reduction: none"))
+    if MIXAMO_FBX and Path(MIXAMO_FBX).exists():
+        export(MIXAMO_FBX, "Y Bot.fbx", skinless=True)
+        want.append(("Y Bot.fbx", "With Skin"))
+    (folder / "sword and shield kick.dae").write_text("<COLLADA/>")
+    want.append(("sword and shield kick.dae", "FBX Binary"))
+    (folder / "sword and shield idle text.fbx").write_text("; FBX 7.4.0 project file\n")
+    want.append(("sword and shield idle text.fbx", "FBX Binary"))
+    return want
+
+
+@check("28 weapon types, Mixamo shopping list, one button per job")
+def c_presets(name):
+    """Added by a separate AI (presets, roadmap A8, A9, A6). The weapon type sets panel 1's Weapon, the role words and
+    clips.json's 'unit_preset'; the shopping list ticks MIXAMO_CLIPS_DIR's clips; downloads with wrong settings (made
+    here from good ones) are each caught with their fix and good ones pass; Make Animations from Folder works from an
+    empty scene; Make Unit from Model makes the unit from the Mixamo character; the one popup asks only when needed."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    if not need(MIXAMO_CLIPS_DIR):
+        return log("SKIP", name, "needs MIXAMO_CLIPS_DIR")
+    import shutil
+    pre = importlib.import_module(ADDON + ".core.presets")
+    mc = importlib.import_module(ADDON + ".core.mixamo_check")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    ob = importlib.import_module(ADDON + ".one_button")
+    pl = importlib.import_module(ADDON + ".core.profile_loader")
+    problems = []
+    t0 = time.time()
+    # A8: every weapon type points at a real weapon set; choosing one sets panel 1's Weapon and the role words
+    p = fresh()
+    sets = pl.load_skeleton_profile(BONE_MAP_JSON).get("weapon_sets", {})
+    for key, entry in pre.PRESETS.items():
+        if entry["weapon_set"] not in sets:
+            problems.append(f"{key}: no weapon set {entry['weapon_set']}")
+        p.unit_preset = key
+        if p.weapon_set != entry["weapon_set"] or not p.unit_preset_chosen:
+            problems.append(f"{key}: Weapon is {p.weapon_set}")
+    p.unit_preset = "AXE"
+    if ae.role_of("axe chop 2") != "attack" or ob.use_preset(p) != "AXE":
+        problems.append(f"AXE: 'axe chop 2' read as '{ae.role_of('axe chop 2')}'")
+    p.weapon_set = "pharaoh_two_handed_spear"   # changed by hand in panel 1: the clips are made for that type
+    if ob.use_preset(p) != "TWO_HANDED_SPEAR" or ae.PRESET["clips"]["key"] != "TWO_HANDED_SPEAR":
+        problems.append(f"a hand-set Weapon is not followed ({ob.use_preset(p)})")
+    p.unit_preset = "SWORD_SHIELD"
+    if ae.role_of("axe chop 2") != "":
+        problems.append("the axe's role words stayed after switching to sword and shield")
+    # A9: the shopping list, ticked from the clips folder
+    rows = pre.checklist(MIXAMO_CLIPS_DIR, "SWORD_SHIELD", ae.role_of)
+    have = {r["role"] for r in rows if r["have"]}
+    files = [f for f in Path(MIXAMO_CLIPS_DIR).iterdir() if f.suffix.lower() in pre.CLIP_EXTS]
+    roles_in = {ae.role_of(f.stem) for f in files} - {""}
+    if not roles_in <= have | {"jump attack"}:
+        problems.append(f"shopping list: clips of roles {sorted(roles_in)} but ticked {sorted(have)}")
+    ticked = sum(1 for r in rows if r["have"])
+    # A9: downloads with wrong settings
+    bad_dir = OUT / "presets_bad_downloads"
+    shutil.rmtree(bad_dir, ignore_errors=True)
+    want = _bad_downloads(bad_dir, MIXAMO_CLIPS_DIR)
+    bpy.ops.wm.read_homefile(use_empty=True)
+    found = {r["file"]: r for r in mc.check_folder(bpy.context, bad_dir)}
+    caught = 0
+    for f, words in want:
+        r = found.get(f)
+        if r is None or not r["fix"] or not any(words in n for n in r["notes"]):
+            problems.append(f"{f}: not caught ({r['notes'] if r else 'not checked'})")
+        else:
+            caught += 1
+    good = {r["file"]: r for r in mc.check_folder(bpy.context, MIXAMO_CLIPS_DIR)}
+    wrongly = [f for f, r in good.items() if r["fix"]]
+    if wrongly:
+        problems.append(f"good downloads flagged: {[good[f]['notes'] for f in wrongly]}")
+    # A6: Make Animations from Folder, from an empty scene (with the skinless character in the folder: left out)
+    clips = OUT / "presets_clips"
+    shutil.rmtree(clips, ignore_errors=True)
+    shutil.copytree(MIXAMO_CLIPS_DIR, clips)
+    if (bad_dir / "Y Bot.fbx").exists():
+        shutil.copy(bad_dir / "Y Bot.fbx", clips / "Y Bot.fbx")
+    p = fresh()
+    p.output_dir = str(OUT / "presets_out")
+    shutil.rmtree(OUT / "presets_out", ignore_errors=True)
+    asks0 = ob.animation_questions(p)
+    p.batch_input_dir = str(clips)
+    asks1 = ob.animation_questions(p)
+    if asks0 != ["folder", "weapon"] or asks1 != ["weapon"]:
+        problems.append(f"popup asks {asks0} with nothing set, {asks1} with sword-and-shield clips")
+    ta = time.time()
+    r = bpy.ops.tw_bridge.make_animations(weapon="AXE")
+    ta = time.time() - ta
+    cj = OUT / "presets_out" / "anims" / "pharaoh" / "clips.json"
+    data = json.loads(cj.read_text()) if cj.exists() else {}
+    listed = {c["file"]: c for c in data.get("clips", [])}
+    up = data.get("unit_preset") or {}
+    if r != {"FINISHED"} or p.target_armature is None or up.get("key") != "AXE" \
+            or up.get("copy_from", {}).get("table") != "hu1_basic_axe_and_shield" or p.weapon_set != "pharaoh_one_hand_axe":
+        problems.append(f"Make Animations {r}: rig {p.target_armature}, unit_preset {up.get('key')}, Weapon {p.weapon_set}")
+    want_anims = [ae.safe(f.stem) + ".anim" for f in files]
+    missing = [a for a in want_anims if a not in listed]
+    if missing or "y_bot.anim" in listed:
+        problems.append(f"clips.json lacks {missing}" + (" and has the character" if "y_bot.anim" in listed else ""))
+    attacks = [c for c in listed.values() if c.get("role") == "attack"]
+    if roles_in & {"attack"} and not all(c.get("impacts") for c in attacks):
+        problems.append("an attack without a guessed blow")
+    summary = p.one_button_summary
+    if "Left out Y Bot.fbx" not in summary and (bad_dir / "Y Bot.fbx").exists():
+        problems.append("the summary doesn't say the character was left out")
+    gone = pre.missing_roles("AXE", roles_in)
+    if gone and f"Missing for a full unit: {', '.join(gone)}" not in summary:
+        problems.append(f"the summary doesn't list the missing {gone}")
+    p.batch_input_dir = str(clips)
+    if ob.animation_questions(p):
+        problems.append("asks again after the weapon type was chosen")
+    # A6: Make Unit from Model
+    unit = "not run (needs MIXAMO_FBX with a skinned mesh)"
+    if need(MIXAMO_FBX):
+        p = fresh()
+        p.output_dir, p.texture_size, p.export_name = str(OUT / "presets_unit"), "512", "presets_unit"
+        objs = import_any(MIXAMO_FBX)
+        arm = arm_of(objs)
+        if any(o.type == "MESH" for o in objs):
+            select_only([arm], arm)
+            tu = time.time()
+            r = bpy.ops.tw_bridge.make_unit()
+            tu = time.time() - tu
+            model = OUT / "presets_unit" / "textures" / "presets_unit.rigid_model_v2"
+            meshes = [o for o in objs if o.type == "MESH"]
+            on_rig = all(m.type == "ARMATURE" and m.object is p.target_armature for o in meshes for m in o.modifiers
+                         if m.type == "ARMATURE")
+            first = p.one_button_summary.splitlines()[0] if p.one_button_summary else ""
+            if r != {"FINISHED"} or not model.exists() or not on_rig or not first.startswith("Exported the whole soldier"):
+                problems.append(f"Make Unit {r}: model {model.exists()}, on the game rig {on_rig}, summary '{first}'")
+            unit = f"Make Unit from Model {tu:.1f}s: {first[:80]}..."
+            # when it stops or asks
+            extra = bpy.data.objects.new("ca_body_ref", bpy.data.meshes.new("ca_body_ref"))
+            bpy.context.scene.collection.objects.link(extra)
+            extra.data.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+            extra["tw_ca_reference"] = True
+            bpy.context.view_layer.update()
+            select_only(meshes)
+            if not ob.plan_unit(bpy.context, p)["ask"]:
+                problems.append("doesn't ask whole-or-armour with CA's parts in the scene")
+            meshes[0].tw_part.slot = "Body"
+            if "TW Slot" not in ob.plan_unit(bpy.context, p)["stop"]:
+                problems.append("doesn't stop on half-tagged parts")
+    bpy.ops.wm.read_homefile(use_empty=True)
+    skel = bpy.data.objects.new("Y Bot", bpy.data.armatures.new("Y Bot"))
+    bpy.context.scene.collection.objects.link(skel)
+    bpy.context.view_layer.update()   # Blender 5.3: a new object is selectable only after this
+    select_only([skel], skel)
+    stop = ob.plan_unit(bpy.context, bpy.context.scene.tw_bridge)["stop"]
+    if "With Skin" not in stop:
+        problems.append(f"a character without skin isn't caught ({stop})")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; {len(pre.PRESETS)} weapon types set their weapon sets; shopping list ticks {ticked} of "
+        f"{len(rows)} for {len(files)} clip(s); {caught} of {len(want)} bad downloads caught, {len(good)} good ones pass; "
+        f"Make Animations from Folder {ta:.1f}s: {len(listed)} clip(s), made for {up.get('label')} (copy "
+        f"{up.get('copy_from', {}).get('unit')}); {unit}" + (f"; problems: {problems}" if problems else ""))
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

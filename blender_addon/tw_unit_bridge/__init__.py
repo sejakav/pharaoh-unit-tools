@@ -5,6 +5,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerPro
 from mathutils import Vector
 
 from . import bone_match_ui   # D7: other animation sources (separate AI)
+from . import one_button      # A8, A9, A6: weapon type, Mixamo shopping list, one button per job (separate AI)
 from .bridge import ae_bridge
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 
@@ -272,6 +273,17 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     # D11 (added by a separate AI): the last detail-level check
     detail_check_line: StringProperty(name="Detail Levels", description="The last detail-level check's result")
     detail_check_flat: StringProperty(description="Meshes the last detail-level check found flat-shaded (comma list)")
+
+    # A8, A9, A6 (presets, separate AI): the panel "Start here" (one_button.py)
+    unit_preset: EnumProperty(
+        name="What does this unit fight with?",
+        description="Sets the weapon grips (panel 1's Weapon), how clip names are read, which CA unit to copy in the unit "
+                    "editor (written into clips.json) and the Mixamo shopping list",
+        items=one_button.presets.enum_items(), default=one_button.presets.DEFAULT, update=one_button.preset_changed)
+    unit_preset_chosen: BoolProperty(options={"HIDDEN"})
+    show_shopping: BoolProperty(name="Mixamo shopping list", default=True)
+    one_button_summary: StringProperty(options={"HIDDEN"})
+    download_notes: StringProperty(options={"HIDDEN"})
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 
@@ -1427,6 +1439,7 @@ CLASSES = (
     TWBRIDGE_OT_look_report,
     TWBRIDGE_OT_check_detail_levels, TWBRIDGE_OT_smooth_flat_parts,   # D11
     TWBRIDGE_OT_launch_ae,
+    *one_button.CLASSES,   # A8, A9, A6 (separate AI): the "Start here" panel comes first
     TWBRIDGE_PT_rigging,
     TWBRIDGE_PT_anim,
     TWBRIDGE_PT_export,
