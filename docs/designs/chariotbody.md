@@ -66,11 +66,13 @@ Inference (to confirm by reading the file on the PC): 35 = tombchariot01's 30 + 
   3 LODs at 100/400/500 m keeping 100/84/71 % of 3,898 triangles, 2 parts, **every vertex 2-weight and rigid (255 on
   one bone)**: axle, pole, body and one bone per wheel (wheel radius 0.37 m, track 1.64 m, 3.3 m long with the pole).
 
-**Rows (schema_ph_dyn.ron, battlefield_engines v17; land_unit_articulated_vehicles v4; warscape_animated(_lod)).**
+**Rows (schema_ph_dyn.ron, battlefield_engines v19; land_unit_articulated_vehicles v4; warscape_animated(_lod)).**
 - battlefield_engines: key, **model** -> warscape_animated, **destroyed_model** (text), **destruction_animation** ->
   warscape_animated, engine_type, gun_animation_table, battle_entity, **asset_folder**, **tech_folder**, variant ->
   variants (none of the 54 engine keys has a variants row in the Assembly Kit, and no variants row has a tech_folder,
-  so chariot bodies are not "variants"), rider_attachment_point, draught_attachment_point, missile_weapon, first_person.
+  so chariot bodies are not "variants"), rider_attachment_point, draught_attachment_point, missile_weapon, first_person,
+  and (v19) **destruct_model / destruct_anim / destruct_meta** ("model / animation / metadata to use while the engine
+  gets destroyed": the `_destruct` model, clip and Troy's `_destruct.meta`), as plain paths.
 - warscape_animated: key, texture_filename_base, category. warscape_animated_lod: key, **filename**, **range**,
   animated -> warscape_animated. This is the model and its detail levels; their rows are only in data.pack.
 - land_units.articulated_record (77 units phar_chariot_medium, 41 light, 21 heavy, 1 phar_sea_chariot_oxen) ->
@@ -126,8 +128,9 @@ was made from (same skeleton name, bones within the tech skeleton, detail levels
 P1a (with P0, nothing to do): keep CA's `_destroyed` and `_destruct` models and break-up clip; the copied engine row
 still names them. A wreck that looks like CA's chariot is the visible cost. P1b: **Export Wreck** = your model, all
 LODs, on no bones (the wreck's tech skeleton has 0 bones), written as `<name>_destroyed`; destroyed_model -> it.
-P1c (later, its own design): your break-up: your model cut into pieces, one bone each, flying with CA's break-up clip
-(retarget by piece order) or a simple generated scatter clip.
+P1c (later, its own design): your break-up: your model cut into pieces, one bone each (CA's break-up skeletons have
+1-65), flying with CA's break-up clip (retarget by piece order) or a simple generated scatter clip; the engine row's
+destruct_model / destruct_anim / destruct_meta point at them (plain paths, so no further rows).
 
 ## 5. Checks
 - Kit check 38 "chariot body" (no CA files needed: it builds a CA-shaped chariot itself, 35 bones written with

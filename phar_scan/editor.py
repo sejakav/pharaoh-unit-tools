@@ -25,6 +25,7 @@ import unit_portrait as uportrait   # general portraits, copied or rendered (sep
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
 import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure wears the own model (separate AI, builder "d9")
 import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
+import unit_chariot_body as ucbody   # D10 P3 your own chariot body (separate AI, builder "chariotbody")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import base64
 
@@ -1569,6 +1570,7 @@ class Data:
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
+                    art_files.update(ucbody.apply(self.gdb, self.files, u, rows, mod, log, warns))   # your own chariot body (separate AI "chariotbody", D10 P3)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
@@ -2172,6 +2174,18 @@ class Data:
     def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
         return uchar.describe(self.gdb, self.files, key)
 
+    def chariot_body(self, key):   # the chariot's model, skeleton and detail levels, read-only (separate AI "chariotbody", D10 P3)
+        with self.lock:
+            return ucbody.describe(self.gdb, self.files, key)
+
+    def chariot_body_copy(self, body):
+        """Copy chariot for Blender (separate AI "chariotbody", D10 P3): CA's chariot model, its skeleton and textures,
+        read-only, into a folder with a chariot.json for the Unit Bridge add-on's Import CA Chariot."""
+        unit = body.get('unit') or ''
+        folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'ca_chariots', unit)
+        with self.lock:
+            return ucbody.copy_for_blender(self.gdb, self.files, unit, folder)
+
     def chariot_anim_autofill(self, role, folder):
         """A crew role's own actions filled from your clips (separate AI "chariot2", D10 P1): {slots, lines, table}."""
         with self.lock:
@@ -2274,6 +2288,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
             if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
                 return self._send(200, DATA_OBJ.chariot(q['key']))
+            if u.path == '/api/chariot/body':   # the chariot's body read-out (separate AI "chariotbody", D10 P3)
+                return self._send(200, DATA_OBJ.chariot_body(q['key']))
             if u.path == '/api/chariot/anim/autofill':   # a crew role's own clips (separate AI "chariot2", D10 P1)
                 try:
                     return self._send(200, DATA_OBJ.chariot_anim_autofill(q.get('role', ''), q.get('dir', '')))
@@ -2393,6 +2409,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.recruit_chains(body))
             if self.path == '/api/recruit/overview':
                 return self._send(200, DATA_OBJ.recruit_overview(body))
+            if self.path == '/api/chariot/body/copy':   # Copy chariot for Blender (separate AI "chariotbody", D10 P3)
+                return self._send(200, DATA_OBJ.chariot_body_copy(body))
             if self.path == '/api/look/parts':   # Copy parts for Blender (separate AI)
                 return self._send(200, DATA_OBJ.look_parts(body))
             if self.path == '/api/portrait/render':   # general portraits (separate AI, builder portrait)

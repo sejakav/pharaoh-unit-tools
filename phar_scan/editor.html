@@ -230,6 +230,7 @@ function spec() {
     if (!u.cb_same) o.custom_battle_factions = u.custom_battle_factions;
     if (u.rmode === 'choose') o.recruit = u.recruit.map(r => ({ chain: r.chain, from: Number(r.from), faction: r.faction || '' }));
     else if (u.rmode === 'none') o.recruit = [];
+    if (u.kind !== 'change' && u.chariot_body) o.chariot_body = { folder: (u.chariot_body.folder || '').trim() };   // your own chariot body (separate AI, builder "chariotbody", D10 P3)
     return o; }),
     items: items.map(it => { const o = { clone_from: it.clone_from, key: it.key, name: it.name, description: it.description };
       if (it.icon != null) o.icon = it.icon;
@@ -674,7 +675,8 @@ function chariotHtml(u) {
       ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${crewAnimHtml(u, r)}`}</div>`; }).join('');
   const o = d.others, g = d.general_figure;
   return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
-      Your own chariot or ${beast}s come later.</div>
+      Your own ${beast}s come later.</div>
+    ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
     ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)}). A general's crew keep CA's looks for now.</div>` : ''}
     ${roles}
@@ -728,6 +730,54 @@ function wireCrewAnim(u) {
     CREWAFILL[u.key + '|' + k] = res.lines.length ? res.lines : ['None of your clips has a role this crewman has actions for.'];
     renderEditor(); scheduleCheck(); });
 }
+// ---- D10 P3 (added by a separate AI, builder "chariotbody", see unit_chariot_body.py): your own chariot body ----
+// The chariot's model, skeleton and detail levels read from the game; "Copy chariot for Blender" for the Unit Bridge
+// add-on's Import CA Chariot; Body: CA's / yours (a folder with Export Chariot Body's output). Spec: u.chariot_body = {folder}.
+const CBODY = {}, CBODYCOPY = {};
+let cbodyLoading = false;
+async function ensureChariotBody(u) {
+  if (cbodyLoading || CBODY[u.clone_from]) return;
+  cbodyLoading = true;
+  try { CBODY[u.clone_from] = await api('/api/chariot/body?key=' + encodeURIComponent(u.clone_from)); }
+  catch (e) { CBODY[u.clone_from] = { error: e.message }; }
+  finally { cbodyLoading = false; }
+  renderEditor();
+}
+function chariotBodyHtml(u) {
+  const b = CBODY[u.clone_from];
+  if (!b) { setTimeout(() => ensureChariotBody(u), 0); return '<div class="hint">Reading the chariot\'s model…</div>'; }
+  if (b.error) return `<div class="msg warn">Chariot body: ${esc(b.error)}</div>`;
+  const file = p => esc((p || '').split('/').pop());
+  const lods = (b.lods || []).map(l => `${(l.triangles || 0).toLocaleString()} triangles to ${l.distance} m`).join(', ');
+  const own = !!(u.chariot_body), copied = CBODYCOPY[u.key];
+  return `<div style="margin:8px 0"><b>Chariot body</b>: CA's <code>${file(b.model)}</code> on its own skeleton
+      <code>${esc(b.skeleton || b.model_skeleton || '?')}</code> (${b.bones ?? '?'} bones; crew and horse places ${(b.attach || []).map(esc).join(', ') || 'not read'})${lods ? `; ${lods}` : ''}.
+      When it is destroyed it breaks up (${file(b.break_up) || 'CA\'s'}) and leaves a wreck (${file(b.wreck) || 'CA\'s'}).
+      ${(b.warnings || []).map(w => `<div class="msg warn">${esc(w)}</div>`).join('')}
+      <div class="row"><button data-cbodycopy="1" title="Copies CA's chariot model, its skeleton and textures (read-only) into a folder for Blender: Import CA Chariot in the Unit Bridge add-on (panel 3) opens its chariot.json">Copy chariot for Blender</button>
+        <span class="hint">${copied ? esc(copied) : ''}</span></div>
+      <div class="row"><label>Body</label><select data-cbody="1">
+        <option value="ca" ${own ? '' : 'selected'}>CA's</option>
+        <option value="own" ${own ? 'selected' : ''}>yours (Export Chariot Body)…</option></select></div>
+      ${own ? `<div style="margin-left:20px"><div class="row"><label title="The folder the Unit Bridge add-on's Export Chariot Body wrote: <name>.rigid_model_v2 and <name>_chariot.json">Folder</label>
+        <input type="text" data-cbodydir="1" value="${esc(u.chariot_body.folder || '')}" placeholder="e.g. C:\\TWTest\\out\\chariot" style="flex:1"></div>
+        <div class="hint">Your chariot goes in under this unit's key, on a copy of CA's skeleton: the wheels, the pole, the crew's and the horses' places
+          stay CA's, and so do the wreck and the break-up for now. Start it in Blender from this unit's own chariot (Copy chariot for Blender, then
+          Import CA Chariot) and keep the bones where they are. CA's units keep CA's chariot. Not yet tested in game.</div></div>` : ''}</div>`;
+}
+function wireChariotBody(u) {
+  const sel = document.querySelector('[data-cbody]');
+  if (sel) sel.onchange = e => { if (e.target.value === 'own') u.chariot_body = { folder: '' }; else delete u.chariot_body; renderEditor(); scheduleCheck(); };
+  const inp = document.querySelector('[data-cbodydir]');
+  if (inp) inp.onchange = e => { u.chariot_body = { folder: e.target.value.trim().replace(/^"|"$/g, '') }; scheduleCheck(); };
+  const btn = document.querySelector('[data-cbodycopy]');
+  if (btn) btn.onclick = async () => {
+    btn.disabled = true;
+    try { const r = await api('/api/chariot/body/copy', { unit: u.clone_from });
+      CBODYCOPY[u.key] = r.error ? r.error : `Copied ${r.files} files to ${r.folder}` + (r.notes && r.notes.length ? ` (${r.notes.join('; ')})` : '') + '. In Blender: Import CA Chariot, pick its chariot.json.'; }
+    catch (e) { CBODYCOPY[u.key] = e.message; }
+    renderEditor(); };
+}
 function wireChariot(u) {
   const box = k => document.querySelector(`[data-crewinfo="${CSS.escape(k)}"]`);
   document.querySelectorAll('[data-crew]').forEach(sel => sel.onchange = e => {
@@ -755,6 +805,7 @@ function wireChariot(u) {
     CREWINFO[u.key + '|' + k] = i; if (box(k)) box(k).innerHTML = crewInfoHtml(i, a, k); wireCrewSkins(u); scheduleCheck(); });
   wireCrewSkins(u);
   wireCrewAnim(u);   // D10 P1 (separate AI, builder "chariot2"): a crewman's own animations
+  wireChariotBody(u);   // D10 P3 (separate AI, builder "chariotbody"): your own chariot body
 }
 function wireCrewSkins(u) {   // a role folder's "is skin" ticks (redrawn after Check folder)
   document.querySelectorAll('[data-crewskin]').forEach(c => c.onchange = e => {

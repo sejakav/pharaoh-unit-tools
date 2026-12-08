@@ -143,6 +143,19 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   `<key>_<role>` in the mod's animpack and its copied personality points at it (with or without a look of its own).
   Files: `unit_crew_anim.py` (and small additions to `unit_anim.py` and `unit_chariot.py`); `py test_chariot_anim.py`
   tests it over CA's animation samples with fakes. Design: "Build notes, round 5". Not tested in game.
+- **Your own chariot body** (added by a separate AI, builder "chariotbody", D10 P3). Under the chariot line,
+  **Chariot body** reads the chariot's model from the game (battlefield_engines -> warscape_animated and its
+  warscape_animated_lod rows -> the model files; the skeleton `tech/<model>.anim` next to it with its bones and crew
+  and horse places, the model's detail levels, the wreck and the break-up). **Copy chariot for Blender** copies CA's
+  model, skeleton and textures (read-only) into `out/ca_chariots/<unit>/` with a `chariot.json`, which the Unit
+  Bridge add-on's **Import CA Chariot** opens. **Body: CA's / yours**: give the folder the add-on's **Export Chariot
+  Body** wrote. The build adds, under the unit's key only, your model and byte copies of CA's skeleton files
+  (`warmachines/chariot/<mod>/<key>/`), copies of CA's `warscape_animated` and `warscape_animated_lod` rows pointing at
+  your model, and a copy of CA's `battlefield_engines` row whose model is yours; the copied unit drives it. The
+  skeleton, wheels, pole, crew and horse places, the beam, the wreck and the break-up stay CA's. Refused: a model on
+  another skeleton or past its bones, a general's chariot, rows that don't name a model file. Files:
+  `unit_chariot_body.py`; `py test_chariot_body.py` tests it with fakes. Design: `docs/designs/chariotbody.md`. Not
+  tested in game; first read the Chariot body line on a chariot unit, since the model rows were never read here.
 
 ## Unit editor: the general on the campaign map (added by a separate AI, builder "d9", roadmap D9 part P0)
 
