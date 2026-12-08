@@ -8,7 +8,8 @@ TheAssetEditor through its glTF importer.
 1. In AssetEditor, export a unit to glTF and import that glTF into Blender. It brings the TW rig, the meshes
    and a `//skeleton//humanoid01` empty that tells AssetEditor which game skeleton to use later.
 2. Import a Mixamo FBX (FBX Binary, With Skin, 30 FPS).
-3. **1. Mixamo -> TW Rig**: set **Game** and **Weapons** (see Weapon bones below), pick the Mixamo rig as Source and
+3. **1. Character -> TW Rig**: set **Game** and **Weapons** (see Weapon bones below), pick the Mixamo rig (or any other
+   humanoid rig, see Other animation sources below) as Source and
    the TW rig as Target, then press **Auto-Align**.
    - **Move Mesh Skin to TW Rig** bends the selected Mixamo mesh into the TW rest pose, moves its weights onto
      TW bones (Mixamo middle/pinky fingers go to the index/ring bones), and rebinds it. With **Fit to TW
@@ -39,6 +40,30 @@ TheAssetEditor through its glTF importer.
 - Every exported `.glb` carries exactly one animation, named after the clip, plus the skeleton marker. When
   the scene has no marker, one is made from the **Game Skeleton** field. Leave that field blank to have
   AssetEditor build a new skeleton instead.
+
+## Other animation sources (added by a separate AI)
+
+The Source Rig doesn't have to come from Mixamo. Characters and clips from Unreal (mannequin names), Character
+Creator / ActorCore, VRoid / VRM, HumanIK (`Character1_`), 3ds Max Biped, Blender's Rigify (metarig, or the
+generated rig's DEF bones), CMU-style BVH mocap, or a rig with meaningless bone names all work with the same buttons.
+
+- The add-on finds the bones itself: first from the skeleton's shape (feet, head, hips, chest, arms, legs, fingers
+  from where the bones are), then from the names (thigh / upleg / upperleg, calf / shin, clavicle / shoulder ...).
+  Control, IK, twist and face bones are ignored; loose bones of deform-only exports are hung back on the body.
+  Mixamo rigs keep the built-in map exactly as before.
+- A line under **Source Rig** says how the bones were matched, e.g. *Bones matched automatically (Unreal, 40
+  bones)*. Only when it is unsure (unreadable names, names that contradict the body, a missing bone) it says
+  *Matched by shape - please check* and asks in plain words, with three buttons: **Looks right**, **Swap left and
+  right**, and **Show me the list** (each game bone with the bone of your rig that drives it; change any of them;
+  unsure ones are marked). Your answer is kept with the scene for that rig and used by every step, Batch Retarget too.
+- **Auto-Align** also stands up a rig that was imported lying down, and rescales centimetre, inch or BVH-unit rigs.
+- **Batch Retarget Folder** also takes `.bvh` files (read at the file's own frame rate). Each clip's rig is matched
+  on its own; clips matched by shape get a note in the report.
+- Fingers: rigs without fingers (most BVH mocap) leave the TW fingers at rest. Middle and little fingers ride on
+  the index and ring bones, as for Mixamo.
+- **Save Map JSON** writes the match with your rig's own bone names, for editing by hand if ever needed.
+- Rest-pose matching now decides what a limb is from the game skeleton, so rigs whose own tree differs from
+  Mixamo's (Biped thighs on the spine, deform-only Rigify) no longer tilt the body. Mixamo results are unchanged.
 
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
