@@ -192,7 +192,8 @@ def make_animations(context, props) -> tuple[str, list[str]]:
             by_role.setdefault(c.get("role") or "no role", []).append(what)
     if props.game == "PHARAOH":
         lines.insert(0, f"Wrote {sum(len(v) for v in by_role.values())} clip(s) for "
-                        f"{presets.get(key)['label'] if key else 'an older weapon set'} to {out / 'pharaoh'}:")
+                        f"{presets.get(key)['label'] if key else 'an older weapon set'}"
+                        f"{presets.BODY_LABEL.get(getattr(props, 'clip_body', 'FOOT'), '')} to {out / 'pharaoh'}:")   # body: round 6 ("polish")
         order = ["stand", "walk", "run", "charge", "attack", anim_export.JUMP_ROLE, "fire", "aim", "death", "celebrate",
                  "no role"]   # fire, aim: D6 round 3 (separate AI, missile2)
         order[8:8] = [missile.MOVING_FIRE, missile.AIM_START, missile.AIM_END]   # D6 round 5 (separate AI, missile3)
@@ -220,9 +221,8 @@ def make_animations(context, props) -> tuple[str, list[str]]:
         lines.append("Mixamo download settings to change:")
         lines += [f"  {n}" for n in fixes[:6]] + ([f"  (+{len(fixes) - 6} more: press Check Downloads)"] if len(fixes) > 6 else [])
     if key and props.game == "PHARAOH":
-        missing = presets.missing_roles(key, [r for r in by_role if r != "no role"])
-        if getattr(props, "clip_body", "FOOT") == "CHARIOT":   # D10 P1 (separate AI): a crewman neither walks nor runs
-            missing = [m for m in missing if m in ("stand", "attack", "fire", "aim")]
+        body = getattr(props, "clip_body", "FOOT")   # round 6 (separate AI "polish"): the list for Who moves
+        missing = presets.missing_roles(key, [r for r in by_role if r != "no role"], body)
         if missing:
             warn = True
             lines.append(f"Missing for a full unit: {', '.join(missing)} (see the Mixamo shopping list).")
@@ -234,6 +234,10 @@ def make_animations(context, props) -> tuple[str, list[str]]:
             lines.append("Made for a chariot crewman: each clip's root stays on the chariot (no travel, no turning).")
             lines.append(f"Next, in the unit editor: copy one of CA's chariot units; in Chariot and crew set a crewman's "
                          f"Animations to your clips, put {out / 'pharaoh'} under Clips and press Use my clips.")
+        elif body == "RIDER":   # round 6 (separate AI "polish"): rider clips (core/rider.py)
+            lines.append("Made for a rider: each clip is seated (hips in the saddle, legs in the stirrups, no travel).")
+            lines.append(f"Next, in the unit editor: copy one of CA's horsemen units; in section 10 put {out / 'pharaoh'} "
+                         "under Your clips and press Use my clips (each clip is seated on the CA rider clip it replaces).")
         else:
             lines.append(f"Next, in the unit editor: copy {c['name']} ({c['unit']}); in section 10 put {out / 'pharaoh'} "
                          "under Your clips and press Use my clips.")
@@ -522,7 +526,8 @@ class TWBRIDGE_OT_check_downloads(bpy.types.Operator):
         fixes = [n for r in rows for n in r["notes"] if r["fix"]]
         chars = [r["file"] for r in rows if r.get("character") and r.get("skin")]
         props.download_notes = "\n".join(fixes)
-        text = presets.plain_list(key, presets.checklist(folder, key, anim_export.role_of))
+        body = getattr(props, "clip_body", "FOOT")   # round 6 (separate AI "polish"): the list for Who moves
+        text = presets.plain_list(key, presets.checklist(folder, key, anim_export.role_of, body), body)
         text += "\n\nDownload check:\n" + ("\n".join(f"  {n}" for r in rows for n in r["notes"]) or "  all good")
         txt = bpy.data.texts.get(SHOPPING_TEXT) or bpy.data.texts.new(SHOPPING_TEXT)
         txt.clear()
@@ -536,14 +541,14 @@ class TWBRIDGE_OT_check_downloads(bpy.types.Operator):
 _CACHE: dict = {}
 
 
-def _checklist_cached(folder: Path | None, key: str):
+def _checklist_cached(folder: Path | None, key: str, body: str = "FOOT"):
     try:
         stamp = folder.stat().st_mtime if folder is not None and folder.is_dir() else 0
     except OSError:
         stamp = 0
-    ck = (str(folder), stamp, key, anim_export.PRESET["roles"])
+    ck = (str(folder), stamp, key, anim_export.PRESET["roles"], body)   # body: round 6 (separate AI "polish")
     if _CACHE.get("key") != ck:
-        _CACHE.update(key=ck, rows=presets.checklist(folder, key, anim_export.role_of))
+        _CACHE.update(key=ck, rows=presets.checklist(folder, key, anim_export.role_of, body))
     return _CACHE["rows"]
 
 
@@ -589,13 +594,16 @@ class TWBRIDGE_PT_start(bpy.types.Panel):
         if not props.show_shopping:
             return
         p = presets.get(key or props.unit_preset)
+        body = getattr(props, "clip_body", "FOOT")   # round 6 (separate AI "polish"): the list for Who moves
         _wrapped(box, p["note"])
+        if presets.body_note(key or props.unit_preset, body):
+            _wrapped(box, presets.body_note(key or props.unit_preset, body), "INFO")
         sub = box.column(align=True)
         sub.label(text="Download settings on Mixamo:")
         for setting, value, _why in presets.DOWNLOAD_SETTINGS:
             sub.label(text=f"{setting}: {value}", icon="DOT")
         sub = box.column(align=True)
-        for it in _checklist_cached(_abs(props.batch_input_dir), key or props.unit_preset):
+        for it in _checklist_cached(_abs(props.batch_input_dir), key or props.unit_preset, body):
             names = ", ".join(it["names"]) if it["names"] else it["example"]
             got = f"  ({', '.join(it['have'][:2])})" if it["have"] and not it["names"] else ""
             _wrapped(sub, f"{it['what']}{'' if it['needed'] else ' (nice to have)'}: {names}{got}",
@@ -604,7 +612,10 @@ class TWBRIDGE_PT_start(bpy.types.Panel):
         for line in props.download_notes.splitlines()[:6]:
             _wrapped(box, line, "ERROR")
         c = p["copy_from"]
-        _wrapped(box, f"Unit editor: copy {c['name']} ({c['table']})", "COPYDOWN")
+        if body in presets.NEXT_STEP:   # round 6 (separate AI "polish")
+            _wrapped(box, presets.NEXT_STEP[body], "COPYDOWN")
+        else:
+            _wrapped(box, f"Unit editor: copy {c['name']} ({c['table']})", "COPYDOWN")
 
     @classmethod
     def register(cls):     # Blender calls this when the panel is registered: keep the weapon type after a file loads
