@@ -213,6 +213,7 @@ function spec() {
       if (u.art.mode === 'parts' && u.art.keep_others) o.art.keep_others = true;
       if (u.art.decals) o.art.decals = true;
       if (u.art.wearer) o.art.wearer = u.art.wearer; }   // a general's unit: who wears the model (separate AI "d8", hero_creator.py)
+    if (o.art && u.art.campaign_figure && ['general', 'both'].includes(u.art.wearer)) o.art.campaign_figure = true;   // D9 P0: the general's map figure (separate AI "d9", unit_campaign_figure.py)
     if (u.kind !== 'change' && u.card) {   // unit card (separate AI); none given: the default (cardMode)
       const m = u.card.mode;
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
@@ -504,6 +505,7 @@ function artHtml(u) {
         <option value="parts" ${a.mode === 'parts' ? 'selected' : ''}>parts, with versions</option></select></div>
       <div class="hint" id="artmodehint">${esc(ART_MODES[ART_MODES[a.mode] ? a.mode : 'whole'])}</div>
       ${wearerHtml(u)}
+      ${campFigureHtml(u)}
       ${a.mode === 'parts' ? `<label title="Off: the game's body slots the parts don't fill are emptied (section 8 can still fill them). On: they keep the copied unit's parts">
         <input type="checkbox" id="artkeep" ${a.keep_others ? 'checked' : ''}> keep the copied unit's parts in the slots yours don't fill</label>` : ''}
       <div id="artinfo" style="margin-top:8px">${u._artInfo ? (u._artInfo.parts_mode ? artPartsHtml(u._artInfo, u) : artInfoHtml(u._artInfo, u)) : ((a.skin || []).length
@@ -544,6 +546,21 @@ function wearerHtml(u) {
       wears your model (the unit card shows him); the bodyguards keep ${esc((srcInfo[u.clone_from] || {}).name || 'the copied unit')}'s look.
       Generals on chariots or horses can't wear it yet.</div>`;
 }
+// ---- the general's figure on the campaign map (added by a separate AI, builder "d9"; see unit_campaign_figure.py, D9 P0) ----
+function campFigureHtml(u) {
+  if (!isGeneralUnit(u) || !u.art) return '';
+  const can = ['general', 'both'].includes(u.art.wearer);
+  return `<label title="Only when the general wears your model (Who wears it)"><input type="checkbox" id="artcampfig" ${u.art.campaign_figure ? 'checked' : ''} ${can ? '' : 'disabled'}>
+      Also on the campaign map</label>
+    <div class="hint">The army's figure on the campaign map wears your model too. He moves with CA's campaign animations for
+      this general (idle, walk, run), keeps CA's portraits and looks the same at every age. Only where generals lead this
+      unit in the campaign (section 6, or a new general type). Not yet seen in game.</div>`;
+}
+function wireCampFigure(u) {
+  const box = $('#artcampfig'); if (!box) return;
+  box.onchange = e => { u.art.campaign_figure = e.target.checked; scheduleCheck(); };
+  if ($('#artwearer')) $('#artwearer').addEventListener('change', e => { box.disabled = !['general', 'both'].includes(e.target.value); });
+}
 function heroSingleHtml(u) {   // one hero figure, no bodyguards (separate AI "d8", D8 P2)
   if (u.kind === 'change') return '';
   return `<section><h3>One hero figure</h3>
@@ -560,6 +577,7 @@ function wireArt(u) {
     renderEditor(); scheduleCheck(); };
   if (!$('#artdir')) return;
   if ($('#artwearer')) $('#artwearer').onchange = e => { u.art.wearer = e.target.value; scheduleCheck(); };   // separate AI "d8"
+  wireCampFigure(u);   // D9 P0 map figure (separate AI "d9")
   $('#artdir').oninput = e => { u.art.folder = e.target.value; u._artInfo = null; $('#artinfo').innerHTML = ''; scheduleCheck(); };
   $('#artmode').onchange = e => { u.art.mode = e.target.value; u._artInfo = null; if (u.art.mode === 'parts') delete u.art.skin; renderEditor(); scheduleCheck(); };
   if ($('#artkeep')) $('#artkeep').onchange = e => { u.art.keep_others = e.target.checked; scheduleCheck(); };
