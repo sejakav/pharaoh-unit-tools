@@ -28,7 +28,8 @@ import rmv2
 import unit_creator as uc
 from assets import norm
 
-RENDERER = 2   # raise when the look changes, so cached cards are rendered again (2: closer, more contrast, upper body turned)
+RENDERER = 3   # raise when the look changes, so cached cards are rendered again (2: closer, more contrast, upper body turned;
+              # 3, round 6 by a separate AI "polish": faces wound outwards, so Cycles no longer renders the card dark)
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'card_render_blender.py')
 TABLES = 'animations/animation_tables/animation_tables.animpack'

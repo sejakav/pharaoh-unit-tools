@@ -337,7 +337,9 @@ def main(job_dir, out_dir):
             got = {k: (m.get(k) or []) for k in ('textures', 'masks', 'specs', 'glosses')}
             pick = lambda k: J(got[k][pi]) if pi < len(got[k]) and got[k][pi] else None
             mat = material(f'm{mi}p{pi}', pick('textures'), pick('masks'), pick('specs'), pick('glosses'))
-            add_mesh(f'm{mi}p{pi}', pos, nrm, uv, tri, mat)
+            # Round 6 (separate AI, builder "polish"): wound back as in main_portrait; the game-to-Blender axis change
+            # is a mirror, so 98.8% of the faces pointed inwards and Cycles rendered the card dark.
+            add_mesh(f'm{mi}p{pi}', pos, nrm, uv, np.ascontiguousarray(tri[:, ::-1]), mat)
             pts.append(pos)
     if not pts:
         raise RuntimeError('nothing to render: no model part could be read')
