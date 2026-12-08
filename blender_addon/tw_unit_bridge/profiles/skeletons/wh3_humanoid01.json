@@ -226,6 +226,7 @@
     ]
   },
   "weapon_sets_note": "Added by a separate AI (v0.5.2). 'grip' = where the weapon bone sits in the hand bone's frame while held; 'rest' = the same relation in the skeleton's rest pose (used to check the rig's bone axes). Both in the game's own (.anim) axes, measured from CA's clips; the add-on mirrors them to Blender's AssetEditor-glTF axes.",
+  "weapon_sets_note_d1": "Added by a separate AI (D1, v0.7): the spear, axe and two-handed sets. Timing-file dock ids are 1-based (DOCK_EQPT_* prop id N docks be_prop_(N-1)); 'docking' lists what CA's clips of that weapon use, for the unit editor's timing files. 'two_hand' (aim the weapon through both fists every frame; 'fist' / 'other_fist' = where the shaft crosses each fist, hand frame; 'tip_beyond' = which fist the tip or head goes past: the one ahead or the higher one; 'other_slide' = CA's left fist's place along the shaft, used when a clip holds it the other way round; 'hold_cm' = the left fist's median distance from the right-hand shaft above which a clip counts as one-handed) and 'tip_flip' (turn a spear held overhand so the tip points at the blow) are applied per clip by core/weapon_sets.place_props.",
   "weapon_sets": {
     "pharaoh_one_hand_shield": {
       "label": "Pharaoh: one-hand weapon + shield",
@@ -434,6 +435,321 @@
         "be_prop_1": {
           "hand": "hand_left"
         }
+      }
+    },
+    "pharaoh_spear_shield": {
+      "label": "Pharaoh: spear + shield",
+      "game": "PHARAOH",
+      "measured_from": "Measured by a separate AI (d1, design round 2): CA spear_and_shield stand/walk/run/charge clips (ajax, achilles, spbs, giant), 7 clips (352 frames) docking be_prop_1 in the right hand: 5 within 0.2 cm / 0.1 deg (achilles stand slides the spear 9 cm, giant charge tilts it 2.4 deg); same grip as the sword. The spear tip is the bone's +X.",
+      "slots": {
+        "right_weapon": "be_prop_1",
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_1": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.09327,
+              9e-05,
+              0.03541
+            ],
+            "q_xyzw": [
+              -0.5,
+              -0.5,
+              0.5,
+              0.5
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          },
+          "tip_flip": {
+            "axis": 0
+          }
+        },
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          },
+          "forearm_shield": {
+            "face_axis": 2,
+            "face_sign": -1.0,
+            "clearance_cm": 8.0,
+            "slide_cm": -12.0,
+            "knuckles": [
+              "finger_index_left_0",
+              "finger_ring_left_0"
+            ]
+          }
+        }
+      },
+      "docking": {
+        "DOCK_EQPT_RHAND": 2,
+        "DOCK_EQPT_LHAND": 3,
+        "DOCK_EQPT_BACK": 4,
+        "RHAND_POSE": 3,
+        "LHAND_POSE": 3
+      }
+    },
+    "pharaoh_one_hand_axe": {
+      "label": "Pharaoh: axe, mace or club (one hand), shield optional",
+      "game": "PHARAOH",
+      "measured_from": "Measured by a separate AI (d1, design round 2): CA axe clips (axe attack 11-14, giant axe stand/walk/run/charge), be_prop_1 docked in the right hand: 0.05 cm / 7.5 deg over 10 carry clips, 2.6 cm / 39 deg (95th pct) in attacks (the head pivots in the fist about the grip point); dual_hammer attacks 1.1 cm / 0.7 deg. Same grip as the sword.",
+      "slots": {
+        "right_weapon": "be_prop_1",
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_1": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.09327,
+              9e-05,
+              0.03541
+            ],
+            "q_xyzw": [
+              -0.5,
+              -0.5,
+              0.5,
+              0.5
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        },
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          },
+          "forearm_shield": {
+            "face_axis": 2,
+            "face_sign": -1.0,
+            "clearance_cm": 8.0,
+            "slide_cm": -12.0,
+            "knuckles": [
+              "finger_index_left_0",
+              "finger_ring_left_0"
+            ]
+          }
+        }
+      },
+      "docking": {
+        "DOCK_EQPT_RHAND": 2,
+        "DOCK_EQPT_LHAND": 3,
+        "DOCK_EQPT_BACK": 4,
+        "RHAND_POSE": 3,
+        "LHAND_POSE": 3
+      }
+    },
+    "pharaoh_two_handed_spear": {
+      "label": "Pharaoh: two-handed spear",
+      "game": "PHARAOH",
+      "measured_from": "Measured by a separate AI (d1, design round 2): CA spear (2hsp) stand/walk/run, 9 clips docking be_prop_0 in the right hand: spread 0.02 cm / 0.0 deg; right fist 46.5 cm behind the bone origin, left fist 13.4 cm ahead of it (hands 60 cm apart), tip at +X. In attacks CA's shaft still passes within 2 cm of both fists while the right fist slides up to 37 cm along it: two_hand rule.",
+      "slots": {
+        "right_weapon": "be_prop_0",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_0": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.09326,
+              0.46219,
+              0.063
+            ],
+            "q_xyzw": [
+              -0.487754,
+              -0.511949,
+              0.48776,
+              0.511951
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          },
+          "two_hand": {
+            "other": "hand_left",
+            "fist": [
+              0.0933,
+              0.0,
+              0.0354
+            ],
+            "other_fist": [
+              0.09,
+              -0.013,
+              -0.034
+            ],
+            "tip_toward_other": true,
+            "tip_beyond": "ahead",
+            "other_slide": 0.136,
+            "min_cm": 15,
+            "max_cm": 110,
+            "max_deg": 60,
+            "smooth_s": 0.15,
+            "hold_cm": 20
+          },
+          "tip_flip": {
+            "axis": 0
+          }
+        }
+      },
+      "docking": {
+        "DOCK_EQPT_RHAND": 1,
+        "DOCK_EQPT_BACK": 3,
+        "RHAND_POSE": 3,
+        "LHAND_POSE": 3
+      }
+    },
+    "pharaoh_two_handed_axe": {
+      "label": "Pharaoh: two-handed axe, hammer or mace",
+      "game": "PHARAOH",
+      "measured_from": "Measured by a separate AI (d1, design round 2): CA 2handed_hammer stand/run and 2hax sandstorm walks (6 clips) docking be_prop_0 in the right hand: spread 0.02 cm / 0.0 deg (= wh3_two_handed); right fist 46.7 cm along +X from the bone origin, left fist 10.7 cm behind it (hands 57 cm apart), head beyond the right fist. Giants/cyclops use a variant 7 cm further down with no tilt (35 deg apart). Attacks hand the weapon to the left hand (DOCK_EQPT_LHAND windows); CA's shaft stays within 2.8 cm of both fists.",
+      "slots": {
+        "right_weapon": "be_prop_0",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_0": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.07714,
+              -0.47026,
+              -0.0294
+            ],
+            "q_xyzw": [
+              -0.614346,
+              -0.633246,
+              0.281732,
+              0.377102
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          },
+          "two_hand": {
+            "other": "hand_left",
+            "fist": [
+              0.0933,
+              0.0,
+              0.0354
+            ],
+            "other_fist": [
+              0.09,
+              -0.013,
+              -0.034
+            ],
+            "tip_toward_other": false,
+            "tip_beyond": "higher",
+            "other_slide": -0.107,
+            "min_cm": 15,
+            "max_cm": 110,
+            "max_deg": 60,
+            "smooth_s": 0.15,
+            "hold_cm": 20
+          }
+        }
+      },
+      "docking": {
+        "DOCK_EQPT_RHAND": 1,
+        "DOCK_EQPT_LWAIST": 2,
+        "DOCK_EQPT_BACK": 3,
+        "RHAND_POSE": 3,
+        "LHAND_POSE": 3
       }
     }
   },

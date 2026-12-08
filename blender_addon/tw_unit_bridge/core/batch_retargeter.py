@@ -97,7 +97,8 @@ def batch_retarget_folder(
                     context, out_dir, clip.stem, export_animations=True, game_skeleton=game_skeleton)
                 res = {"clip": clip.name, "status": "OK", "output_glb": str(glb), "frames": stats["frames"],
                        "source_fps": source_fps, "fps": tw_fps, "source_range": stats["source_range"], "in_place": in_place,
-                       "skeleton_marker": marker, "prop_notes": stats["prop_notes"]}
+                       "skeleton_marker": marker, "prop_notes": stats["prop_notes"],
+                       "hold_notes": stats.get("hold_notes", [])}   # v0.7 (D1, separate AI): what the hold checks changed
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",
