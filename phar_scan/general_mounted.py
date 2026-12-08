@@ -213,10 +213,10 @@ def apply(gdb, files, u, rows, art_files, log, warns):
         import s2fit
         try:
             path = f'variantmeshes/variantmeshdefinitions/{pers_key}.variantmeshdefinition'
-            fitted, note = s2fit.general_look(files, art_files, v, pers_key, who=f"the general {pers['key']}",
-                                              text=made[path])
+            fitted, note = s2fit.general_look(files, art_files, v, pers_key, text=made[path],
+                                              who=f"the general {pers['key']} (as every chariot general in the game)")
             made.update(fitted)
-            notes.append(note + ", as every chariot general in the game does")
+            notes.append(note)
         except s2fit.Unfit as e:
             warns.append(f"{key}: the general {pers['key']} moves on the bigger general skeleton ({hero.BIG}, animations "
                          f"{table}), as every chariot general in the game does; a model made on the normal soldier "
