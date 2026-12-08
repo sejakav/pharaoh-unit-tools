@@ -3,7 +3,7 @@ import math
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-from . import bone_matcher, calibration, profile_loader, weapon_sets
+from . import anim_export, bone_matcher, calibration, profile_loader, weapon_sets
 
 TW_FPS = 30  # default; the add-on's Game setting passes tw_fps (Pharaoh 20, Warhammer III 30)
 
@@ -73,6 +73,7 @@ def retarget_action_to_tw_rig(
     prop_follow, prop_notes = {}, []
     if props_follow_hands:  # weapon bone -> (hand, its spot in the hand's frame); see weapon_sets.py
         prop_follow, prop_notes = weapon_sets.resolve(profile, weapon_set, target_arm, driven=set(bone_map.values()))
+    hold_rules = weapon_sets.hold_rules(profile, weapon_set, prop_follow) if prop_follow else {}  # v0.7 (D1, separate AI)
 
     src_world = source_arm.matrix_world.copy()
     tgt_world = target_arm.matrix_world.copy()
@@ -112,6 +113,8 @@ def retarget_action_to_tw_rig(
     prev: dict[str, Quaternion] = {}
     orig_frame = scene.frame_current
     identity = Quaternion((1.0, 0.0, 0.0, 0.0))
+
+    clip_poses: list[dict[str, Matrix]] = []   # v0.7 (D1, separate AI): the weapon bones are placed once the whole clip is posed
 
     def goto(k: int) -> None:
         f = start + (end - start) * k / (n_frames - 1)
@@ -159,10 +162,20 @@ def retarget_action_to_tw_rig(
                 if src_name or loc is not None:
                     _key(target_arm.pose.bones[name], rot, loc, frame, prev)
 
-            # weapon bones: held at CA's measured grip (or their rest offset) in the hand they follow
-            for prop, (hand, in_hand) in prop_follow.items():
+            clip_poses.append(pose_mats)
+
+        # weapon bones: held at CA's measured grip (or their rest offset) in the hand they follow; v0.7 (D1, added by a
+        # separate AI): two-handed weapons aimed through both fists, spears held overhand turned toward the blow
+        up = (tgt_world.to_3x3().inverted() @ Vector((0.0, 0.0, 1.0))).normalized()
+        clip_name = new_action.name[:-3] if new_action.name.endswith("_TW") else new_action.name
+        placed, hold_notes = weapon_sets.place_props(
+            clip_poses, prop_follow, hold_rules, tw_fps, up, weapon_sets.rig_forward(target_arm, up),
+            anim_export.role_of(clip_name), clip_name)
+        for k, pose_mats in enumerate(clip_poses):
+            frame = tgt_first + k
+            for prop in prop_follow:
                 pbone = target_arm.data.bones[prop]
-                desired = pose_mats[hand] @ in_hand
+                desired = placed[k][prop]
                 if pbone.parent is not None:
                     pp = pbone.parent.name
                     ref_arm = pose_mats[pp] @ tgt_rest_local_inv[pp] @ tgt_rest_local[prop]
@@ -174,6 +187,8 @@ def retarget_action_to_tw_rig(
     finally:
         scene.frame_set(orig_frame)
     new_action.use_frame_range = True  # the clip's own range, so exporters and the timeline use exactly it
+    if prop_follow:   # v0.7 (D1, separate AI): which weapon set the clip was baked with, for clips.json
+        new_action["tw_weapon_set"] = weapon_set or ""
     new_action.frame_start, new_action.frame_end = tgt_first, tgt_first + n_frames - 1
 
     return {
@@ -183,6 +198,7 @@ def retarget_action_to_tw_rig(
         "aimed_bones": aimed,
         "props_following": sorted(prop_follow),
         "prop_notes": prop_notes,
+        "hold_notes": hold_notes,
         "fps": tw_fps,
         "time_scale": round(span_s / ((n_frames - 1) / tw_fps), 4) if n_frames > 1 else 1.0,
         "root_bone": tgt_root_name or "(none)",

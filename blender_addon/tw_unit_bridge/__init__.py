@@ -86,18 +86,36 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
         update=_game_changed,
     )
     weapon_set: EnumProperty(
-        name="Weapon Set",
-        description="Which weapon bones the hands hold, and where, in baked clips and for Bind Prop",
-        items=[("pharaoh_mixamo_shield", "Pharaoh: One-Hand Weapon + Shield (Mixamo hold)",
-                "As below, but the shield lies along the back of the left forearm, as Mixamo's sword-and-shield clips "
-                "hold it (CA's grip puts the knuckles through the shield, which turns it flat in Mixamo's poses)"),
-               ("pharaoh_one_hand_shield", "Pharaoh: One-Hand Weapon + Shield (CA grip)",
-                "Right hand holds be_prop_1, left hand holds be_prop_2, at the grip measured from CA's sword-and-shield clips"),
+        # v0.7 (D1, separate AI): "Weapon" with plain choices. The identifiers and the numbers of the first four items
+        # are unchanged (saved .blend files store the number), so older files and scripts keep their choice.
+        name="Weapon",
+        description="What the soldier holds: picks the weapon bones the hands hold, and where, in baked clips and for "
+                    "Bind Prop. How it is held (two hands, overhand, Mixamo's shield on the forearm) is worked out from "
+                    "each clip and reported after baking",
+        items=[("pharaoh_mixamo_shield", "Sword or Khopesh + Shield",
+                "One-hand weapon in the right hand (be_prop_1), shield on the left forearm (be_prop_2), as Mixamo's "
+                "sword-and-shield clips hold it. Grip measured from CA's sword-and-shield clips", "NONE", 0),
+               ("pharaoh_spear_shield", "Spear + Shield",
+                "Spear in the right hand (be_prop_1, tip at the bone's +X), shield on the left forearm. A spear held "
+                "overhand in a blow is turned so the tip points at the blow. Grip measured from CA's spear-and-shield clips",
+                "NONE", 4),
+               ("pharaoh_one_hand_axe", "Axe, Mace or Club (shield optional)",
+                "One-hand axe, mace or club in the right hand (be_prop_1); a shield, if any, on the left forearm. Grip "
+                "measured from CA's axe clips", "NONE", 5),
+               ("pharaoh_two_handed_spear", "Two-Handed Spear",
+                "Spear in both hands (be_prop_0), aimed through both fists in every frame; where the left hand lets go "
+                "it stays in the right hand. Measured from CA's two-handed spear clips", "NONE", 6),
+               ("pharaoh_two_handed_axe", "Two-Handed Axe, Hammer or Mace",
+                "Axe, hammer or mace in both hands (be_prop_0), aimed through both fists in every frame, head past the "
+                "higher hand. Measured from CA's two-handed hammer and axe clips", "NONE", 7),
+               ("pharaoh_one_hand_shield", "Older: Sword + Shield, CA's Own Shield Grip",
+                "Right hand holds be_prop_1, left hand holds be_prop_2, at the grip measured from CA's sword-and-shield "
+                "clips (the knuckles through the shield: looks flat in Mixamo's poses)", "NONE", 1),
                ("wh3_two_handed", "Warhammer III: Two-Handed Weapon",
-                "Right hand holds be_prop_0 at the grip measured from CA's two-handed hammer clips"),
-               ("rest_offset", "Keep Rest Offset (old rule)",
+                "Right hand holds be_prop_0 at the grip measured from CA's two-handed hammer clips", "NONE", 2),
+               ("rest_offset", "Older: Keep Rest Offset (not measured)",
                 "be_prop_0 / be_prop_1 follow the right / left hand at their rest-pose distance (not measured; "
-                "with CA's skeletons that is about 1.3 m from the hand)")],
+                "with CA's skeletons that is about 1.3 m from the hand)", "NONE", 3)],
         default="pharaoh_mixamo_shield",
     )
     asset_editor_exe: StringProperty(name="AssetEditor.exe", description="Optional, for the Launch button", subtype="FILE_PATH")
@@ -482,6 +500,8 @@ class TWBRIDGE_OT_retarget_anim(_RigOperator, bpy.types.Operator):
             msg += f" Weapon bones in hand: {', '.join(stats['props_following'])}."
         if stats["prop_notes"]:
             msg += " " + "; ".join(stats["prop_notes"])
+        if stats.get("hold_notes"):   # v0.7 (D1, separate AI): what the weapon hold checks changed, one line each
+            msg += " " + "; ".join(stats["hold_notes"])
         self.report({"WARNING"} if stats["prop_notes"] else {"INFO"}, msg)
         return {"FINISHED"}
 
@@ -521,6 +541,9 @@ class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
         if notes:
             msg += " " + "; ".join(notes)
             bad = bad or notes
+        holds = [n for r in ok for n in r.get("hold_notes", [])]   # v0.7 (D1, separate AI)
+        if holds:
+            msg += " Weapon holds: " + "; ".join(holds[:3]) + (f" (+{len(holds) - 3} more in batch_report.json)" if len(holds) > 3 else "")
         self.report({"WARNING"} if bad else {"INFO"}, msg)
         return {"FINISHED"}
 
@@ -547,6 +570,8 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
             info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return)
+            if "tw_weapon_set" in act:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor's timing files
+                info["weapon"] = weapon_sets.clip_weapon(_profile(props), act["tw_weapon_set"])
             anim_export.write_clips_list(folder, [info])
         except Exception as exc:
             self.report({"ERROR"}, f"Export failed: {exc}")
@@ -1100,7 +1125,7 @@ class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
         layout, props = self.layout, context.scene.tw_bridge
         box = layout.box()
         box.prop(props, "game")
-        box.prop(props, "weapon_set", text="Weapons")
+        box.prop(props, "weapon_set", text="Weapon")
         box.prop(props, "source_armature")
         bone_match_ui.draw_status(box, context, props)   # D7: how the bones were matched
         box.prop(props, "target_armature")

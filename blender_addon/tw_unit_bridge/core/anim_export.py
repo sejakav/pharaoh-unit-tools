@@ -253,15 +253,18 @@ def impact_frame(action, bones, frames, frame_start):
         if m.name.strip().upper() == IMPACT_MARKER:
             return max(0, min(len(frames) - 1, int(round(m.frame - frame_start)))), "marked"
     names = [n for n, _p in bones]
-    if WEAPON_BONE not in names or len(frames) < 4:
+    if len(frames) < 4:
         return None, ""
-    rel = []
-    for fr in frames:
-        W = _worlds(bones, fr)
-        rel.append((W["animroot"].inverted() @ W[WEAPON_BONE]).to_translation())
-    last = max(2, int(len(frames) * 0.8))
-    speeds = [((rel[i + 1] - rel[i]).length, i) for i in range(1, last)]
-    return max(speeds)[1] + 0.5, "guessed"
+    worlds = [_worlds(bones, fr) for fr in frames]
+    for bone in (WEAPON_BONE, "be_prop_0"):   # v0.7 (D1, separate AI): two-handed weapons are on be_prop_0
+        if bone not in names:
+            continue
+        rel = [(W["animroot"].inverted() @ W[bone]).to_translation() for W in worlds]
+        last = max(2, int(len(frames) * 0.8))
+        speeds = [((rel[i + 1] - rel[i]).length, i) for i in range(1, last)]
+        if max(speeds)[0] > 1e-5:   # a weapon bone the clip does not move (not held) tells nothing
+            return max(speeds)[1] + 0.5, "guessed"
+    return None, ""
 
 
 def fall_direction(bones, frames) -> str:
@@ -394,6 +397,8 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["returned_m"] = round(info["returned_m"], 3)
         if info.get("fall"):   # v0.7.0
             old[f]["fall"] = info["fall"]
+        if info.get("weapon"):   # v0.7 (D1, separate AI): the weapon bones it holds and their docking, for timing files
+            old[f]["weapon"] = info["weapon"]
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")

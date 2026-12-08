@@ -3,7 +3,7 @@ from pathlib import Path
 
 import bpy
 
-from . import anim_export, bone_matcher, gltf_exporter, profile_loader, retargeter, rig_aligner
+from . import anim_export, bone_matcher, gltf_exporter, profile_loader, retargeter, rig_aligner, weapon_sets
 
 SUPPORTED_EXTS = {".fbx", ".glb", ".gltf", ".bvh"}   # .bvh: D7, added by a separate AI
 _TRACKED = ("objects", "meshes", "armatures", "materials", "images", "textures", "node_groups",
@@ -106,13 +106,16 @@ def batch_retarget_folder(
                 res = {"clip": clip.name, "status": "OK", "output_glb": str(glb), "frames": stats["frames"],
                        "source_fps": source_fps, "fps": tw_fps, "source_range": stats["source_range"], "in_place": in_place,
                        "skeleton_marker": marker, "prop_notes": stats["prop_notes"],
-                       "bones": bone_matcher.describe(src, clip_profile)[0]}
+                       "bones": bone_matcher.describe(src, clip_profile)[0],
+                       "hold_notes": stats.get("hold_notes", [])}   # v0.7 (D1, separate AI): what the hold checks changed
                 if getattr(clip_profile, "match", None) is not None and clip_profile.match.ask_user:
                     res["bones_note"] = f"{clip.name}: bones matched by shape - check the result"
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",
                                                     attacks_return=attacks_return)
+                    if props_follow_hands:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor
+                        info["weapon"] = weapon_sets.clip_weapon(profile, weapon_set)
                     res["anim"] = info
                 results.append(res)
             except Exception as exc:  # keep going; report per clip
