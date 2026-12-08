@@ -41,6 +41,22 @@ def _nearest_mapped_descendants(bone: bpy.types.Bone, bone_map: dict[str, str]) 
     return found
 
 
+def _game_next(target_arm, tgt_name: str, mapped_targets: set) -> list[str]:
+    """Mapped game bones that come next below tgt_name in the GAME skeleton (unmapped bones in between skipped).
+
+    Added by a separate AI (D7): limb segments are decided on the game skeleton, which is the same for every
+    source rig, rather than on the source's own tree (3ds Max Biped hangs the thighs on the spine, deform-only
+    Rigify exports leave the upper arms loose)."""
+    out, stack = [], list(target_arm.data.bones[tgt_name].children)
+    while stack:
+        c = stack.pop()
+        if c.name in mapped_targets:
+            out.append(c.name)
+        else:
+            stack.extend(c.children)
+    return out
+
+
 def _is_descendant(arm_obj, name: str, ancestor: str) -> bool:
     b = arm_obj.data.bones[name].parent
     while b is not None:
@@ -64,6 +80,11 @@ def calibrated_world_matrices(source_arm, target_arm, bone_map: dict[str, str]) 
 
     calib: dict[str, Matrix] = {}
     aimed = 0
+    # D7 (separate AI): a bone is a limb segment only if its GAME bone has exactly one mapped next bone. Rigs whose
+    # tree differs from Mixamo's (Biped thighs on the spine, loose Rigify shoulders) otherwise re-aimed the pelvis
+    # or chest and tilted the whole body 15-19 deg. For Mixamo rigs the two rules pick the same bones.
+    tgt_mapped = set(bone_map.values())
+    src_of = {t: s_ for s_, t in bone_map.items()}
     for b in _topological(source_arm):
         if b.parent is not None:
             p = b.parent.name
@@ -73,13 +94,12 @@ def calibrated_world_matrices(source_arm, target_arm, bone_map: dict[str, str]) 
 
         if b.name not in bone_map:
             continue
-        kids = _nearest_mapped_descendants(b, bone_map)
-        if len(kids) != 1:
+        t_b = bone_map[b.name]
+        t_next = _game_next(target_arm, t_b, tgt_mapped)
+        if len(t_next) != 1:
             continue
-        c = kids[0]
-        t_b, t_c = bone_map[b.name], bone_map[c.name]
-        if not _is_descendant(target_arm, t_c, t_b):
-            continue
+        t_c = t_next[0]
+        c = source_arm.data.bones[src_of[t_c]]
 
         to_calib = calib[b.name] @ rest[b.name].inverted()
         head = calib[b.name].to_translation()
@@ -154,7 +174,8 @@ def _soft_affine(points: list[Vector], targets: list[Vector], rot: Matrix, softn
     return m
 
 
-def _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, merges) -> dict[str, tuple[str, Vector]]:
+def _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, merges,
+                          joint_numbers: dict | None = None) -> dict[str, tuple[str, Vector]]:
     """Source bones that share a game bone with a sibling (Mixamo's middle and little fingers ride on the index and
     ring bones): where each of their joints should go so the shared bone bends them at their own knuckles.
 
@@ -174,7 +195,10 @@ def _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, mer
         if s_ in bone_map or s_ not in head or p is None or p not in head or t not in target_arm.data.bones:
             continue
         ms, mp = re.search(r"(\d+)$", s_), re.search(r"(\d+)$", p)
-        if not ms or not mp or ms.group(1) != mp.group(1):
+        if joint_numbers and s_ in joint_numbers and p in joint_numbers:   # D7: auto maps know their joints
+            if joint_numbers[s_] != joint_numbers[p]:
+                continue
+        elif not ms or not mp or ms.group(1) != mp.group(1):
             continue                    # only joint for joint (Middle2 with Index2), not finger tips
         hinge = (tgt_rot @ target_arm.data.bones[t].matrix_local.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
         off = head[s_] - head[p]
@@ -183,7 +207,8 @@ def _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, mer
 
 
 def fitted_world_matrices(source_arm, target_arm, bone_map: dict[str, str],
-                          free_heads: frozenset = frozenset(), merges: dict | None = None) -> tuple[dict[str, Matrix], dict]:
+                          free_heads: frozenset = frozenset(), merges: dict | None = None,
+                          joint_numbers: dict | None = None) -> tuple[dict[str, Matrix], dict]:
     """Like calibrated_world_matrices, and the source's joints also land on the target's joints.
 
     Added by a separate AI (v0.5.3), for Fit to TW Proportions. Bones are visited parent first:
@@ -200,8 +225,11 @@ def fitted_world_matrices(source_arm, target_arm, bone_map: dict[str, str],
     tgt_w = target_arm.matrix_world
     tgt_head = {b.name: tgt_w @ b.head_local for b in target_arm.data.bones}
     fit_map = dict(bone_map)                                   # source bone -> game bone it bends with
+    tgt_mapped = set(bone_map.values())
+    src_of = {t: s_ for s_, t in bone_map.items()}
     targets = {s_: tgt_head[t] for s_, t in bone_map.items()}  # where each fitted source joint goes
-    for s_, (t, pos) in _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, merges).items():
+    for s_, (t, pos) in _shared_joint_targets(source_arm, target_arm, calib, bone_map, tgt_head, merges,
+                                                     joint_numbers).items():
         fit_map[s_], targets[s_] = t, pos
 
     fit: dict[str, Matrix] = {}
@@ -220,6 +248,11 @@ def fitted_world_matrices(source_arm, target_arm, bone_map: dict[str, str],
         rigid = Matrix.Translation(head - head_c) @ calib[b.name]  # calibrated orientation, moved to its start
         kids = [c for c in _nearest_mapped_descendants(b, fit_map)
                 if _is_descendant(target_arm, fit_map[c.name], fit_map[b.name])]
+        if b.name in bone_map:   # D7 (separate AI): the game skeleton decides what comes next, as in calibration
+            t_next = set(_game_next(target_arm, bone_map[b.name], tgt_mapped))
+            if {c.name for c in kids if c.name in bone_map} != {src_of[t] for t in t_next}:
+                kids = [source_arm.data.bones[src_of[t]] for t in sorted(t_next)] + \
+                       [c for c in kids if c.name not in bone_map and fit_map[c.name] in t_next]
         pinned = [c for c in kids if fit_map[c.name] not in free_heads]
         if len(pinned) == 1 and len(kids) == 1:
             c = pinned[0]

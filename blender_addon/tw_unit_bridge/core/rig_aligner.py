@@ -1,9 +1,9 @@
 import math
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
-from . import profile_loader
+from . import bone_matcher, profile_loader
 
 
 def _bone_world_head(arm_obj: bpy.types.Object, bone_name: str) -> Vector:
@@ -20,6 +20,7 @@ def _facing_yaw_from_shoulders(left_pos: Vector, right_pos: Vector) -> float:
 
 def auto_align_source_to_target(source_arm: bpy.types.Object, target_arm: bpy.types.Object, profile: dict) -> dict:
     """Turn, scale and move the source rig object so it faces, stands and measures like the target rig."""
+    profile = bone_matcher.profile_for_source(source_arm, profile)   # D7: rigs without Mixamo names (separate AI)
     src_bones = [b.name for b in source_arm.data.bones]
     tgt_bones = [b.name for b in target_arm.data.bones]
     bone_map = profile_loader.require_core_bones(src_bones, tgt_bones, profile, target_arm.name)
@@ -27,8 +28,23 @@ def auto_align_source_to_target(source_arm: bpy.types.Object, target_arm: bpy.ty
     def src(*names):
         return profile_loader.resolve_first_matching_bone(src_bones, list(names))
 
-    src_l, src_r = src("mixamorig:LeftArm", "LeftArm"), src("mixamorig:RightArm", "RightArm")
-    src_head, src_foot = src("mixamorig:Head", "Head"), src("mixamorig:LeftFoot", "LeftFoot")
+    # D7 (separate AI): find the source bones through the map (game bone -> source bone), so rigs without Mixamo
+    # names align too; the Mixamo-name lookup stays as the fallback.
+    by_tgt = {t: s_ for s_, t in bone_map.items()}
+
+    def via(tgt_name, *names):
+        return by_tgt.get(tgt_name) or src(*names)
+
+    stood_up = ""
+    if isinstance(profile, bone_matcher.AutoProfile):
+        up = bone_matcher.match_armature(source_arm).up
+        if up != "+Z":   # a rig lying down (a BVH read with the wrong up axis): stand it up first
+            source_arm.matrix_world = Matrix(bone_matcher.stand_up_matrix(up)).to_4x4() @ source_arm.matrix_world
+            bpy.context.view_layer.update()
+            stood_up = up
+
+    src_l, src_r = via("upperarm_left", "mixamorig:LeftArm", "LeftArm"), via("upperarm_right", "mixamorig:RightArm", "RightArm")
+    src_head, src_foot = via("head", "mixamorig:Head", "Head"), via("foot_left", "mixamorig:LeftFoot", "LeftFoot")
     src_hips = src(profile.get("root_motion", {}).get("source_hips", "mixamorig:Hips"), "Hips")
     needed = {"LeftArm": src_l, "RightArm": src_r, "Head": src_head, "LeftFoot": src_foot, "Hips": src_hips}
     unmapped = [label for label, bone in needed.items() if bone not in bone_map]
@@ -61,4 +77,5 @@ def auto_align_source_to_target(source_arm: bpy.types.Object, target_arm: bpy.ty
         "yaw_delta_deg": round(math.degrees(yaw_delta), 1),
         "scale_factor": round(scale_factor, 4),
         "offset": [round(offset.x, 3), round(offset.y, 3), round(offset.z, 3)],
+        "stood_up": stood_up,
     }
