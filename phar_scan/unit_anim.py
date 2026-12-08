@@ -292,10 +292,11 @@ def _dock_to_clip(m, weapon, length=None):
     hands = set(dock) | ({'DOCK_EQPT_LHAND'} if weapon.get('two_handed') else set())
     kept, changed, same = [], 0, set()
     for e in m['entries']:
-        other_whole = (anim_meta.first_int(e) not in ours and not weapon.get('two_handed') and _whole(e))
+        is_dock = e['tag'].startswith('DOCK_EQPT') and e['ver'] >= 2
+        other_whole = (is_dock and anim_meta.first_int(e) not in ours and not weapon.get('two_handed') and _whole(e))
         # (coordinator, merge): another bone CA docks in the same hand for the whole clip (sword and shield tables
         # dock be_prop_0 in the right hand too) is kept for one-handed weapons; only two-handed ones need both hands
-        if e['tag'].startswith('DOCK_EQPT') and e['ver'] >= 2 and not other_whole and (
+        if is_dock and not other_whole and (
                 anim_meta.first_int(e) in ours or e['tag'] in hands):
             if _whole(e) and dock.get(e['tag']) == anim_meta.first_int(e) and e['tag'] not in same:
                 same.add(e['tag'])        # CA's own whole-clip dock already says it: kept as it is
