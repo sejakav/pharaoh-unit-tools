@@ -429,6 +429,7 @@ async function renderEditor() {
     </section>
     ${s.caste === 'lord' ? bodyguardHtml(u, s) + heroSingleHtml(u) : `<section><h3>6. Campaign recruitment</h3><div id="recruit">${recruitHtml(u, s)}</div></section>`}
     ${u.kind === 'change' ? '' : artHtml(u)}
+    ${u.kind === 'change' ? '' : chariotHtml(u)}
     ${u.kind === 'change' ? '' : lookHtml(u)}
     ${u.kind === 'change' ? '' : cardHtml(u, s)}
     ${u.kind === 'change' ? '' : animHtml(u)}
@@ -471,6 +472,7 @@ function wire(u) {
   document.querySelectorAll('[data-bgf]').forEach(c => c.onchange = e => { const t = c.dataset.bgf;
     u.bodyguard_for = (u.bodyguard_for || []).filter(x => x !== t); if (e.target.checked) u.bodyguard_for.push(t); scheduleCheck(); });
   wireArt(u);
+  wireChariot(u);   // chariot crew looks (separate AI "chariot", D10 P0)
   if ($('#herosingle')) $('#herosingle').onchange = e => { u.hero = e.target.checked ? { single: true } : null; scheduleCheck(); };   // separate AI "d8"
   wireLook(u);   // look from the game's parts (separate AI)
   wireCard(u);   // unit card (separate AI)
@@ -552,6 +554,7 @@ function wireArt(u) {
   if (!$('#arton')) return;
   $('#arton').onchange = e => { u.art = e.target.checked ? { folder: '', mode: 'whole', skin: [] } : null; u._artInfo = null;
     if (u.art && isGeneralUnit(u)) u.art.wearer = 'general';   // a general's unit: the general wears it (separate AI "d8")
+    crewOnArt(u);   // a chariot's crew wear it, or go back to CA's (separate AI "chariot", D10 P0)
     renderEditor(); scheduleCheck(); };
   if (!$('#artdir')) return;
   if ($('#artwearer')) $('#artwearer').onchange = e => { u.art.wearer = e.target.value; scheduleCheck(); };   // separate AI "d8"
@@ -568,6 +571,117 @@ function wireArt(u) {
     if (e.target.id === 'artdecals') { u.art.decals = e.target.checked; scheduleCheck(); return; }
     const s = e.target.dataset && e.target.dataset.skin; if (!s) return;
     u.art.skin = (u.art.skin || []).filter(x => x !== s); if (e.target.checked) u.art.skin.push(s); scheduleCheck(); };
+}
+
+// ---------------- chariot and crew (roadmap D10 M0/P0; added by a separate AI, builder "chariot", see unit_chariot.py) ----------------
+// M0: what the copied chariot (or horseman) unit is made of, read from the game's tables; P0: each crew role wears CA's
+// look, the model of section 7, or a folder of its own. The chariot, horses and the crew's animations stay CA's.
+const CHAR = {}, CREWINFO = {};
+let charLoading = false;
+async function ensureChariot(u) {
+  if (charLoading || CHAR[u.clone_from]) return;
+  charLoading = true;
+  try { CHAR[u.clone_from] = await api('/api/chariot?key=' + encodeURIComponent(u.clone_from)); }
+  catch (e) { CHAR[u.clone_from] = { error: e.message }; }
+  finally { charLoading = false; }
+  renderEditor();
+}
+const crewOf = u => { const d = CHAR[u.clone_from]; return d && d.kind === 'chariot' && !d.general ? d.roles || [] : []; };
+const crewChoice = (u, r) => { const c = (u.crew || {})[r.personality]; return !c || c === 'ca' ? 'ca' : c === 'unit' ? 'unit' : 'folder'; };
+function crewOnArt(u) {   // section 7 ticked on: every crew role wears it; ticked off: roles wearing it go back to CA's
+  const roles = crewOf(u); if (!roles.length) return;
+  u.crew = u.crew || {};
+  roles.forEach(r => { if (u.art && !u.crew[r.personality]) u.crew[r.personality] = 'unit';
+    if (!u.art && u.crew[r.personality] === 'unit') delete u.crew[r.personality]; });
+}
+const roleName = r => esc(r.label) + (r.weapon ? ` (${esc(r.weapon)})` : '');
+function crewFolderHtml(u, r) {
+  const a = u.crew[r.personality], k = esc(r.personality), info = CREWINFO[u.key + '|' + r.personality];
+  const lib = LIB && LIB.units.length ? `<div class="row"><label>From the library</label><select data-crewlib="${k}" style="flex:1">
+      <option value="">${LIB.units.some(e => sameDir(e.folder, a.folder)) ? '' : 'pick one…'}</option>${LIB.units.map(e =>
+      `<option value="${esc(e.folder)}" ${sameDir(e.folder, a.folder) ? 'selected' : ''}>${esc(e.name)} (${esc(e.what)})</option>`).join('')}</select></div>` : '';
+  if (!LIB) setTimeout(() => loadLib(), 0);
+  return `<div style="margin-left:20px">
+    <div class="row"><label>Art folder</label><input type="text" data-crewdir="${k}" value="${esc(a.folder || '')}" placeholder="C:\\TWTest\\my_driver" style="flex:1">
+      <button data-crewcheck="${k}">Check folder</button></div>${lib}
+    <div class="row"><label>The model is</label><select data-crewmode="${k}">
+      <option value="whole" ${a.mode !== 'armour' && a.mode !== 'parts' ? 'selected' : ''}>the whole crewman</option>
+      <option value="armour" ${a.mode === 'armour' ? 'selected' : ''}>armour only</option>
+      <option value="parts" ${a.mode === 'parts' ? 'selected' : ''}>parts, with versions</option></select></div>
+    <div data-crewinfo="${k}">${info ? crewInfoHtml(info, a, k) : ''}</div></div>`;
+}
+const crewInfoHtml = (i, a, k) => i.error ? `<div class="msg bad">${esc(i.error)}</div>` :
+  `<div class="msg ${i.warnings.length ? 'warn' : 'good'}">${i.parts_mode ? `Parts list: ${esc(i.manifest)} · ${i.models.length} part model(s)`
+    : `Model: ${esc(i.model)} · ${i.lods} LODs · ${(i.tris || []).map(t => t.toLocaleString()).join(' / ')} triangles`}${i.warnings.map(w => `<br>${esc(w)}`).join('')}</div>
+  <div class="checks" style="margin-top:6px">${i.texture_sets.map(s => `<label><input type="checkbox" data-crewskin="${k}" data-set="${esc(s)}"
+    ${(a.skin || []).includes(s) ? 'checked' : ''}> ${esc(s)} is skin</label>`).join('')}</div>`;
+function chariotHtml(u) {
+  const s = srcInfo[u.clone_from];
+  if (!s || !s.mounted) return '';
+  const d = CHAR[u.clone_from];
+  const head = `<section><h3>${d && d.kind === 'cavalry' ? 'Rider and horse' : 'Chariot and crew'}</h3>`;
+  if (!d) { setTimeout(() => ensureChariot(u), 0); return head + '<div class="hint">Reading the chariot and its crew from the game…</div></section>'; }
+  if (d.error) return head + `<div class="msg warn">${esc(d.error)}</div></section>`;
+  const h = d.horse, warns = (d.warnings || []).map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
+  const beast = h && !/horse/.test(h.key) ? 'animal' : 'horse';   // the sea peoples' chariot is pulled by oxen
+  const horse = h ? `${h.per} ${beast}${h.per === 1 ? '' : 's'} (${esc(h.key)}: CA's ${esc(h.animations || '?')} animations, look ${esc(h.look || '?')})` : '';
+  if (d.kind === 'cavalry') return head + `<div>Rider: the unit's own figure, CA's <code>${esc(d.rider.animations)}</code> animations, look <code>${esc(d.rider.look)}</code>.</div>
+      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${warns}
+      <div class="${u.art ? 'msg bad' : 'hint'}">Horsemen with your own model come after chariots: building refuses section 7 on this unit for now.</div></section>`;
+  if (d.kind !== 'chariot') return '';
+  const c = d.chariot;
+  const roles = (d.roles || []).map(r => {
+    const ch = crewChoice(u, r), k = esc(r.personality);
+    const look = r.look_read ? ` (wears ${r.worn.map(esc).join(', ') || 'nothing'}; holds ${r.held.map(esc).join(', ') || 'nothing'})` : '';
+    return `<div style="margin:8px 0"><b>${roleName(r)}</b>: moves with CA's <code>${esc(r.animations)}</code> animations${r.skeleton ? ' on ' + esc(r.skeleton) : ''};
+      looks like <code>${esc(r.look)}</code>${look}; stands at ${esc(r.attach || 'the chariot\'s crew place')}.
+      ${d.general ? '' : `<div class="row"><label>Look</label><select data-crew="${k}">
+        <option value="ca" ${ch === 'ca' ? 'selected' : ''}>CA's</option>
+        <option value="unit" ${ch === 'unit' ? 'selected' : ''} ${u.art ? '' : 'disabled'}>your model (section 7)${u.art ? '' : ' – turn section 7 on'}</option>
+        <option value="folder" ${ch === 'folder' ? 'selected' : ''}>a folder of its own…</option></select></div>
+      ${ch === 'folder' ? crewFolderHtml(u, r) : ''}`}</div>`; }).join('');
+  const o = d.others, g = d.general_figure;
+  return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
+      Your own chariot or ${beast}s come later.</div>
+    <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
+    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)}). A general's crew keep CA's looks for now.</div>` : ''}
+    ${roles}
+    ${o ? `<div>The other ${o.count} on each chariot are the unit's own figure: CA's <code>${esc(o.animations)}</code> animations, look <code>${esc(o.look)}</code>${u.art ? ' (your model, section 7)' : ''}.</div>` : ''}
+    ${warns}
+    <div class="hint">A crew role that wears your model gets its own copy of CA's role under this unit's key, keeping what he holds (bow, whip,
+      spear, shield, quiver); CA's own units don't change. The chariot, the horses and the crew's animations stay CA's. Not yet tested in game.</div></section>`;
+}
+function wireChariot(u) {
+  const box = k => document.querySelector(`[data-crewinfo="${CSS.escape(k)}"]`);
+  document.querySelectorAll('[data-crew]').forEach(sel => sel.onchange = e => {
+    const k = sel.dataset.crew, v = e.target.value; u.crew = u.crew || {};
+    if (v === 'ca') delete u.crew[k]; else if (v === 'unit') u.crew[k] = 'unit'; else u.crew[k] = { folder: '', mode: 'whole', skin: [] };
+    delete CREWINFO[u.key + '|' + k]; renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewdir]').forEach(inp => inp.oninput = e => {
+    const k = inp.dataset.crewdir; u.crew[k].folder = e.target.value; delete CREWINFO[u.key + '|' + k];
+    if (box(k)) box(k).innerHTML = ''; scheduleCheck(); });
+  document.querySelectorAll('[data-crewmode]').forEach(sel => sel.onchange = e => {
+    const k = sel.dataset.crewmode; u.crew[k].mode = e.target.value; if (e.target.value === 'parts') delete u.crew[k].skin;
+    delete CREWINFO[u.key + '|' + k]; renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewlib]').forEach(sel => sel.onchange = () => {
+    const k = sel.dataset.crewlib, f = sel.value; if (!f) return;
+    const e = LIB.units.find(x => x.folder === f) || {}; u.crew[k].folder = f;
+    if (e.mode === 'parts') { u.crew[k].mode = 'parts'; delete u.crew[k].skin; } else if (u.crew[k].mode === 'parts') u.crew[k].mode = 'whole';
+    delete CREWINFO[u.key + '|' + k]; renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewcheck]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.crewcheck, a = u.crew[k]; box(k).innerHTML = '<div class="hint">Reading the folder…</div>';
+    let i;
+    try { i = await api('/api/art/check', { art: a, clone_from: u.clone_from });
+      if (i.parts_mode && !Array.isArray(a.skin)) a.skin = [...i.skin_default];
+      a.skin = (a.skin || []).filter(s => i.texture_sets.includes(s)); }
+    catch (e) { i = { error: e.message }; }
+    CREWINFO[u.key + '|' + k] = i; if (box(k)) box(k).innerHTML = crewInfoHtml(i, a, k); wireCrewSkins(u); scheduleCheck(); });
+  wireCrewSkins(u);
+}
+function wireCrewSkins(u) {   // a role folder's "is skin" ticks (redrawn after Check folder)
+  document.querySelectorAll('[data-crewskin]').forEach(c => c.onchange = e => {
+    const k = c.dataset.crewskin; if (!u.crew || typeof u.crew[k] !== 'object') return;
+    const a = u.crew[k], s = c.dataset.set; a.skin = (a.skin || []).filter(x => x !== s); if (e.target.checked) a.skin.push(s); scheduleCheck(); });
 }
 
 // ---------------- its own animation table (added by a separate AI, see unit_anim.py) ----------------
@@ -825,6 +939,7 @@ function wireLib(u) {
     if (sel.dataset.lib === 'art') {
       const e = LIB.units.find(x => x.folder === f) || {};
       u.art = u.art || { folder: '', mode: 'whole', skin: [] }; u.art.folder = f;
+      crewOnArt(u);   // a chariot's crew wear it (separate AI "chariot", D10 P0)
       if (e.mode === 'parts') { u.art.mode = 'parts'; delete u.art.skin; } else if (u.art.mode === 'parts') u.art.mode = 'whole';
       u._artInfo = null; scheduleCheck(); await renderEditor();
       if (e.ready && $('#artcheck')) $('#artcheck').click();   // read the folder at once, as Check folder does

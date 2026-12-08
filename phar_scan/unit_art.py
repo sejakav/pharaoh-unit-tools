@@ -329,9 +329,11 @@ def unit_skeleton(gdb, land_unit):
     return (row or {}).get('skeleton'), anim
 
 
-def source_variant(gdb, src_unit):
-    """(variants row, definition path) of the unit being copied."""
-    uv = [r for r in gdb.table('unit_variants')['rows'] if r.get('unit') == src_unit]
+def source_variant(gdb, src_unit, variant=None):
+    """(variants row, definition path) of the unit being copied.
+    variant: start from this variants row instead of the unit's unit_variants look (a chariot crew role's look;
+    added by a separate AI, builder "chariot", see unit_chariot.py)."""
+    uv = [{'variant': variant}] if variant else [r for r in gdb.table('unit_variants')['rows'] if r.get('unit') == src_unit]
     if not uv:
         raise uc.Problem(f'{src_unit} has no unit_variants row, so there is no model to start from')
     variants = {r['variant_name']: r for r in gdb.table('variants')['rows']}
@@ -657,7 +659,7 @@ def build_parts(gdb, files, u, rows, mod, warns, log):
         slots_ws.setdefault(m['slot'], []).append(wsmodel)
     if files.exists(vmd):
         raise uc.Problem(f'custom art: the game already has {vmd}; give the unit another key')
-    src_row, src_vmd = source_variant(gdb, u['clone_from'])
+    src_row, src_vmd = source_variant(gdb, u['clone_from'], u.get('variant_from'))   # variant_from: unit_chariot.py
     if not files.exists(src_vmd):
         raise uc.Problem(f"custom art: {u['clone_from']}'s model definition {src_vmd} is not in the game's packs")
     blank = None if art.get('decals') else f'{base}/tex/{key}_no_decal'
@@ -742,7 +744,7 @@ def build(gdb, files, u, rows, mod, warns, log):
         if files.exists(p):
             raise uc.Problem(f'custom art: the game already has {p}; give the unit another key')
 
-    src_row, src_vmd = source_variant(gdb, u['clone_from'])
+    src_row, src_vmd = source_variant(gdb, u['clone_from'], u.get('variant_from'))   # variant_from: unit_chariot.py
     if not files.exists(src_vmd):
         raise uc.Problem(f"custom art: {u['clone_from']}'s model definition {src_vmd} is not in the game's packs")
     blank = None if art.get('decals') else f'{base}/tex/{key}_no_decal'     # CA writes decal paths without .dds
