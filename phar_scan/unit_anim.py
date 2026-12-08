@@ -344,6 +344,21 @@ def _dock_to_clip(m, weapon, length=None):
     return changed
 
 
+PROJECTILE_BONES = ('be_prop_4', 'be_prop_5')   # D6: the arrow at the nock, the javelin in the throwing hand
+
+
+def _without_projectiles(weapon):
+    """Added by a separate AI (coordinator, merging D1 with D6). In a fire or aim clip the arrow or javelin must not be
+    docked in the hand for the whole clip: CA's copied timing undocks and hides it at the release (WEAPON_ON,
+    DOCK_EQPT windows), which unit_missile.fire_timing has moved onto your release. The bow, shield and other bones
+    are still docked as D1 does."""
+    ids = {int(b.rsplit('_', 1)[1]) + 1 for b in PROJECTILE_BONES}   # DOCK ids are 1-based: be_prop_N is N + 1
+    out = dict(weapon)
+    out['dock'] = {t: i for t, i in (weapon.get('dock') or {}).items() if i not in ids}
+    out['bones'] = {b: h for b, h in (weapon.get('bones') or {}).items() if b not in PROJECTILE_BONES}
+    return out
+
+
 def _weapon_mask(row_mask, weapon):
     """The row's weapon-bone mask (bit N for be_prop_N) with your clip's weapon bones added; CA's bits are kept."""
     for b in ((weapon or {}).get('bones') or {}):
@@ -410,7 +425,10 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
     fields, out = {}, {}
     for field, (path, m) in parsed.items():
         if field == 'meta' and info.get('weapon'):   # D1: dock what your clip holds, for the whole clip
-            dropped = _dock_to_clip(m, info['weapon'], our_len)
+            weapon = info['weapon']
+            if info.get('role') in ('fire', 'aim') or anim_meta.fires(m):
+                weapon = _without_projectiles(weapon)   # D6 (coordinator, merge): CA's timing hides the arrow at release
+            dropped = _dock_to_clip(m, weapon, our_len)
             if dropped:
                 notes.append(f"Animations: {stem} holds its weapon in the hand for the whole clip; {dropped} of "
                              f"{clip_name(template['anim'])}'s weapon dockings (hand-overs, back) left out")
