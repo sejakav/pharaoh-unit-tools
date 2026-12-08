@@ -474,6 +474,42 @@ def real():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def editor_hooks():
+    """The editor's own methods (Data.chariot, horse_anim_autofill, horse_parts) on a fake self."""
+    if not tr.have(uanim.TABLES):
+        return
+    import threading
+    try:
+        import editor
+    except Exception as e:   # the editor needs its own folder layout; say so rather than fail
+        print(f'[SKIP] editor hooks: editor.py did not import here ({type(e).__name__}: {e})')
+        return
+    tables = uanim.Tables(tr.Disk())
+
+    class Fake:
+        gdb, files, lock = game(), th.horse_files(), threading.Lock()
+
+        def _anim_tables(self):
+            return tables
+    f = Fake()
+    d = editor.Data.chariot(f, HORSE)
+    check('editor: the chariot/rider read-out carries the Horse clips choice', (d['horse'].get('clips') or {}).get('can'),
+          str(d['horse'].get('clips')))
+    folder = own_folder({'proud_walk.anim': (gait(27, 1.3), 'walk')})
+    try:
+        r = editor.Data.horse_anim_autofill(f, HORSE, folder)
+        check('editor: Use my clips for the horses (/api/horse/anim/autofill)', r['table'] == 'hr1_warhorse'
+              and set(r['slots']) == {'42', '1609'}, str(r))
+        try:
+            editor.Data.horse_anim_autofill(f, FOOT, folder)
+            p = None
+        except uc.Problem as e:
+            p = str(e)
+        check('editor: a foot unit is refused in plain words', p and 'has no horses' in p, p)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def urider_slots():
     import unit_rider
     return unit_rider.RIDER_SLOTS
@@ -481,6 +517,7 @@ def urider_slots():
 
 if __name__ == '__main__':
     main()
+    editor_hooks()
     real()
     print(f'{sum(RESULTS)} of {len(RESULTS)} passed')
     sys.exit(0 if all(RESULTS) else 1)

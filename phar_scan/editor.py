@@ -28,6 +28,7 @@ import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separat
 import unit_chariot_body as ucbody   # D10 P3 your own chariot body (separate AI, builder "chariotbody")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
+import unit_horse_anim as uhanim   # D10 P3 P1 your own horse clips (separate AI, builder "horseanim")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
 import base64
 
@@ -1599,6 +1600,9 @@ class Data:
                         entry, frgs, own = ganim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, warns)
                         if entry:
                             anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
+                    if uhanim.wanted(u):   # the horses' own clips (separate AI, builder horseanim, unit_horse_anim.py): after the rider's table
+                        for entry, frgs, own in uhanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, anim_entries):
+                            anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
                         a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
                         warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
@@ -2188,7 +2192,11 @@ class Data:
                             anim_warns=self.a7_by_unit.get(u.get('key')))
 
     def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
-        return uhorse.add_to(self.gdb, self.files, uchar.describe(self.gdb, self.files, key))   # + Horses choice (separate AI "horse", D10 P3)
+        d = uhorse.add_to(self.gdb, self.files, uchar.describe(self.gdb, self.files, key))   # + Horses choice (separate AI "horse", D10 P3)
+        try:   # + Horse clips choice (separate AI "horseanim", D10 P3 P1); the page works without it
+            return uhanim.add_to(self.gdb, self._anim_tables(), d)
+        except uc.Problem:
+            return d
 
     # ---- D10 P3 your own horses (separate AI, builder "horse", unit_horse.py) ----
     def horse_check(self, folder):
@@ -2201,7 +2209,26 @@ class Data:
         unit = body.get('unit') or ''
         folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'ca_parts', f'{unit}_horse')
         with self.lock:
-            return uhorse.copy_for_blender(self.gdb, self.files, unit, folder)
+            out = uhorse.copy_for_blender(self.gdb, self.files, unit, folder)
+            try:   # a few of CA's horse clips too, for Import CA Horse Clip (separate AI "horseanim", D10 P3 P1)
+                out.update(uhanim.copy_clips(self.gdb, self.files, self._anim_tables(), unit, folder))
+            except uc.Problem as exc:
+                out['clip_notes'] = [str(exc)]
+            return out
+
+    def horse_anim_autofill(self, unit, folder):
+        """The horses' actions filled from your clips (separate AI "horseanim", D10 P3 P1): {slots, lines, table}."""
+        with self.lock:
+            tables = self._anim_tables()
+            mount = uhanim._source_mount(self.gdb, {'clone_from': unit}).get('mount')
+            if not mount:
+                raise uc.Problem(f'horse clips: {unit} has no horses (copy a horsemen or chariot unit)')
+            d = uhanim.add_to(self.gdb, tables, {'horse': {'key': mount}})
+            c = d['horse'].get('clips') or {}
+            if not c.get('can'):
+                raise uc.Problem(f"horse clips: {c.get('why') or 'this unit has no horses'}")
+            slots, lines = uhanim.autofill(tables, c['table'].lower(), uanim.own_clips(folder)['clips'])
+        return {'slots': slots, 'lines': lines, 'table': c['table']}
 
     def chariot_body(self, key):   # the chariot's model, skeleton and detail levels, read-only (separate AI "chariotbody", D10 P3)
         with self.lock:
@@ -2320,6 +2347,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/horse/check':   # your horse's folder (separate AI "horse", D10 P3)
                 try:
                     return self._send(200, DATA_OBJ.horse_check(q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
+            if u.path == '/api/horse/anim/autofill':   # the horses' own clips (separate AI "horseanim", D10 P3 P1)
+                try:
+                    return self._send(200, DATA_OBJ.horse_anim_autofill(q.get('unit', ''), q.get('dir', '')))
                 except uc.Problem as exc:
                     return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/chariot/body':   # the chariot's body read-out (separate AI "chariotbody", D10 P3)

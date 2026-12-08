@@ -396,6 +396,28 @@ own rider clips. A rider's clip is not a foot clip: in CA's rider clips the root
   and weapon bones unchanged against the body, clips.json). The editor's side: `py test_rider.py` in phar_scan.
 - Not yet tested in game. Your own horses, and clips for the horse, are not part of this.
 
+## Horse clips of your own (added by a separate AI, builder "horseanim", roadmap D10 P3 part P1)
+
+Mixamo has no horses, so a horse clip starts from one of CA's (or from another four-legged rig). On the horse rig
+(**Add Pharaoh Horse Rig**), panel 2 shows two more buttons under **Who moves**, which now also offers **Horse**:
+
+- **Import CA Horse Clip**: one of CA's horse clips (the unit editor's **Copy CA's horse for Blender** now also copies
+  one per role into its `clips` folder) becomes an action on the horse rig, the scene's frame range is set to it and
+  Who moves becomes Horse. Edit it as any action: a prouder neck, a bigger rear.
+- **Export Pharaoh Animation** with Who moves: Horse writes a horse01 clip (99 bones, 20 fps) and lists it in
+  `clips.json` (`"skeleton": "horse01"`, its role: stand, idle, walk, trot, canter, gallop, charge, attack, jump
+  attack). An imported CA clip keeps CA's length and its root path on every frame: riders and chariots are paired
+  with it frame for frame (measured on the user's game: all 310 rider/horse clip pairs have the same frame count, and
+  all but the deaths the same path). A changed frame range is refused in plain words; so are Horse on the soldier rig,
+  another choice on the horse rig, and Batch Retarget with Horse.
+- **Retarget Quadruped Clip** (a first pass): the Source Rig's active action, from another four-legged rig, onto the
+  horse rig: the four legs are found by shape (front/hind, left/right), hips, back, neck, head and tail by shape and
+  name, each bone turns from its rest pose as its source does, the travel is scaled by hip height. It exports as Horse
+  without a CA clip behind it; the unit editor fits it to CA's length and path of each action it fills.
+- Reads CA's older version 5 clips too (CA's own trot, `hr1_trot_01`, is one). Check 41 tests it (with CA_REAL_DIR
+  pointing at CA's horse clips it round-trips up to 12 of them). The editor's side: `py test_horse_anim.py` in
+  phar_scan. Design: `docs/designs/horseanim.md`. Not yet tested in game.
+
 ## Your own chariot body (added by a separate AI, builder "chariotbody", roadmap D10 P3)
 
 Design: docs/designs/chariotbody.md. Panel 3, box **Your chariot body**. Untested in game.

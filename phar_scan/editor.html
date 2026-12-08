@@ -232,6 +232,7 @@ function spec() {
     if (u.kind !== 'change' && u.crew && Object.keys(u.crew).length) o.crew = JSON.parse(JSON.stringify(u.crew));
     if (u.kind !== 'change' && u.crew_anim && Object.keys(u.crew_anim).length) o.crew_anim = JSON.parse(JSON.stringify(u.crew_anim));
     if (u.kind !== 'change' && u.horse) o.horse = { folder: (u.horse.folder || '').trim() };
+    if (u.kind !== 'change' && u.horse_anim && Object.keys(u.horse_anim.slots || {}).length) o.horse_anim = JSON.parse(JSON.stringify(u.horse_anim));   // your horse clips (separate AI, builder "horseanim")
     if (!u.cb_same) o.custom_battle_factions = u.custom_battle_factions;
     if (u.rmode === 'choose') o.recruit = u.recruit.map(r => ({ chain: r.chain, from: Number(r.from), faction: r.faction || '' }));
     else if (u.rmode === 'none') o.recruit = [];
@@ -665,7 +666,7 @@ function chariotHtml(u) {
     const rd = d.rider, holds = rd.look_read && rd.held.length ? ` He keeps CA's ${rd.held.map(esc).join(', ')}.` : '';
     return head + `<div>Rider: the unit's own figure, CA's <code>${esc(rd.animations)}</code> animations (they sit him in the saddle and move with the horse),
         ${u.art ? `<b>wears your model (section 7)</b> in place of CA's look <code>${esc(rd.look)}</code>.${holds}` : `looks like <code>${esc(rd.look)}</code>${rd.look_read ? ` (wears ${rd.worn.map(esc).join(', ') || 'nothing'}; holds ${rd.held.map(esc).join(', ') || 'nothing'})` : ''}.`}</div>
-      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${horseHtml(u, d)}${warns}
+      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${horseHtml(u, d)}${horseClipsHtml(u, d)}${warns}
       <div class="hint">${u.art ? '' : 'Turn section 7 on to put your model on the rider. '}Your own rider clips (section 10) are seated on CA's:
         each takes the length and path of the CA rider clip it replaces (the horse's step), and CA's hips and legs in the saddle; your clip
         gives the upper body. In Blender, export them with "Clip is for: Rider". The unit card shows the rider standing (the horse isn't drawn).
@@ -685,7 +686,7 @@ function chariotHtml(u) {
       ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${crewAnimHtml(u, r)}`}</div>`; }).join('');
   const o = d.others, g = d.general_figure;
   return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
-      </div>${horseHtml(u, d)}
+      </div>${horseHtml(u, d)}${horseClipsHtml(u, d)}
     ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
     ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}. A general's crew keep CA's looks for now.</div>` : ''}
@@ -818,6 +819,7 @@ function wireChariot(u) {
   wireCrewSkins(u);
   wireCrewAnim(u);   // D10 P1 (separate AI, builder "chariot2"): a crewman's own animations
   wireHorse(u);   // D10 P3 (separate AI, builder "horse"): your own horses
+  wireHorseClips(u);   // D10 P3 P1 (separate AI, builder "horseanim"): your own horse clips
   wireChariotBody(u);   // D10 P3 (separate AI, builder "chariotbody"): your own chariot body
 }
 // ---- D10 P3 (added by a separate AI, builder "horse", see unit_horse.py): your own horses ----
@@ -829,7 +831,7 @@ function horseHtml(u, d) {
   const h = d.horse; if (!h) return '';
   const own = h.own || {}, mine = !!u.horse, a = u.horse || {}, info = HORSEINFO[u.key];
   const copied = HORSEPARTS[u.key] ? `<div class="msg ${HORSEPARTS[u.key].error ? 'bad' : 'good'}">${esc(HORSEPARTS[u.key].error ||
-      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Pharaoh Horse Rig (or Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}), then Import CA Model with parts.json.`)}</div>` : '';
+      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Pharaoh Horse Rig (or Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}), then Import CA Model with parts.json.${(HORSEPARTS[u.key].clips || []).length ? ` Also ${HORSEPARTS[u.key].clips.length} of CA's horse clips in its clips folder, for Import CA Horse Clip.` : ''}`)}</div>` : '';
   if (!own.can) return `<div class="hint">Horses: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
   const sel = `<div class="row"><label>Horses</label><select data-horse="1">
       <option value="ca" ${mine ? '' : 'selected'}>CA's (look ${esc(h.look || '?')})</option>
@@ -872,6 +874,49 @@ function wireHorse(u) {
     let r;
     try { r = await api('/api/horse/parts', { unit: u.clone_from }); } catch (e) { r = { error: e.message }; }
     HORSEPARTS[u.key] = r; renderEditor(); });
+}
+// ---- D10 P3 P1 (added by a separate AI, builder "horseanim", see unit_horse_anim.py): your own horse clips ----
+// "Horse clips: CA's / your clips" for a copied horsemen or chariot unit. Use my clips fills the horse's stand, idles,
+// walk, trot, canter, gallop, charge and attacks by role; each clip keeps the length and path of the CA clip it
+// replaces (riders and chariots are paired with them frame for frame). Spec: u.horse_anim = {clips, slots}.
+const HORSEAFILL = {};
+function horseClipsHtml(u, d) {
+  const c = d.horse && d.horse.clips; if (!c) return '';
+  if (!c.can) return `<div class="hint">Horse clips: CA's${c.why ? ' (' + esc(c.why) + ')' : ''}.</div>`;
+  const a = u.horse_anim, own = !!a;
+  const sel = `<div class="row"><label>Horse clips</label><select data-horseanim="1">
+      <option value="ca" ${own ? '' : 'selected'}>CA's (${esc(c.table)})</option>
+      <option value="own" ${own ? 'selected' : ''}>your clips…</option></select></div>`;
+  if (!own) return sel;
+  const n = Object.keys(a.slots || {}).length, lines = HORSEAFILL[u.key];
+  const lib = libPick('clips', a.clips || '').replace('data-lib="clips"', 'data-horsealib="1"');
+  return sel + `<div style="margin-left:20px">${lib}
+    <div class="row"><label title="A folder the Unit Bridge add-on wrote horse clips into (Who moves: Horse on the horse rig)">Clips</label>
+      <input type="text" data-horseadir="1" value="${esc(a.clips || '')}" placeholder="e.g. C:\\TWTest\\library\\my_horse_clips" style="flex:1">
+      <button data-horseafill="1" ${a.clips ? '' : 'disabled'} title="Puts your horse clips in the horse's actions by role: ${esc((c.roles || []).join(', '))}">Use my clips</button></div>
+    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of the horse's actions play your clips.` : 'Press Use my clips.'}</div>
+    <div class="hint">The horses get their own animation table (a copy of CA's ${esc(c.table)}). Each of your clips keeps the length and
+      path of the CA clip it replaces, because ${d.kind === 'cavalry' ? "the rider's clips are" : 'the chariot is'} paired with it frame for frame; deaths stay CA's.
+      In Blender: Copy CA's horse for Blender, Add Pharaoh Horse Rig, Import CA Horse Clip (from its clips folder), edit, Export Pharaoh Animation with Who moves: Horse.
+      Not yet tested in game.</div></div>`;
+}
+function wireHorseClips(u) {
+  const set = v => { if (v) u.horse_anim = v; else delete u.horse_anim; delete HORSEAFILL[u.key]; };
+  document.querySelectorAll('[data-horseanim]').forEach(sel => sel.onchange = e => {
+    set(e.target.value === 'own' ? { clips: '', slots: {} } : null); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-horseadir]').forEach(inp => inp.onchange = e => {
+    set({ clips: e.target.value.trim().replace(/^"|"$/g, ''), slots: {} }); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-horsealib]').forEach(sel => sel.onchange = () => {
+    if (!sel.value) return; set({ clips: sel.value, slots: {} }); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-horseafill]').forEach(b => b.onclick = async () => {
+    const a = u.horse_anim; if (!a || !a.clips) return;
+    let res;
+    try { res = await api(`/api/horse/anim/autofill?unit=${encodeURIComponent(u.clone_from)}&dir=${encodeURIComponent(a.clips)}`); }
+    catch (e) { res = { error: e.message }; }
+    if (res.error) { HORSEAFILL[u.key] = [res.error]; renderEditor(); return; }
+    a.slots = res.slots;
+    HORSEAFILL[u.key] = res.lines.length ? res.lines : ['None of your clips is a horse clip with a role the horse has.'];
+    renderEditor(); scheduleCheck(); });
 }
 function wireCrewSkins(u) {   // a role folder's "is skin" ticks (redrawn after Check folder)
   document.querySelectorAll('[data-crewskin]').forEach(c => c.onchange = e => {
