@@ -2002,6 +2002,13 @@ class Data:
                 raise uc.Problem(f"animations: {key}'s table {table or '(none)'} is not in the game's animation tables")
             return {'table': table, 'skeleton': t.entries[table]['skeleton'], 'actions': t.actions(table)}
 
+    def anim_autofill(self, key, folder):
+        """Your clips to the copied unit's actions by role (separate AI, roadmap A1): {slots, lines}."""
+        base = self.anim_unit(key)
+        with self.lock:
+            slots, lines = uanim.autofill(self._anim_tables(), base['table'], uanim.own_clips(folder)['clips'])
+        return {'slots': slots, 'lines': lines}
+
     def anim_clips(self, folder):
         """The unit's own clips in a folder the Unit Bridge add-on wrote (separate AI, step B1)."""
         return uanim.own_clips(folder)
@@ -2114,6 +2121,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
             if u.path == '/api/anim/unit':   # a unit's own animation table (separate AI)
                 return self._send(200, DATA_OBJ.anim_unit(q['key']))
+            if u.path == '/api/anim/autofill':   # your clips to the unit's actions by role (separate AI)
+                try:
+                    return self._send(200, DATA_OBJ.anim_autofill(q['key'], q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': str(exc)})
             if u.path == '/api/anim/clips':   # your own clips from Blender (separate AI)
                 try:
                     return self._send(200, DATA_OBJ.anim_clips(q.get('dir', '')))

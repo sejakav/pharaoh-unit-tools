@@ -26,6 +26,7 @@ man_animation pointing at it. Nothing of CA's is replaced. Whether Pharaoh reads
 the first in-game test answers.
 """
 import json
+import math
 import os
 import re
 import struct
@@ -316,6 +317,18 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
                              f"{template['skeleton']}")
         game_dir = f"animations/battle/{template['skeleton']}/{key}"
         game_path = f"{game_dir}/{re.sub(r'[^a-z0-9_.]', '_', name.lower())}"
+        role = (infos.get(name) or {}).get('role')
+        if files is not None and role in ('walk', 'run') and files.exists(template['anim']):   # A1: CA's pace
+            ours_m, ours_s = _travel(data)
+            ca_m, ca_s = _travel(files.read(template['anim']))
+            if ours_m > 0.2 and ours_s > 0 and ca_m > 0.2 and ca_s > 0:
+                ours_v, ca_v = ours_m / ours_s, ca_m / ca_s
+                if abs(ours_v / ca_v - 1) > SPEED_TOLERANCE:
+                    data = retimed(data, ours_m / ca_v)
+                    game_path = game_path[:-5] + f'_slot{slot}.anim'
+                    (log if log is not None else {}).setdefault('notes', []).append(
+                        f"Animations: {name[:-5]} in slot {slot} played at {ca_v:.2f} m/s like CA's "
+                        f"{clip_name(template['anim'])} (it travels {ours_v:.2f} m/s as made)")
         out[game_path] = data
         row = dict(template, anim=game_path)
         if files is not None:
@@ -325,6 +338,120 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
             out.update(got)
         rows.append(row)
     return rows, out
+
+
+# ---------------------------------------------------------------- your clips fill the table (roadmap A1, v0.7.0)
+
+SPECIAL = ('moving', 'jump', 'projectile', 'burning', 'land', 'walk_death', 'run_death', 'sandstorm', 'dramatic',
+           'flag', 'shield', 'react', 'shattered')
+FALL_TO_DEATH = {'back': 'front', 'forward': 'back', 'left': 'right', 'right': 'left'}   # hit from the front: falls back
+
+
+def _plain(a, word):
+    """The action is plainly `word`: its label is the word (or a 'small'/'slow' variant) and none of its CA clips is a
+    special kind (moving, jumping, burning, hit by a missile...)."""
+    if not a['clips'] or any(x in a['clips'][0].lower() for x in SPECIAL):   # CA's main clip for the action
+        return False
+    return a['label'] in (word, f'{word} slow', f'small {word}')
+
+
+def autofill(tables, base_key, clips):
+    """Your clips (clips.json entries) to the copied unit's actions by role: {slot: spec}, plus plain lines for the
+    page. Stand, walk, run, charge and attack replace CA's in every plain action of that kind; deaths go to the death
+    actions on the side they fall from (a fall backwards = hit from the front)."""
+    acts = tables.actions(base_key)
+    by_role = {}
+    for c in clips:
+        if c.get('role'):
+            by_role.setdefault(c['role'], []).append(c)
+    slots, lines = {}, []
+    for role, title in (('stand', 'Standing'), ('walk', 'Walking'), ('run', 'Running'), ('charge', 'Charging'),
+                        ('attack', 'Attacking')):
+        mine = by_role.get(role, [])
+        if not mine:
+            continue
+        hit = [a for a in acts if _plain(a, role)]
+        for a in hit:
+            slots[str(a['slot'])] = {'own': [c['file'] for c in mine], 'mode': 'replace'}
+        if hit:
+            lines.append(f"{title}: your {', '.join(c['name'] for c in mine)} instead of CA's clips in "
+                         f"{len(hit)} action{'s' if len(hit) > 1 else ''}")
+    for c in by_role.get('death', []):
+        side = FALL_TO_DEATH.get(c.get('fall') or '')
+        if not side:
+            lines.append(f"Deaths: {c['name']} doesn't fall clearly one way, so it was left out")
+            continue
+        hit = [a for a in acts if a['label'] in (f'death {side}', f'small death {side}')
+               and a['clips'] and not any(x in a['clips'][0].lower() for x in SPECIAL)]
+        for a in hit:
+            spec = slots.setdefault(str(a['slot']), {'own': [], 'mode': 'replace'})
+            spec['own'].append(c['file'])
+        if hit:
+            lines.append(f"Deaths: {c['name']} (falls {c['fall']}) in the {len(hit)} 'hit from the {side}' death actions")
+    return slots, lines
+
+
+# ---------------------------------------------------------------- walk and run at CA's pace (roadmap A1, v0.7.0)
+
+SPEED_TOLERANCE = 0.03
+
+
+def _travel(data):
+    """(metres along the ground, seconds) of a clip's root."""
+    import tw_anim
+    a = tw_anim.read(data)
+    fr = list(tw_anim.frames(a))
+    if len(fr) < 2 or a['bones'][0][0] != 'animroot':
+        return 0.0, 0.0
+    t0, t1 = fr[0][0][0], fr[-1][0][0]
+    return math.hypot(t1[0] - t0[0], t1[2] - t0[2]), (len(fr) - 1) / a['fps']
+
+
+def _write_anim(skeleton, bones, frames, fps):
+    """A version 7 .anim with every bone in every frame (the Unit Bridge add-on's layout)."""
+    nb = len(bones)
+    out = [struct.pack('<IIf', 7, 1, float(fps)), _wstr(skeleton), struct.pack('<I', 0),
+           struct.pack('<f', (len(frames) - 1) / fps), struct.pack('<I', nb)]
+    for name, parent in bones:
+        out += [_wstr(name), struct.pack('<i', parent)]
+    out += [struct.pack(f'<{nb}i', *range(nb)), struct.pack(f'<{nb}i', *range(nb)), struct.pack('<II', 0, 0),
+            struct.pack('<iii', nb, nb, len(frames))]
+    for fr in frames:
+        out.append(struct.pack(f'<{3 * nb}f', *[c for i in range(nb) for c in fr[i][0]]))
+        qs = []
+        for i in range(nb):
+            q = fr[i][1]
+            n = math.sqrt(sum(c * c for c in q)) or 1.0
+            qs += [int(round(max(-1.0, min(1.0, c / n)) * 32767)) for c in q]
+        out.append(struct.pack(f'<{4 * nb}h', *qs))
+    return b''.join(out)
+
+
+def _nlerp(a, b, t):
+    if sum(x * y for x, y in zip(a, b)) < 0:
+        b = tuple(-x for x in b)
+    q = tuple(x + (y - x) * t for x, y in zip(a, b))
+    n = math.sqrt(sum(c * c for c in q)) or 1.0
+    return tuple(c / n for c in q)
+
+
+def retimed(data, seconds):
+    """The clip played over `seconds` instead of its own length, at its own frame rate (linear in time; a loop stays
+    a loop, since its first and last frames stay where they are)."""
+    import tw_anim
+    a = tw_anim.read(data)
+    fr = list(tw_anim.frames(a))
+    fps = a['fps']
+    n_new = max(2, int(round(seconds * fps)) + 1)
+    nb = len(a['bones'])
+    out = []
+    for k in range(n_new):
+        x = k * (len(fr) - 1) / (n_new - 1)
+        i = min(int(x), len(fr) - 2)
+        t = x - i
+        out.append({b: (tuple(p + (q - p) * t for p, q in zip(fr[i][b][0], fr[i + 1][b][0])),
+                        _nlerp(fr[i][b][1], fr[i + 1][b][1], t)) for b in range(nb)})
+    return _write_anim(a['skeleton'], a['bones'], out, fps)
 
 
 def changes(u):

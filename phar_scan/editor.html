@@ -590,7 +590,9 @@ function animHtml(u) {
       <input id="aclips" style="flex:1" placeholder="e.g. C:\\TWTest\\output_pharaoh\\anims\\pharaoh" value="${esc(folder)}">
       <button id="aclipsload">Load</button></div>
     ${!folder ? '' : !od ? '<div class="hint">Reading your clips…</div>' : od.error ? `<div class="hint">${esc(od.error)}</div>`
-      : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>`}`;
+      : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>
+        <div class="row"><label></label><button id="aautofill" title="Puts each of your clips in every action of its kind: standing, walking, running, attacking, and deaths on the side they fall from. Walks and runs are played at CA's pace.">Use my clips</button>
+          <span class="hint" style="flex:1">${u._afill ? u._afill.map(esc).join('<br>') : 'fills the actions below by what each clip is'}</span></div>`}`;
   return head + `<div class="hint">Plays ${esc(base.table)}'s animations (on ${esc(base.skeleton)}). Change an action to play your
       own clips, or another of the game's tables' clips, instead or as extra choices. The unit then gets an animation table of
       its own, in the mod's own file; the game's tables are not changed.</div>${ownLine}${cats}
@@ -629,6 +631,15 @@ function wireAnim(u) {
       catch (e) { ASRC[k] = { error: e.message }; } renderEditor(); } });
   if ($('#ause')) $('#ause').onclick = () => { const o = $('#asrc').selectedOptions[0], v = $('#asrc').value;
     set(u._aslot, v.startsWith('own:') ? { own: [v.slice(4)], mode: $('#amode').value } : { from: v, mode: $('#amode').value, count: +o.dataset.n }); };
+  if ($('#aautofill')) $('#aautofill').onclick = async () => {   // roadmap A1 (separate AI)
+    const f = u.anim && u.anim.clips;
+    let r;
+    try { r = await api(`/api/anim/autofill?key=${encodeURIComponent(u.clone_from)}&dir=${encodeURIComponent(f)}`); }
+    catch (e) { r = { error: e.message }; }
+    if (r.error) { u._afill = [r.error]; renderEditor(); return; }
+    u.anim.slots = Object.assign(u.anim.slots || {}, r.slots);
+    u._afill = r.lines.length ? r.lines : ['None of your clips has a role this unit has actions for.'];
+    renderEditor(); scheduleCheck(); };
   if ($('#aclipsload')) $('#aclipsload').onclick = () => { const f = $('#aclips').value.trim().replace(/^"|"$/g, '');
     u.anim = u.anim || { slots: {} }; u.anim.slots = u.anim.slots || {};
     if (f) u.anim.clips = f; else delete u.anim.clips;
@@ -3149,7 +3160,7 @@ function scheduleCheck() { followKeys(); clearTimeout(timer); timer = setTimeout
 const HIST_PARTS = { mod: 'the mod name', units: 'units', items: 'items', techs: 'technologies', loads: 'loading screens', facs: 'factions', bnds: 'effect bundles',
   camp: 'the campaign start', areas: 'local areas', blds: 'buildings', gens: 'general types', evs: 'events', deis: 'deities',
   drules: 'deity rules', legs: 'ancient legacies', courts: 'the court' };
-const UI_ONLY = new Set(['_q', '_rq', '_rk', '_ruq', '_uq', '_eq', '_fq', '_k', '_cat', '_open', '_box', '_artInfo', '_cq', '_cimg', '_crop', '_rid', '_lopen', '_lq', '_lprev', '_lsoldier', '_aopen', '_aslot']);   // search boxes, open branches: not changes
+const UI_ONLY = new Set(['_q', '_rq', '_rk', '_ruq', '_uq', '_eq', '_fq', '_k', '_cat', '_open', '_box', '_artInfo', '_cq', '_cimg', '_crop', '_rid', '_lopen', '_lq', '_lprev', '_lsoldier', '_aopen', '_aslot', '_afill']);   // search boxes, open branches: not changes
 const noUi = (k, v) => UI_ONLY.has(k) ? undefined : v;
 const hist = { undo: [], redo: [], last: null, timer: null, busy: 0, dirty: false, selBefore: null };
 function histParts() {
