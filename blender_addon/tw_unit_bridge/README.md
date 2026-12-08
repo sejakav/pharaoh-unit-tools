@@ -42,6 +42,34 @@ TheAssetEditor through its glTF importer.
   the scene has no marker, one is made from the **Game Skeleton** field. Leave that field blank to have
   AssetEditor build a new skeleton instead.
 
+## One library folder, and installing with Setup.bat (added by a separate AI, roadmap A3 and A11)
+
+**Save in Library** (under **Output Folder**, on by default) saves each unit and each set of clips in a folder of its
+own in one library, where the unit editor lists them: sections 7 and 10 then offer a list instead of a typed path.
+
+| Export | Goes to |
+|---|---|
+| Export Pharaoh Unit (whole, armour only or parts), Textures Only, Check Detail Levels | `library/<Export Name>/` |
+| Export Pharaoh Animation, and Batch Retarget's `.anim` files and `clips.json` | `library/<Clip Set Name>/` |
+
+The library is `<Output Folder>/library`, or the **Library Folder** in the add-on's preferences (Edit, Preferences,
+Add-ons, Total War Unit Bridge). **Clip Set Name** (2. Animation) left empty uses the **Mixamo Clips Folder**'s name,
+else `my_clips`. Batch Retarget's `.glb` files for AssetEditor stay in `<Output Folder>/anims`. With **Save in
+Library** off everything goes where it did before: `<Output Folder>/textures` and `<Output Folder>/anims/pharaoh`.
+
+Each export into the library is recorded in `phar_scan/out/library.json` (the newest library first, up to 8), which
+is how the editor finds it. That needs the **Unit Editor Folder** preference (the `phar_scan` folder in the game
+folder); `Setup.bat` fills it in. Without it the editor's "Library folder…" button sets the same thing by hand.
+
+**Installing:** double-click `phar_scan\Setup.bat` (close Blender first). It finds Blender (its installer's
+registry entries, the program that opens `.blend` files, Program Files, Steam), installs or updates this add-on in it
+from `blender_addon\tw_unit_bridge` next to `phar_scan`, enables it and sets the Unit Editor Folder. Running it again
+updates or reinstalls; it never changes the game's own files. Installing by hand (Install from Disk) still works.
+
+Check 25 of the check kit covers it: a clip, a unit in parts and a Batch Retarget written into the library,
+`library.json` written, and the old folders with Save in Library off. Checks 1 to 24 switch it off and test the
+old folders.
+
 ## No AssetEditor rig needed, and the kilt moves (added by a separate AI, v0.7.0)
 
 - **Add Pharaoh Rig** (panel 1, shown when no Target Rig is set) builds Pharaoh's soldier skeleton (humanoid01s)

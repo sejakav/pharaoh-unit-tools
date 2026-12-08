@@ -56,9 +56,12 @@ def batch_retarget_folder(
     weapon_set: str = "",
     write_anims: bool = False,
     attacks_return: bool = True,
+    anim_dir: Path | None = None,
 ) -> list[dict]:
     """write_anims (v0.6.0, added by a separate AI): also write each clip as a Pharaoh .anim (humanoid01, 20 fps) to
-    <out_dir>/pharaoh, with clips.json listing them for the unit editor."""
+    <out_dir>/pharaoh, with clips.json listing them for the unit editor. anim_dir (A3, separate AI): write them there
+    instead (the library's clip set folder)."""
+    anim_dir = Path(anim_dir) if anim_dir else out_dir / "pharaoh"
     clip_files = sorted(p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
     if not clip_files:
         raise FileNotFoundError(f"No .fbx, .glb, .gltf or .bvh clips found in {input_dir}")
@@ -112,7 +115,7 @@ def batch_retarget_folder(
                     res["bones_note"] = f"{clip.name}: bones matched by shape - check the result"
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
                     act = target_arm.animation_data.action
-                    info = anim_export.export_action(context, target_arm, act, out_dir / "pharaoh" / f"{anim_export.safe(clip.stem)}.anim",
+                    info = anim_export.export_action(context, target_arm, act, anim_dir / f"{anim_export.safe(clip.stem)}.anim",
                                                     attacks_return=attacks_return,
                                                     weapon_bone=anim_export.weapon_bone_for(profile, weapon_set))   # v0.7 (D3)
                     if props_follow_hands:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor
@@ -148,5 +151,5 @@ def batch_retarget_folder(
 
     (out_dir / "batch_report.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     if write_anims:
-        anim_export.write_clips_list(out_dir / "pharaoh", [r["anim"] for r in results if r.get("anim")])
+        anim_export.write_clips_list(anim_dir, [r["anim"] for r in results if r.get("anim")])
     return results

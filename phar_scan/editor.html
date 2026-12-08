@@ -471,6 +471,7 @@ function wire(u) {
   wireLook(u);   // look from the game's parts (separate AI)
   wireCard(u);   // unit card (separate AI)
   wireAnim(u);   // its own animation table (separate AI)
+  wireLib(u);   // A3: pick from the shared library (separate AI, builder ux)
   $('#dup').onclick = () => dupUnit(cur);
   $('#del').onclick = () => { if (!confirmRemove('unit', u, u.name)) return; units.splice(cur, 1); cur = Math.min(cur, units.length - 1); renderList(); renderEditor(); scheduleCheck(); };
 }
@@ -488,6 +489,7 @@ function artHtml(u) {
     ${a ? `<div class="row" style="margin-top:8px"><label>Art folder</label>
         <input type="text" id="artdir" value="${esc(a.folder || '')}" placeholder="C:\\TWTest\\my_unit" style="flex:1">
         <button id="artcheck">Check folder</button></div>
+      ${libPick('art', a.folder)}
       <div class="row"><label>The model is</label><select id="artmode">
         <option value="whole" ${a.mode !== 'armour' ? 'selected' : ''}>the whole soldier</option>
         <option value="armour" ${a.mode === 'armour' ? 'selected' : ''}>armour only</option>
@@ -598,7 +600,7 @@ function animHtml(u) {
       <button data-acat="${esc(c)}">${open ? 'Hide' : 'Show'}</button></div>${rowsH}`;
   }).join('');
   const folder = (u.anim && u.anim.clips) || '', od = folder && OWNCLIPS[folder];
-  const ownLine = `<div class="row"><label title="A folder the Unit Bridge add-on wrote .anim files and clips.json into (Export Pharaoh Animation, or Batch Retarget with Write Pharaoh .anim Files)">Your clips</label>
+  const ownLine = libPick('clips', folder) + `<div class="row"><label title="A folder the Unit Bridge add-on wrote .anim files and clips.json into (Export Pharaoh Animation, or Batch Retarget with Write Pharaoh .anim Files)">Your clips</label>
       <input id="aclips" style="flex:1" placeholder="e.g. C:\\TWTest\\output_pharaoh\\anims\\pharaoh" value="${esc(folder)}">
       <button id="aclipsload">Load</button></div>
     ${!folder ? '' : !od ? '<div class="hint">Reading your clips…</div>' : od.error ? `<div class="hint">${esc(od.error)}</div>`
@@ -658,6 +660,59 @@ function wireAnim(u) {
     scheduleCheck(); if (f) { OWNCLIPS[f] = null; renderEditor(); loadOwnClips(f); } else renderEditor(); };
   const f = u.anim && u.anim.clips;
   if (f && !(f in OWNCLIPS)) { OWNCLIPS[f] = null; loadOwnClips(f); }
+}
+
+// ---------------- the shared library folder (roadmap A3, added by a separate AI, builder ux) ----------------
+// What the Blender add-on saved into its library (<Output Folder>\library unless set otherwise): units for section 7,
+// clip sets for section 10, picked from a list instead of typed. Typed folders keep working.
+let LIB = null, libLoading = false;
+async function loadLib(force) {
+  if (libLoading || (LIB && !force)) return;
+  libLoading = true;
+  try { LIB = await api('/api/library'); } catch (e) { LIB = { error: e.message, library: '', folders: [], units: [], clip_sets: [] }; }
+  finally { libLoading = false; }
+  renderEditor();
+}
+const sameDir = (a, b) => (a || '').replace(/[\\/]+$/, '').toLowerCase() === (b || '').replace(/[\\/]+$/, '').toLowerCase();
+function libPick(kind, cur) {
+  if (!LIB) { setTimeout(() => loadLib(), 0); return '<div class="hint">Looking in the library…</div>'; }
+  const list = kind === 'art' ? LIB.units : LIB.clip_sets, label = kind === 'art' ? 'From the library' : 'Clip sets';
+  const where = LIB.error ? esc(LIB.error) : LIB.library ? `Library: ${esc(LIB.library)}` : 'No library folder yet.';
+  const tools = `<button data-libre title="Look in the library again">↻</button>
+    <button data-libset title="Where the Blender add-on saves units and clips. ${LIB.library ? esc(LIB.library) : 'Not known yet: it is set by the first export, or here.'}">Library folder…</button>`;
+  if (!list.length) return `<div class="row"><label>${label}</label><span class="hint" style="flex:1">${kind === 'art'
+      ? 'No units in the library yet: in Blender, Export Pharaoh Unit saves each unit there.'
+      : 'No clip sets in the library yet: in Blender, Export Pharaoh Animation and Batch Retarget save clips there.'} ${where}</span>${tools}</div>`;
+  const many = LIB.folders.length > 1, mine = list.some(e => sameDir(e.folder, cur));
+  const opts = list.map(e => `<option value="${esc(e.folder)}" ${sameDir(e.folder, cur) ? 'selected' : ''}>${esc(e.name)} (${kind === 'art'
+      ? esc(e.what) : `${e.clips} clip${e.clips === 1 ? '' : 's'}`})${many ? ' · ' + esc(e.folder) : ''}</option>`).join('');
+  return `<div class="row"><label title="${where}">${label}</label><select data-lib="${kind}" style="flex:1">
+    <option value="">${mine ? '' : cur ? 'your own folder (typed below)' : 'pick one…'}</option>${opts}</select>${tools}</div>`;
+}
+window.addEventListener('focus', async () => {   // back from Blender: show what it just exported (only if it changed)
+  if (!LIB || libLoading) return;
+  try { const n = await api('/api/library'); if (JSON.stringify(n) !== JSON.stringify(LIB)) { LIB = n; renderEditor(); } } catch (e) { }
+});
+function wireLib(u) {
+  document.querySelectorAll('[data-libre]').forEach(b => b.onclick = () => loadLib(true));
+  document.querySelectorAll('[data-libset]').forEach(b => b.onclick = async () => {
+    const f = prompt('The library folder: where the Blender add-on saves units and clip sets (<Output Folder>\\library unless you set another in its preferences).', (LIB && LIB.library) || '');
+    if (f === null || !f.trim()) return;
+    try { LIB = await api('/api/library', { folder: f.trim().replace(/^"|"$/g, '') }); } catch (e) { toast(e.message); return; }
+    renderEditor(); });
+  document.querySelectorAll('[data-lib]').forEach(sel => sel.onchange = async () => {
+    const f = sel.value; if (!f) return;
+    if (sel.dataset.lib === 'art') {
+      const e = LIB.units.find(x => x.folder === f) || {};
+      u.art = u.art || { folder: '', mode: 'whole', skin: [] }; u.art.folder = f;
+      if (e.mode === 'parts') { u.art.mode = 'parts'; delete u.art.skin; } else if (u.art.mode === 'parts') u.art.mode = 'whole';
+      u._artInfo = null; scheduleCheck(); await renderEditor();
+      if (e.ready && $('#artcheck')) $('#artcheck').click();   // read the folder at once, as Check folder does
+    } else {
+      u.anim = u.anim || { slots: {} }; u.anim.slots = u.anim.slots || {}; u.anim.clips = f;
+      scheduleCheck(); OWNCLIPS[f] = null; renderEditor(); loadOwnClips(f);
+    }
+  });
 }
 
 // ---------------- unit card (added by a separate AI, see unit_card.py) ----------------

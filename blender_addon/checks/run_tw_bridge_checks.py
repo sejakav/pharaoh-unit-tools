@@ -64,6 +64,7 @@ def fresh():
         addon_utils.enable(ADDON)
     p = bpy.context.scene.tw_bridge
     p.output_dir = str(OUT)
+    p.save_to_library = False   # checks 1-24 test the classic folders (textures, anims/pharaoh); check 25 the library
     p.game = GAME or "PHARAOH"  # also picks that game's weapon set
     if BONE_MAP_JSON:
         p.custom_skeleton_map = BONE_MAP_JSON
@@ -1918,6 +1919,125 @@ def c_cape(name):
         problems.append(f"hand-keyed cape_0 moved {kept:.3f} deg (cape_1 under it swings {child:.1f} deg)")
     notes.append(f"hand-keyed cape_0 written as keyed (within {kept:.3f} deg), cape_1 under it still swings")
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+@check("25 library folder")
+def c_library(name):
+    """Added by a separate AI (roadmap A3, builder ux). With Save in Library on (the add-on's default), Export Pharaoh
+    Animation writes into library/<clip set>/ (empty Clip Set Name: my_clips), Export Pharaoh Unit as parts into
+    library/<Export Name>/, Batch Retarget's .anim files into library/<Mixamo clips folder's name>/, and each records
+    the library in <Unit Editor Folder>/out/library.json for the unit editor. Off, the old folders are used. Uses the
+    built-in rig; a stand-in phar_scan folder in OUTPUT_DIR (your own Unit Editor Folder setting is put back after)."""
+    import shutil
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    lib_ui = importlib.import_module(ADDON + ".library_ui")
+    rig = importlib.import_module(ADDON + ".core.tw_rig")
+    p = fresh()
+    prefs = lib_ui.prefs()
+    if prefs is None:
+        return log("FAIL", name, "the add-on has no preferences (Unit Editor Folder, Library Folder)")
+    folder = OUT / "library_check"
+    shutil.rmtree(folder, ignore_errors=True)
+    fake = folder / "phar_scan"
+    fake.mkdir(parents=True)
+    (fake / "editor.py").write_text("# stand-in for the unit editor's folder (check 25)\n")
+    old = (prefs.phar_scan_folder, prefs.library_folder)
+    problems, seen = [], []
+    t0 = time.time()
+    try:
+        prefs.phar_scan_folder, prefs.library_folder = str(fake), ""
+        out = folder / "output"
+        lib = out / "library"
+        p.output_dir, p.export_name, p.texture_size = str(out), "check_lib_unit", "512"
+        if p.save_to_library is not False:
+            problems.append("fresh() did not switch the library off")
+        p.save_to_library = True
+        arm = rig.build_rig(bpy.context)
+        p.target_armature = arm
+        # 1. a clip: two keys on spine_0, exported with an empty Clip Set Name
+        select_only([arm], arm)
+        bpy.ops.object.mode_set(mode="POSE")
+        pb = arm.pose.bones["spine_0"]
+        pb.rotation_mode = "XYZ"
+        for f, z in ((1, 0.0), (11, 0.3)):
+            pb.rotation_euler = (0.0, 0.0, z)
+            pb.keyframe_insert("rotation_euler", frame=f)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        arm.animation_data.action.name = "check_lib_walk_TW"
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        clips = lib / "my_clips"
+        listed = json.loads((clips / "clips.json").read_text()).get("clips", []) if (clips / "clips.json").exists() else []
+        if r != {"FINISHED"} or not (clips / "check_lib_walk.anim").exists() or "check_lib_walk.anim" not in [c.get("file") for c in listed]:
+            problems.append(f"Export Pharaoh Animation {r}: library/my_clips holds {sorted(x.name for x in clips.glob('*'))}")
+        else:
+            seen.append("library/my_clips/check_lib_walk.anim + clips.json")
+        # 2. a unit as parts: a cube on spine_0, Body version 1
+        bpy.ops.mesh.primitive_cube_add(size=0.3, location=(0.0, 0.0, 1.0))
+        cube = bpy.context.active_object
+        cube.name = "check_lib_body"
+        mat = bpy.data.materials.new("check_lib_mat")
+        mat.use_nodes = True
+        mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.6, 0.4, 0.2, 1.0)
+        cube.data.materials.append(mat)
+        vg = cube.vertex_groups.new(name=pb.name)
+        vg.add(list(range(len(cube.data.vertices))), 1.0, "REPLACE")
+        mod = cube.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
+        cube.parent = arm
+        cube.tw_part.slot, cube.tw_part.version = "Body", "1"
+        p.export_part = "PARTS"
+        select_only([cube], cube)
+        r = bpy.ops.tw_bridge.export_pharaoh_unit()
+        unit = lib / "check_lib_unit"
+        man = unit / "check_lib_unit_parts.json"
+        models = json.loads(man.read_text()).get("models", []) if man.exists() else []
+        if r != {"FINISHED"} or not models or not all((unit / m["file"]).exists() for m in models) \
+                or not all((unit / f"check_lib_unit_{k}.dds").exists() for k in ("diffuse", "specular", "normal", "mask")):
+            problems.append(f"Export Pharaoh Unit (parts) {r}: library/check_lib_unit holds {sorted(x.name for x in unit.glob('*'))}")
+        else:
+            seen.append(f"library/check_lib_unit: {len(models)} part model(s), parts list, 4 textures")
+        # 3. Batch Retarget: its .anim files go to library/<the clips folder's name>
+        clipdir = Path(MIXAMO_CLIPS_DIR) if MIXAMO_CLIPS_DIR else None
+        fbx = sorted((f for f in clipdir.iterdir() if f.suffix.lower() == ".fbx"), key=lambda f: f.stat().st_size)[:1] \
+            if clipdir and clipdir.is_dir() else []
+        if fbx:
+            one = folder / "check_set"
+            one.mkdir()
+            shutil.copy(fbx[0], one / fbx[0].name)
+            p.batch_input_dir, p.batch_write_anims, p.batch_include_mesh = str(one), True, False
+            select_only([arm], arm)
+            r = bpy.ops.tw_bridge.batch_retarget()
+            bset = lib / "check_set"
+            got = json.loads((bset / "clips.json").read_text()).get("clips", []) if (bset / "clips.json").exists() else []
+            if r != {"FINISHED"} or not got or not all((bset / c["file"]).exists() for c in got):
+                problems.append(f"Batch Retarget {r}: library/check_set holds {sorted(x.name for x in bset.glob('*'))}")
+            else:
+                seen.append(f"Batch Retarget: library/check_set with {len(got)} clip(s)")
+        else:
+            seen.append("Batch Retarget not tried (needs MIXAMO_CLIPS_DIR)")
+        # 4. the note for the unit editor
+        note = fake / "out" / "library.json"
+        j = json.loads(note.read_text()) if note.exists() else {}
+        if j.get("library") != str(lib) or j.get("known", [None])[0] != str(lib):
+            problems.append(f"library.json: {j}")
+        else:
+            seen.append("phar_scan/out/library.json names the library")
+        # 5. Save in Library off: the old places
+        p.save_to_library = False
+        select_only([cube], cube)
+        r1 = bpy.ops.tw_bridge.export_pharaoh_textures()
+        select_only([arm], arm)
+        r2 = bpy.ops.tw_bridge.export_pharaoh_anim()
+        if r1 != {"FINISHED"} or r2 != {"FINISHED"} or not (out / "textures" / "check_lib_unit_parts.json").exists() \
+                or not (out / "anims" / "pharaoh" / "check_lib_walk.anim").exists():
+            problems.append(f"Save in Library off: textures {r1}, animation {r2}, output holds {sorted(x.name for x in out.glob('*'))}")
+        else:
+            seen.append("off: textures/ and anims/pharaoh/ as before")
+    finally:
+        prefs.phar_scan_folder, prefs.library_folder = old
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(seen)
         + (f"; problems: {problems}" if problems else ""))
 
 
