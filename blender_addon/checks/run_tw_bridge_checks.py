@@ -3629,6 +3629,269 @@ def c_real_data(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+
+# ----------------------------------------------------------------------------- check 42 (added by a separate AI, chariottex)
+def _static_wreck(path, rmv2):
+    """A bone-less wreck made here in the layout measured on CA's 48 chariot wrecks (header skeleton "building",
+    material 68, static 32-byte vertices with position w 1), 2 detail levels: what "Copy chariot for Blender" copies."""
+    import numpy as np
+    dt = np.dtype([("pos", "<f2", 4), ("uv", "<f2", 2), ("uv2", "<f2", 2), ("normal", "u1", 4), ("tangent", "u1", 4),
+                   ("bitangent", "u1", 4), ("rgba", "u1", 4)])
+    m = rmv2.Model(version=7, skeleton="building")
+    for level, dist in enumerate((40.0, 900.0)):
+        v = np.zeros(6 - 3 * level, dt)
+        v["pos"][:, 0] = np.arange(len(v)) * 0.1
+        v["pos"][:, 3] = 1.0
+        p = rmv2.Part(material_type=68, shader_name=b"\0" * 12)
+        p.material = rmv2.Material(vertex_type=0, name="ca_wreck")
+        p.material.textures = [(rmv2.TEX_DIFFUSE, "warmachines/chariot/test_chariot/tex/test_chariot_01_diffuse.dds")]
+        p.raw_vertices, p.vertex_count = v.tobytes(), len(v)
+        p.indices = np.arange(len(v), dtype="<u2")
+        lod = rmv2.Lod(distance=dist, level=level, pad=b"\0\0\0")
+        lod.parts.append(p)
+        m.lods.append(lod)
+    Path(path).write_bytes(rmv2.write(m))
+
+
+@check("42 chariot body: your own textures and your own wreck")
+def c_chariot_tex_wreck(name):
+    """Added by a separate AI (round 8, builder "chariottex"; docs/designs/chariotbody.md round 8 addendum). The
+    CA-shaped chariot of check 38 with a chariot.json, a diffuse .dds and a bone-less CA-style wreck (as Copy chariot
+    for Blender now copies). Import CA Chariot remembers the wreck's format and sets My own textures off. Off: Export
+    Chariot Body writes no textures and keeps CA's paths. On: 4 BC3 .dds per material, CA's unchanged diffuse copied
+    byte for byte, every part of every detail level names its set by bare name in slots 0/1/11/3, the gloss slot kept.
+    Export Wreck (the rig posed: the chariot tipped 30 degrees): a bone-less model in CA's wreck format (header
+    "building", material 68, 32-byte static vertices with w 1, no attach points, matrix -1, each level's positions
+    around its centre = the pivot in the material's transform), at the copied wreck's 2 detail levels, moved by the
+    pose, wearing the body's textures; without a copied wreck the measured default at the chariot's 3 levels; an
+    unknown wreck vertex layout and own textures without the body's are refused. With CA_REAL_DIR: every real chariot
+    exports its own textures (CA's copied diffuse byte for byte; DDS headers as CA's: diffuse/specular DX10 sRGB BC3,
+    normal/mask DXT5) and a wreck; where CA's own wreck is found under CA_REAL_DIR (<model>_destroyed.rigid_model_v2,
+    as Copy chariot for Blender now copies it) the wreck is made from it and matches it: header, part types, detail
+    levels, texture slots, no bones, positions around each level's pivot."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    from mathutils import Euler
+    cb = importlib.import_module(ADDON + ".core.chariot_body")
+    ct = importlib.import_module(ADDON + ".core.chariot_tex")
+    cw = importlib.import_module(ADDON + ".core.chariot_wreck")
+    rmv2 = importlib.import_module(ADDON + ".core.rmv2")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    dds = importlib.import_module(ADDON + ".core.dds_bc3")
+    problems, notes, t0 = [], [], time.time()
+    p = fresh()
+    src = OUT / "check_chariot_tex_ca"
+    fx = _chariot_fixture(src, rmv2, ae.write_anim)
+    (src / "tex").mkdir(exist_ok=True)
+    px = np.zeros((64, 64, 4), np.float32)
+    px[..., 0], px[..., 3] = 0.8, 1.0
+    dds.write_dds_bc3(str(src / "tex" / "test_chariot_01_diffuse.dds"), px, srgb=True)
+    ca_diffuse = (src / "tex" / "test_chariot_01_diffuse.dds").read_bytes()
+    _static_wreck(src / "test_chariot_01_destroyed.rigid_model_v2", rmv2)
+    (src / "chariot.json").write_text(json.dumps({
+        "file": "test_chariot_01.rigid_model_v2", "tech": "tech/test_chariot_01.anim", "engine": "test_engine",
+        "model": "warmachines/chariot/test_chariot/test_chariot_01.rigid_model_v2",
+        "textures": {"warmachines/chariot/test_chariot/tex/test_chariot_01_diffuse.dds": "tex/test_chariot_01_diffuse.dds"},
+        "wreck": "warmachines/chariot/test_chariot/test_chariot_01_destroyed.rigid_model_v2",
+        "wreck_file": "test_chariot_01_destroyed.rigid_model_v2"}), encoding="utf-8")
+    r = bpy.ops.tw_bridge.import_ca_chariot(filepath=str(src / "chariot.json"))
+    rig = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+    if r != {"FINISHED"} or rig is None:
+        return log("FAIL", name, f"Import CA Chariot: {r}")
+    info = cb.rig_info(rig)
+    tpl = info.get("wreck_template") or {}
+    if rig.get(ct.ROOT_PROP) is not False or tpl.get("vertex_types") != [0] or len(tpl.get("lods", [])) != 2 \
+            or tpl.get("skeleton") != "building":
+        problems.append(f"import: own textures {rig.get(ct.ROOT_PROP)!r}, wreck template {tpl.get('vertex_types')} "
+                        f"{len(tpl.get('lods', []))} levels")
+    folder = Path(p.output_dir) / "chariot"
+    select_only([rig], rig)
+    # off: CA's textures
+    r = bpy.ops.tw_bridge.export_chariot_body(name="check_tex_off")
+    off = rmv2.read((folder / "check_tex_off.rigid_model_v2").read_bytes()) if r == {"FINISHED"} else None
+    if off is None or list(folder.glob("check_tex_off*.dds")) or \
+            not off.lods[0].parts[0].material.texture(0).startswith("warmachines/chariot/test_chariot/"):
+        problems.append(f"own textures off: {r}, dds {[f.name for f in folder.glob('check_tex_off*.dds')]}")
+    # on
+    rig[ct.ROOT_PROP] = True
+    res = cb.export_chariot(bpy.context, rig, folder / "check_tex_on.rigid_model_v2", texture_size=256)
+    on = rmv2.read((folder / "check_tex_on.rigid_model_v2").read_bytes())
+    dds_files = sorted(f.name for f in folder.glob("check_tex_on*.dds"))
+    tex = res.get("textures") or {}
+    if len(dds_files) != 4 * len(tex.get("sets", {})) or len(tex.get("sets", {})) != 2 or sorted(tex["files"]) != dds_files:
+        problems.append(f"own textures: files {dds_files}, sets {tex.get('sets')}")
+    bad = [f for f in dds_files if (folder / f).read_bytes()[:4] != b"DDS "]
+    if bad:
+        problems.append(f"not DDS: {bad}")
+    sets = set(tex.get("sets", {}).values())
+    for li, l in enumerate(on.lods):
+        for q in l.parts:
+            names = {s: q.material.texture(s) for s in (0, 1, 11, 3)}
+            pre = {n.rsplit("_", 1)[0] for n in names.values()}
+            if len(pre) != 1 or not pre <= sets or any("/" in n for n in names.values()):
+                problems.append(f"level {li + 1} {q.material.name}: textures {names}")
+    body_set = next((v for k, v in tex.get("sets", {}).items() if "part1" in k), None)
+    copied = (folder / f"{body_set}_diffuse.dds").read_bytes() if body_set else b""
+    if copied != ca_diffuse:
+        problems.append(f"CA's unchanged diffuse was not copied byte for byte ({len(copied)} vs {len(ca_diffuse)} bytes)")
+    m = rmv2.Material(textures=[(0, "a/x_diffuse.dds"), (1, "a/x_normal.dds"), (12, "a/x_gloss_map.dds")])
+    ct.point_at(m, "mine")
+    if m.textures != [(0, "mine_diffuse.dds"), (1, "mine_normal.dds"), (12, "a/x_gloss_map.dds"),
+                      (11, "mine_specular.dds"), (3, "mine_mask.dds")]:
+        problems.append(f"point_at: {m.textures}")
+    # the wreck, posed: tipped 30 degrees about the chariot's length
+    rig.data.pose_position = "POSE"
+    rig.pose.bones["root"].rotation_mode = "XYZ"
+    rig.pose.bones["root"].rotation_euler = Euler((0, math.radians(30), 0))
+    bpy.context.view_layer.update()
+    select_only([rig], rig)
+    r = bpy.ops.tw_bridge.export_chariot_wreck(name="check_tex_on")
+    wf = folder / "check_tex_on_destroyed.rigid_model_v2"
+    if r != {"FINISHED"} or not wf.is_file():
+        return log("FAIL", name, f"Export Wreck: {r}; " + "; ".join(problems))
+    w = rmv2.read(wf.read_bytes())
+    wj = json.loads((folder / "check_tex_on_destroyed.json").read_text(encoding="utf-8"))
+    if w.skeleton != "building" or [l.distance for l in w.lods] != [40.0, 900.0] or wj["format"] != "ca":
+        problems.append(f"wreck header/levels: {w.skeleton!r} {[l.distance for l in w.lods]} {wj['format']}")
+    ys = []
+    for l in w.lods:
+        for q in l.parts:
+            if q.material_type != 68 or q.material.vertex_type != 0 or q.vertices is not None \
+                    or len(q.raw_vertices) != 32 * q.vertex_count or q.material.attachments:
+                problems.append(f"wreck part {q.material.name}: type {q.material_type}/{q.material.vertex_type}, "
+                                f"{len(q.raw_vertices)} bytes for {q.vertex_count}")
+                continue
+            if any("/" in q.material.texture(s) for s in (0, 1, 11, 3)):
+                problems.append(f"wreck part {q.material.name} does not wear your textures: {q.material.texture(0)}")
+            v = np.frombuffer(q.raw_vertices, cw.STATIC_DTYPE)
+            piv = np.frombuffer(q.material.transform, "<f4")
+            if q.material.matrix_index != -1 or set(v["pos"][:, 3].astype(float)) != {1.0} \
+                    or not np.allclose(piv[3:], np.frombuffer(rmv2.Material.identity_transform(), "<f4")[3:]):
+                problems.append(f"wreck part {q.material.name}: matrix {q.material.matrix_index}, w "
+                                f"{set(v['pos'][:, 3].astype(float))}, transform {piv[:6]}")
+            ys.append((v["pos"][:, :3].astype(float), piv[:3].astype(float)))
+    for li, l in enumerate(w.lods):   # each level's positions sit around its own centre (the pivot)
+        k0 = sum(len(x.parts) for x in w.lods[:li])
+        allp = np.concatenate([a for a, _pv in ys[k0:k0 + len(l.parts)]])
+        if np.abs((allp.min(0) + allp.max(0)) / 2).max() > 0.01:
+            problems.append(f"wreck level {li + 1} not around its pivot: centre {((allp.min(0) + allp.max(0)) / 2).round(3)}")
+    pts = np.concatenate([a + pv for a, pv in ys[:len(w.lods[0].parts)]]) if ys else np.zeros((1, 3))
+    body = np.concatenate([q.vertices["pos"][:, :3].astype(float) for q in on.lods[0].parts])
+    tilt = float(np.abs((pts.max(0) - pts.min(0)) - (body.max(0) - body.min(0))).max())
+    if tilt < 0.05:
+        problems.append(f"the wreck did not follow the pose (width change {tilt:.3f} m)")
+    # guessed default, refusals
+    info2 = dict(info)
+    info2.pop("wreck_template", None)
+    rig[cb.PROP] = json.dumps(info2)
+    g = cw.export_wreck(bpy.context, rig, folder, "check_tex_on")
+    gm = rmv2.read(Path(g["path"]).read_bytes())
+    if g["format"] != "measured" or [l.distance for l in gm.lods] != [l.distance for l in fx["ca"].lods] \
+            or {q.material_type for l in gm.lods for q in l.parts} != {68} or gm.skeleton != "building":
+        problems.append(f"default wreck: {g['format']}, {gm.skeleton!r}, {[l.distance for l in gm.lods]}")
+    info3 = dict(info)
+    info3["wreck_template"] = dict(tpl, vertex_types=[4])
+    rig[cb.PROP] = json.dumps(info3)
+    try:
+        cw.export_wreck(bpy.context, rig, folder, "check_tex_on")
+        problems.append("a wreck vertex layout 4 was not refused")
+    except cw.WreckError as exc:
+        notes.append(f"layout 4 refused: '{str(exc)[:50]}...'")
+    rig[cb.PROP] = json.dumps(info)
+    try:
+        cw.export_wreck(bpy.context, rig, folder, "check_no_body")
+        problems.append("own textures without the body's json was not refused")
+    except cw.WreckError:
+        pass
+    notes.append(f"textures {dds_files[:4]}...; wreck {[q.vertex_count for l in w.lods for q in l.parts]} vertices at "
+                 f"{[l.distance for l in w.lods]} m, tilt {tilt:.2f} m; default at {[l.distance for l in gm.lods]} m")
+    # CA's real chariots (optional)
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    if real and real.is_dir():
+        done = []
+        import shutil
+        for cj0 in sorted(real.rglob("chariot.json")):
+            # CA's wreck: named in chariot.json (Copy chariot for Blender, round 8), or found anywhere under CA_REAL_DIR
+            man0 = json.loads(cj0.read_text(encoding="utf-8"))
+            mstem = Path(man0.get("file", "x")).stem
+            ca_wreck = (cj0.parent / man0["wreck_file"]) if man0.get("wreck_file") else \
+                next(iter(sorted(real.rglob(f"{mstem}_destroyed.rigid_model_v2"))), None)
+            cj = cj0
+            if ca_wreck is not None and not man0.get("wreck_file"):   # a copy of the folder with the wreck in it
+                tmpd = OUT / "check_real_tex_src" / cj0.parent.name
+                if tmpd.exists():
+                    shutil.rmtree(tmpd)
+                shutil.copytree(cj0.parent, tmpd)
+                shutil.copy(ca_wreck, tmpd / ca_wreck.name)
+                cj = tmpd / "chariot.json"
+                cj.write_text(json.dumps(dict(man0, wreck_file=ca_wreck.name)), encoding="utf-8")
+            fresh()
+            bpy.ops.tw_bridge.import_ca_chariot(filepath=str(cj))
+            rg = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+            if rg is None:
+                problems.append(f"{cj.parent.name}: import failed")
+                continue
+            rg[ct.ROOT_PROP] = True
+            out = OUT / "check_real_tex" / cj.parent.name
+            stem = cj.parent.name[:40]
+            rs = cb.export_chariot(bpy.context, rg, out / f"{stem}.rigid_model_v2", texture_size=256)
+            mm = rmv2.read((out / f"{stem}.rigid_model_v2").read_bytes())
+            ca = rmv2.read((cj.parent / man0["file"]).read_bytes())
+            gloss_ok = all(q.material.texture(12) == c.material.texture(12) for q, c in zip(mm.lods[0].parts, ca.lods[0].parts))
+            names_ok = all("/" not in q.material.texture(s) for l in mm.lods for q in l.parts for s in (0, 1, 11, 3))
+            man = json.loads(cj.read_text(encoding="utf-8"))
+            same = None
+            for gp, rel in (man.get("textures") or {}).items():
+                if gp.endswith("_diffuse.dds") and (cj.parent / rel).is_file():
+                    base = gp.rsplit("/", 1)[-1]
+                    for q, c in zip(mm.lods[0].parts, ca.lods[0].parts):
+                        if c.material.texture(0).rsplit("/", 1)[-1] == base:
+                            same = (out / q.material.texture(0)).read_bytes() == (cj.parent / rel).read_bytes()
+            heads = {}
+            for f in rs["textures"]["files"]:
+                d = (out / f).read_bytes()[:132]
+                heads[f.rsplit("_", 1)[-1]] = (d[84:88], struct.unpack_from("<I", d, 128)[0] if d[84:88] == b"DX10" else None)
+            want = {"diffuse.dds": (b"DX10", 78), "specular.dds": (b"DX10", 78), "normal.dds": (b"DXT5", None),
+                    "mask.dds": (b"DXT5", None)}
+            if any(heads.get(k) != v for k, v in want.items()):
+                problems.append(f"{cj0.parent.name}: texture formats {heads}")
+            rg.data.pose_position = "REST"
+            wr = cw.export_wreck(bpy.context, rg, out, stem)
+            wm = rmv2.read(Path(wr["path"]).read_bytes())
+            if not gloss_ok or not names_ok or same is False or not wm.lods:
+                problems.append(f"{cj0.parent.name}: gloss kept {gloss_ok}, bare names {names_ok}, CA diffuse copied "
+                                f"{same}, wreck levels {len(wm.lods)}")
+            vs = ""
+            if ca_wreck is not None:
+                cw_m = rmv2.read(ca_wreck.read_bytes())
+                diff = []
+                if wm.skeleton != cw_m.skeleton or wr["format"] != "ca":
+                    diff.append(f"header {wm.skeleton!r} vs {cw_m.skeleton!r} ({wr['format']})")
+                if [l.distance for l in wm.lods] != [l.distance for l in cw_m.lods]:
+                    diff.append(f"levels {[l.distance for l in wm.lods]} vs {[l.distance for l in cw_m.lods]}")
+                types = lambda mm: {(q.material_type, q.material.vertex_type, q.material.matrix_index,
+                                     len(q.material.attachments), bytes(q.shader_name)) for l in mm.lods for q in l.parts}
+                if types(wm) != types(cw_m):
+                    diff.append(f"parts {types(wm)} vs {types(cw_m)}")
+                if any(len(q.raw_vertices) != 32 * q.vertex_count for l in wm.lods for q in l.parts):
+                    diff.append("vertex size")
+                ca_slots = sorted({s for l in cw_m.lods for q in l.parts for s, _t in q.material.textures})
+                our_slots = sorted({s for l in wm.lods for q in l.parts for s, _t in q.material.textures})
+                if ca_slots != our_slots:
+                    diff.append(f"texture slots {our_slots} vs CA {ca_slots}")
+                if diff:
+                    problems.append(f"{cj0.parent.name}: wreck differs from CA's: {diff}")
+                vs = f" (matches CA's wreck: {cw_m.skeleton!r}, {len(cw_m.lods)} levels)"
+            done.append(f"{cj0.parent.name.split('_')[-2]}: {len(rs['textures']['files'])} dds"
+                        + (", CA diffuse byte-identical" if same else "")
+                        + f", wreck {sum(q.vertex_count for q in wm.lods[0].parts):,} v{vs}")
+        notes.append("real: " + "; ".join(done) if done else f"no chariot.json under {real}")
+    else:
+        notes.append("CA_REAL_DIR not set: real chariots skipped")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
