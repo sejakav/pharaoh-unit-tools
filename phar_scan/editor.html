@@ -215,6 +215,7 @@ function spec() {
       if (u.art.wearer) o.art.wearer = u.art.wearer; }   // a general's unit: who wears the model (separate AI "d8", hero_creator.py)
     if (o.art && u.art.campaign_figure && ['general', 'both'].includes(u.art.wearer)) o.art.campaign_figure = true;   // D9 P0: the general's map figure (separate AI "d9", unit_campaign_figure.py)
     if (o.art && o.art.campaign_figure && (u.art.elder_folder || '').trim()) o.art.elder_folder = u.art.elder_folder.trim();   // old generals' model (separate AI "polish", general_elder.py)
+    if (o.art && o.art.campaign_figure && (u.art.campaign_clips || '').trim()) o.art.campaign_clips = u.art.campaign_clips.trim();   // D9 P2: his own map clips (separate AI "mountedgen", campaign_clips.py)
     if (u.kind !== 'change' && u.card) {   // unit card (separate AI); none given: the default (cardMode)
       const m = u.card.mode;
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
@@ -555,7 +556,7 @@ function wearerHtml(u) {
       ${opt('general', 'the general')}${opt('bodyguards', 'his bodyguards')}${opt('both', 'the general and his bodyguards')}</select></div>
     <div class="hint">A general's unit is the general and his bodyguards. "The general": only the figure under the banner
       wears your model (the unit card shows him); the bodyguards keep ${esc((srcInfo[u.clone_from] || {}).name || 'the copied unit')}'s look.
-      Generals on chariots or horses can't wear it yet.</div>`;
+      ${(srcInfo[u.clone_from] || {}).mounted ? 'On a chariot the general rides one chariot in a crewman\'s place (see Chariot and crew) and keeps the bow or spear he holds; on a horse he is the rider. The chariot, the horses and the crew stay CA\'s. Not yet seen in game.' : ''}</div>`;   // round 8 (separate AI "mountedgen", general_mounted.py)
 }
 // ---- the general's figure on the campaign map (added by a separate AI, builder "d9"; see unit_campaign_figure.py, D9 P0) ----
 function campFigureHtml(u) {
@@ -569,11 +570,17 @@ function campFigureHtml(u) {
     <div class="row"><label title="Optional. A folder exported from Blender like the one above, with the old general's model">Elder model folder</label>
       <input id="artelder" value="${esc(u.art.elder_folder || '')}" placeholder="optional: the old general's model" ${can && u.art.campaign_figure ? '' : 'disabled'}></div>
     <div class="hint">Optional. CA gives old generals their own older look on the map. Empty: they wear the same model as
-      young ones. A folder (exported from Blender like the one above): old generals wear that model instead.</div>`;   // elder: separate AI "polish", general_elder.py
+      young ones. A folder (exported from Blender like the one above): old generals wear that model instead.</div>`   // elder: separate AI "polish", general_elder.py
+    + `<div class="row"><label title="Optional. A folder the Unit Bridge add-on wrote clips into (clips.json), with stand, walk and run clips">Map clips folder</label>
+      <input id="artcampclips" value="${esc(u.art.campaign_clips || '')}" placeholder="optional: your stand, walk and run clips" ${can && u.art.campaign_figure ? '' : 'disabled'}></div>
+    <div class="hint">Optional. Empty: he moves with CA's map animations. A clips folder: on the map he stands, walks and runs with
+      your clips (held in place like CA's map clips: the map moves the army); CA's other map moves stay. Not yet seen in game.</div>`;   // D9 P2 (separate AI "mountedgen", campaign_clips.py)
 }
 function wireCampFigure(u) {
   const box = $('#artcampfig'); if (!box) return;
-  box.onchange = e => { u.art.campaign_figure = e.target.checked; if ($('#artelder')) $('#artelder').disabled = !e.target.checked; scheduleCheck(); };
+  box.onchange = e => { u.art.campaign_figure = e.target.checked; if ($('#artelder')) $('#artelder').disabled = !e.target.checked;
+    if ($('#artcampclips')) $('#artcampclips').disabled = !e.target.checked; scheduleCheck(); };   // map clips: separate AI "mountedgen"
+  if ($('#artcampclips')) $('#artcampclips').onchange = e => { u.art.campaign_clips = e.target.value.trim(); scheduleCheck(); };   // D9 P2 (separate AI "mountedgen")
   if ($('#artelder')) $('#artelder').onchange = e => { u.art.elder_folder = e.target.value.trim(); scheduleCheck(); };   // separate AI "polish"
   if ($('#artwearer')) $('#artwearer').addEventListener('change', e => { box.disabled = !['general', 'both'].includes(e.target.value); });
 }
@@ -688,7 +695,7 @@ function chariotHtml(u) {
       </div>${horseHtml(u, d)}
     ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
-    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}. A general's crew keep CA's looks for now.</div>` : ''}
+    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}.${u.art && ['general', 'both'].includes(u.art.wearer) ? ' <b>He wears your model (section 7).</b>' : ''} A general's crew keep CA's looks for now.</div>` : ''}
     ${roles}
     ${o ? `<div>The other ${o.count} on each chariot are the unit's own figure: CA's <code>${esc(o.animations)}</code> animations, look <code>${esc(o.look)}</code>${u.art ? ' (your model, section 7)' : ''}.</div>` : ''}
     ${warns}

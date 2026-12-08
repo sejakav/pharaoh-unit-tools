@@ -78,6 +78,8 @@ def apply(gdb, u, rows, log, warns):
     if land is None or not mine or own_v is None:
         raise uc.Problem(f"{key}: the unit's own model was not made, so the general cannot wear it")
     if any(land.get(f) for f in ('mount', 'engine', 'articulated_record')):
+        if log.get('mounted_general'):   # round 8 (separate AI "mountedgen"): general_mounted.apply dressed him
+            return
         raise uc.Problem(f"{key}: {u.get('clone_from')} is a general on a chariot or a mount; only a general on foot "
                          "can wear the own model for now (or let the bodyguards wear it)")
     off, pers = officer_chain(gdb, land)

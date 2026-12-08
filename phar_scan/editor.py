@@ -27,6 +27,7 @@ import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure
 import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
 import unit_chariot_body as ucbody   # D10 P3 your own chariot body (separate AI, builder "chariotbody")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
+import general_mounted as gmount, campaign_clips as cclips   # chariot/horse generals wear the model; his own map clips (separate AI "mountedgen", round 8)
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
 import base64
@@ -1581,6 +1582,7 @@ class Data:
                     rows, loc = uc.clone_unit(self.gdb, self.defs, self.profile, u, log)
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
+                        art_files.update(gmount.apply(self.gdb, self.files, u, rows, art_files, log, warns))   # a general on a chariot or horse (separate AI "mountedgen")
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
                         art_files.update(gelder.build(self.gdb, self.files, u, rows, mod, warns, log))   # elder model (separate AI "polish")
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
@@ -1667,6 +1669,10 @@ class Data:
             # after the units and general types: it follows every junction row that makes a general lead a ticked unit
             probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns, copies=camp_copies)
             mark('Campaign map figures')
+            # ---- the general's own campaign-map clips (separate AI "mountedgen", campaign_clips.py, D9 P2) ----
+            cprobs, cfiles = cclips.apply_all(self.gdb, ua._Overlay(self.files, art_files), spec.get('units', []), all_rows, logs,
+                                              warns, copies=camp_copies)
+            probs += cprobs; art_files.update(cfiles)
             # ---- the general's campaign portrait and card (separate AI, builder general2, general_art.py, D8 P3) ----
             gprobs, gfiles = gart.apply_all(self.gdb, ua._Overlay(self.files, art_files), spec.get('units', []), all_rows, ch_over,
                                             logs, warns, copies=camp_copies)
@@ -2111,13 +2117,13 @@ class Data:
             if not m or m.get('caste') != 'lord':
                 raise uc.Problem(f'animations: {key} is not a general\'s unit')
             lu = next((r for r in self.gdb.table('land_units')['rows'] if r['key'] == m['land_unit']), {})
-            if any(lu.get(f) for f in ('mount', 'engine', 'articulated_record')):
+            if any(lu.get(f) for f in ('mount', 'engine', 'articulated_record')) and gmount.kind_of(self.gdb, lu) == 'foot':
                 raise uc.Problem(f'animations: {key} is a general on a chariot or a mount; only a general on foot can get clips of his own for now')
-            pers, table = ganim.general_table(self.gdb, lu)
+            pers, table = gmount.general_table(self.gdb, lu)   # chariot and horse generals too (separate AI "mountedgen")
             t = self._anim_tables()
             if table not in t.entries:
                 raise uc.Problem(f"animations: the general's table {table or '(none)'} is not in the game's animation tables")
-            slots, lines = ganim.autofill(t, table, folder) if folder else ({}, [])
+            slots, lines = ganim.autofill(t, table, folder, self.files) if folder else ({}, [])
             return {'general': pers['key'], 'table': table, 'skeleton': t.entries[table]['skeleton'], 'slots': slots,
                     'lines': lines, 'actions': len(t.actions(table))}
 
