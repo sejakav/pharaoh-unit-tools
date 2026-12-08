@@ -2989,6 +2989,221 @@ def c_missile3(name):
         f"{time.time() - t0:.1f}s; names {got}; {'; '.join(notes)}; {ca}" + (f"; problems: {problems}" if problems else ""))
 
 
+# ----------------------------------------------------------------------------- check 38 (added by a separate AI, chariotbody)
+def _chariot_fixture(folder, rmv2, write_anim):
+    """A CA-shaped chariot made here (no CA files needed): a 35-bone tech skeleton with wheels, pivot, pole and crew
+    and horse attach points, and a weighted2 model of 2 parts with attach points and 3 detail levels."""
+    import numpy as np
+    folder = Path(folder)
+    (folder / "tech").mkdir(parents=True, exist_ok=True)
+    s = math.sqrt(0.5)
+    # (name, parent, local t (game), local q xyzw)
+    bones = [("animroot", -1, (0, 0, 0), (0, 0, 0, 1)), ("root", 0, (0, 0.0, 0), (0, 0, 0, 1)),
+             ("pivot_0", 1, (0, 0.55, 0.8), (0, 0, 0, 1)), ("pole_0", 2, (0, 0, 0.6), (0, 0, 0, 1)),
+             ("pole_1", 3, (0, 0.1, 0.9), (0, 0, 0, 1)), ("yoke", 4, (0, 0.3, 0.6), (0, 0, 0, 1)),
+             ("wheel_left_0", 1, (0.82, 0.37, 0), (0, 0, s, s)), ("wheel_right_0", 1, (-0.82, 0.37, 0), (0, 0, -s, s)),
+             ("axle", 1, (0, 0.37, 0), (0, 0, 0, 1)), ("body", 1, (0, 0.45, -0.1), (0, 0, 0, 1))]
+    for k in range(3):
+        bones.append((f"ap_crewposition_{k}", 9, (0.3 - 0.3 * k, 0.05, -0.2), (0, 0, 0, 1)))
+    for k in range(2):
+        bones.append((f"ap_draughtposition_{k}", 5, (0.6 - 1.2 * k, -0.4, 0.2), (0, 0, 0, 1)))
+    k = 0
+    while len(bones) < 35:
+        bones.append((f"detail_{k}", 9, (0.05 * k, 0.6, -0.3), (0, 0, 0, 1)))
+        k += 1
+    names = [(n, p) for n, p, _t, _q in bones]
+    frame = [(t, q) for _n, _p, t, q in bones]
+    write_anim(folder / "tech" / "test_chariot_01.anim", "tombchariot01", names, [frame, frame], fps=20)
+    # bind world positions (game)
+    W = []
+    for n, p, t, q in bones:
+        x, y, z, w = q
+        R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        M = np.eye(4)
+        M[:3, :3], M[:3, 3] = R, t
+        W.append(W[p] @ M if p >= 0 else M)
+    idx = {n: i for i, (n, _p) in enumerate(names)}
+
+    def box(c, half):
+        cx, cy, cz = c
+        hx, hy, hz = half
+        v = np.array([[cx + sx * hx, cy + sy * hy, cz + sz * hz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+        f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        tris = [t for a, b, c2, d in f for t in ((a, b, c2), (a, c2, d))]
+        return v, np.array(tris)
+
+    def wheel(cx, cy, r, w, seg):
+        ang = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+        ring = [[cx + sx * w, cy + r * math.sin(a), r * math.cos(a)] for sx in (-1, 1) for a in ang]
+        v = np.array(ring + [[cx - w, cy, 0], [cx + w, cy, 0]])
+        tris = []
+        for i in range(seg):
+            j = (i + 1) % seg
+            tris += [(i, j, seg + j), (i, seg + j, seg + i), (2 * seg, j, i), (2 * seg + 1, seg + i, seg + j)]
+        return v, np.array(tris)
+
+    def rec(parts):
+        vs, ts, bs = [], [], []
+        off = 0
+        for v, t, bone in parts:
+            vs.append(v)
+            ts.append(t + off)
+            bs += [idx[bone]] * len(v)
+            off += len(v)
+        v = np.concatenate(vs)
+        r = np.zeros(len(v), rmv2.VERTEX_DTYPES[rmv2.VERTEX_WEIGHTED2])
+        r["pos"][:, :3] = v.astype(np.float16)
+        r["bone"][:, 0] = bs
+        r["bone"][:, 1] = bs
+        r["weight"][:, 0] = 255
+        n = v - v.mean(0)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        r["normal"] = rmv2.pack_unit(n)
+        r["uv"][:, 0] = (v[:, 0] * 0.3 + 0.5).astype(np.float16)
+        r["uv"][:, 1] = (v[:, 2] * 0.2 + 0.5).astype(np.float16)
+        r["tangent"] = rmv2.pack_unit(np.tile([1.0, 0, 0], (len(v), 1)))
+        r["bitangent"] = rmv2.pack_unit(np.tile([0, 0, 1.0], (len(v), 1)))
+        return r, np.concatenate(ts)[:, [0, 2, 1]].ravel().astype("<u2")
+
+    ident = b"".join(np.array(r, "<f4").tobytes() for r in ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0)))
+
+    def part(name, pieces, tex):
+        p = rmv2.Part(material_type=rmv2.MATERIAL_WEIGHTED, shader_name=b"default_dry\0")
+        p.material = rmv2.Material(vertex_type=rmv2.VERTEX_WEIGHTED2, name=name)
+        p.material.attachments = [(n, ident, idx[n]) for n in ("ap_crewposition_0", "ap_crewposition_1",
+                                                               "ap_draughtposition_0", "pivot_0")]
+        p.material.textures = [(rmv2.TEX_DIFFUSE, f"warmachines/chariot/test_chariot/tex/{tex}_diffuse.dds"),
+                               (rmv2.TEX_NORMAL, f"warmachines/chariot/test_chariot/tex/{tex}_normal.dds")]
+        p.material.ints = [(0, 0)]
+        p.vertices, p.indices = rec(pieces)
+        pos = p.vertices["pos"][:, :3].astype(np.float32)
+        p.bbox = tuple(float(x) for x in np.concatenate([pos.min(0), pos.max(0)]))
+        return p
+
+    model = rmv2.Model(version=7, skeleton="test_chariot_01")
+    for level, (dist, seg) in enumerate(((30.0, 32), (80.0, 12), (250.0, 6))):
+        lod = rmv2.Lod(distance=dist, level=level, quality=2 if level == 0 else 0, pad=b"\0\0\0")
+        bv, bt = box((0, 0.75, -0.1), (0.55, 0.3, 0.45))
+        pv, pt = box((0, 0.6, 1.6), (0.04, 0.04, 1.0))
+        lod.parts.append(part("test_chariot_01_part1", [(bv, bt, "body"), (pv, pt, "pole_0")], "test_chariot_01"))
+        lv, lt = wheel(0.82, 0.37, 0.37, 0.04, seg)
+        rv, rt = wheel(-0.82, 0.37, 0.37, 0.04, seg)
+        lod.parts.append(part("test_chariot_01_part2", [(lv, lt, "wheel_left_0"), (rv, rt, "wheel_right_0")],
+                              "test_chariot_props"))
+        model.lods.append(lod)
+    (folder / "test_chariot_01.rigid_model_v2").write_bytes(rmv2.write(model))
+    return {"bones": names, "worlds": W, "model": folder / "test_chariot_01.rigid_model_v2",
+            "lod_tris": [sum(len(p.indices) // 3 for p in l.parts) for l in model.lods], "ca": model}
+
+
+@check("38 chariot body on CA's chariot skeleton")
+def c_chariot_body(name):
+    """Added by a separate AI (roadmap D10 P3, builder "chariotbody"; docs/designs/chariotbody.md). A CA-shaped chariot
+    is made here. Import CA Chariot: the rig has all 35 bones at their bind places (under 0.1 mm), the meshes are on
+    CA's bones. The body is widened 10 %, an unweighted piece and a piece parented to the left wheel bone are added.
+    Export Chariot Body: the file reads back as RMV2 7 with CA's skeleton name, CA's 3 detail levels at CA's distances
+    (later levels within 15 points of CA's share of triangles), 2 bone weights summing to 255 on every vertex, bones
+    inside the skeleton, CA's attach points and texture paths in every part; the wheels stay on the wheel bones, the
+    hub piece on wheel_left_0, the unweighted piece takes a chariot bone; the _chariot.json is written. A rig bone
+    moved 5 mm is refused."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Matrix
+    import numpy as np
+    cb = importlib.import_module(ADDON + ".core.chariot_body")
+    rmv2 = importlib.import_module(ADDON + ".core.rmv2")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    problems, t0 = [], time.time()
+    p = fresh()
+    fx = _chariot_fixture(OUT / "check_chariot_ca", rmv2, ae.write_anim)
+    r = bpy.ops.tw_bridge.import_ca_chariot(filepath=str(fx["model"]))
+    rig = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+    if r != {"FINISHED"} or rig is None:
+        return log("FAIL", name, f"Import CA Chariot: {r}")
+    worst = max((rig.data.bones[n].head_local - ae.C @ Vector(W[:3, 3])).length for (n, _p), W in zip(fx["bones"], fx["worlds"]))
+    if len(rig.data.bones) != 35 or worst > 1e-4:
+        problems.append(f"rig: {len(rig.data.bones)} bones, worst bind place {worst * 1000:.3f} mm")
+    meshes = cb.meshes_of(rig)
+    groups = sorted(sorted(vg.name for vg in m.vertex_groups) for m in meshes)
+    if groups != [["body", "pole_0"], ["wheel_left_0", "wheel_right_0"]]:
+        problems.append(f"imported meshes' bones {groups}")
+    body = next(m for m in meshes if m.name.endswith("part1"))
+    for v in body.data.vertices:
+        v.co.x *= 1.1
+    bpy.ops.mesh.primitive_cube_add(size=0.2, location=(0, -1.3, 0.1))   # game (0, 0.1, 1.3): beside the pole
+    loose = bpy.context.active_object
+    loose.parent = rig
+    bpy.ops.mesh.primitive_cube_add(size=0.1, location=(0, 0, 0))
+    hub = bpy.context.active_object
+    hub.parent, hub.parent_type, hub.parent_bone = rig, "BONE", "wheel_left_0"
+    hub.matrix_world = Matrix.Translation(rig.data.bones["wheel_left_0"].head_local)
+    bpy.context.view_layer.update()
+    select_only([rig], rig)
+    r = bpy.ops.tw_bridge.export_chariot_body(name="check_chariot_body")
+    folder = Path(p.output_dir) / "chariot"
+    f, man = folder / "check_chariot_body.rigid_model_v2", folder / "check_chariot_body_chariot.json"
+    if r != {"FINISHED"} or not f.is_file() or not man.is_file():
+        return log("FAIL", name, f"Export Chariot Body: {r}; files {[x.name for x in folder.glob('*')] if folder.is_dir() else []}")
+    m = rmv2.read(f.read_bytes())
+    ca = fx["ca"]
+    if m.version != 7 or m.skeleton != ca.skeleton:
+        problems.append(f"header: version {m.version}, skeleton {m.skeleton!r} (CA {ca.skeleton!r})")
+    if [(l.distance, l.level) for l in m.lods] != [(l.distance, l.level) for l in ca.lods]:
+        problems.append(f"detail levels {[(l.distance, l.level) for l in m.lods]}")
+    tris = [sum(len(q.indices) // 3 for q in l.parts) for l in m.lods]
+    for i in range(1, len(tris)):
+        ours, theirs = tris[i] / tris[0], fx["lod_tris"][i] / fx["lod_tris"][0]
+        if abs(ours - theirs) > 0.15:
+            problems.append(f"level {i + 1}: {ours:.0%} of the triangles, CA {theirs:.0%}")
+    def _nm(x):
+        return x if isinstance(x, str) else rmv2._cstr(x)
+    ca_att = [_nm(a[0]) for a in ca.lods[0].parts[0].material.attachments]
+    for l in m.lods:
+        for q in l.parts:
+            v = q.vertices
+            if q.material.vertex_type != rmv2.VERTEX_WEIGHTED2 or v is None:
+                problems.append(f"{q.material.name}: vertex type {q.material.vertex_type}")
+                continue
+            if set(v["weight"].astype(int).sum(1).tolist()) != {255} or int(v["bone"].max()) >= 35:
+                problems.append(f"{q.material.name}: weights or bones out of range")
+            if [_nm(a[0]) for a in q.material.attachments] != ca_att or not q.material.texture(0):
+                problems.append(f"{q.material.name}: attach points or textures lost")
+    names = [b for b, _p in fx["bones"]]
+    allv = np.concatenate([q.vertices for q in m.lods[0].parts])
+    pos, b0 = allv["pos"][:, :3].astype(float), allv["bone"][:, 0]
+    wheel = (np.abs(pos[:, 0]) > 0.75) & (pos[:, 1] < 0.8) & (np.abs(pos[:, 2]) < 0.4)
+    on_wheels = sorted({names[i] for i in b0[wheel]})
+    near = (np.abs(pos[:, 2] - 1.3) < 0.11) & (np.abs(pos[:, 0]) < 0.11) & (np.abs(pos[:, 1] - 0.1) < 0.11)
+    loose_on = sorted({names[i] for i in b0[near]})
+    if not on_wheels or not set(on_wheels) <= {"wheel_left_0", "wheel_right_0"}:
+        problems.append(f"wheel vertices on {on_wheels}")
+    if not loose_on or not set(loose_on) <= set(names):
+        problems.append(f"the unweighted piece on {loose_on}")
+    hub_part = next((q for q in m.lods[0].parts if q.material.name.startswith(hub.name)), None)
+    hub_on = sorted({names[i] for i in hub_part.vertices["bone"][:, 0]}) if hub_part else []
+    if hub_on != ["wheel_left_0"]:
+        problems.append(f"the piece parented to wheel_left_0 is on {hub_on}")
+    res = json.loads(man.read_text(encoding="utf-8"))
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = rig.data.edit_bones["ap_crewposition_1"]
+    eb.head.x += 0.005
+    eb.tail.x += 0.005
+    bpy.ops.object.mode_set(mode="OBJECT")
+    try:
+        cb.export_chariot(bpy.context, rig, folder / "check_chariot_moved.rigid_model_v2")
+        problems.append("a bone moved 5 mm was not refused")
+        refused = ""
+    except cb.ChariotError as exc:
+        refused = str(exc)[:60]
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; rig 35 bones (worst {worst * 1000:.3f} mm); exported {tris} triangles at "
+        f"{[l.distance for l in m.lods]} m (CA {fx['lod_tris']}); wheels on {on_wheels}, loose piece on {loose_on}, hub on "
+        f"{hub_on}; json warnings {res['warnings']}; moved bone: '{refused}...'" + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

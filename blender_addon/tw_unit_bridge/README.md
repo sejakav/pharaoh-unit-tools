@@ -396,6 +396,31 @@ own rider clips. A rider's clip is not a foot clip: in CA's rider clips the root
   and weapon bones unchanged against the body, clips.json). The editor's side: `py test_rider.py` in phar_scan.
 - Not yet tested in game. Your own horses, and clips for the horse, are not part of this.
 
+## Your own chariot body (added by a separate AI, builder "chariotbody", roadmap D10 P3)
+
+Design: docs/designs/chariotbody.md. Panel 3, box **Your chariot body**. Untested in game.
+
+- A Pharaoh chariot's model is skinned to the chariot's own skeleton (`warmachines/chariot/<folder>/tech/<model>.anim`,
+  35 bones on 53 of CA's 54 chariot skeletons: wheels, pole pivot, crew and horse attach points). The rule here:
+  **the skeleton is never written.** You start from a CA chariot and keep its skeleton, so wheels, pole and attach
+  points stay exactly CA's and the crew and horses keep working.
+- **Import CA Chariot**: pick the `chariot.json` the unit editor's "Copy chariot for Blender" wrote (or a chariot
+  `.rigid_model_v2` with `tech/<name>.anim` next to it). You get the chariot rig (every bone where CA put it) and CA's
+  chariot as meshes of yours on it, with CA's textures. The rig remembers CA's detail levels, attach points and texture
+  paths (`core/chariot_body.py`).
+- Reshape, add and repaint the meshes; **do not move the bones**. New pieces: parent them to a bone (Bone parent: a
+  wheel piece to `wheel_left_0`, say), weight them yourself, or leave them: the export gives an unweighted vertex the
+  bone of the nearest weighted vertex. A new piece takes the textures of CA's first part unless it uses one of the
+  imported materials.
+- **Export Chariot Body** (select the rig or one of its meshes) writes `<Output>/chariot/<name>.rigid_model_v2` and
+  `<name>_chariot.json`: Pharaoh's model version 7 with CA's skeleton name and bone order, 2 bone weights per vertex
+  (CA's chariot materials are "weighted2"), CA's number of detail levels at CA's distances, each cut to CA's share of
+  triangles, CA's attach points and texture paths in every part. It refuses a moved bone (over 1 mm) or vertices on
+  bones the chariot doesn't have, and warns when your chariot is more than 15 % longer, wider or higher than CA's
+  (the crew stand and the horses pull at CA's places) or has over 1.5 x CA's triangles.
+- Check 38 builds a CA-shaped chariot itself (no CA files needed) and tests the import, the export and the refusal.
+  The unit editor's side (pointing a copied chariot unit at your body): `py test_chariot_body.py` in phar_scan.
+
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 
 A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks
