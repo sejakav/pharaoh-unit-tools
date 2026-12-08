@@ -434,7 +434,7 @@ stay the default.
   The model's parts then name those files; the unit editor puts them into the mod (`core/chariot_tex.py`).
 - **Export Wreck**: your chariot as the wreck left on the field, written as `<name>_destroyed.rigid_model_v2` (+ a
   `_destroyed.json`) next to the body. It takes the meshes **as they are posed now**: pose the chariot rig (tip the
-  body, drop a wheel) first if you like. The model is written the way all 48 of CA's chariot wrecks are: no bones
+  body, drop a wheel) first if you like. The model is written the way all 49 of CA's chariot wrecks are: no bones
   (header "building"), static vertices, each detail level stored around its own centre, the chariot's detail levels
   and textures (yours with My own textures on: run Export Chariot Body first). When "Copy chariot for Blender" copied
   CA's wreck, its header and detail levels are copied too (`core/chariot_wreck.py`). The unit editor uses your wreck

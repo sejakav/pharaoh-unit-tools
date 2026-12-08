@@ -4,9 +4,9 @@ Added 8 Dec 2026 by a separate AI (Claude, builder "chariottex"), not the add-on
 docs/designs/chariotbody.md, round 8 addendum. Untested in game.
 
 When a chariot dies the game plays its break-up (`<model>_destruct`) and then leaves the wreck,
-battlefield_engines.destroyed_model = `<model>_destroyed.rigid_model_v2`. Measured on all 48 of CA's chariot wrecks
+battlefield_engines.destroyed_model = `<model>_destroyed.rigid_model_v2`. Measured on all 49 of CA's chariot wrecks
 (read from the game on 8 Dec 2026): a model without bones (its tech skeleton, where there is one, has 0 bones), header
-skeleton "building" (47 of 48), 4 detail levels at the chariot's distances (30/60/120/1000 or 10000 m) on most, every
+skeleton "building" (48 of 49), 4 detail levels at the chariot's distances (30/60/120/1000 or 10000 m) on most, every
 part material 68 ("default"), vertex layout 0 (static, 32 bytes: half4 position with w 1, half2 uv, half2 uv2 = 0,
 byte4 normal, tangent and bitangent with x and z swapped against the weighted layout (face normals agree 0.78 swapped,
 0.30 not; tangent along dP/du 0.96), byte4 colour 0, all w bytes 0), shader default_dry, no attach points, matrix index
@@ -36,7 +36,7 @@ MATERIAL_DEFAULT = 68          # AssetEditor's ModelMaterialEnum.default_type (C
 STATIC_DTYPE = np.dtype([("pos", "<f2", 4), ("uv", "<f2", 2), ("uv2", "<f2", 2), ("normal", "u1", 4),
                          ("tangent", "u1", 4), ("bitangent", "u1", 4), ("rgba", "u1", 4)])
 WRITABLE = (rmv2.VERTEX_STATIC,)
-HEADER = "building"            # CA's wreck header skeleton (47 of 48)
+HEADER = "building"            # CA's wreck header skeleton (48 of 49)
 
 
 class WreckError(ValueError):

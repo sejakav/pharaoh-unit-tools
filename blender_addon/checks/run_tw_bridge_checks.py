@@ -3632,7 +3632,7 @@ def c_real_data(name):
 
 # ----------------------------------------------------------------------------- check 42 (added by a separate AI, chariottex)
 def _static_wreck(path, rmv2):
-    """A bone-less wreck made here in the layout measured on CA's 48 chariot wrecks (header skeleton "building",
+    """A bone-less wreck made here in the layout measured on CA's 49 chariot wrecks (header skeleton "building",
     material 68, static 32-byte vertices with position w 1), 2 detail levels: what "Copy chariot for Blender" copies."""
     import numpy as np
     dt = np.dtype([("pos", "<f2", 4), ("uv", "<f2", 2), ("uv2", "<f2", 2), ("normal", "u1", 4), ("tangent", "u1", 4),

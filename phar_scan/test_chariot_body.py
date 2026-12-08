@@ -333,7 +333,7 @@ def t_pack_rows(tmp):
 
 # ---------------------------------------------------------------- round 8 (separate AI, builder "chariottex"):
 # your own textures (P0b), your own wreck (P1b), the wreck and break-up copied for Blender. Shapes as measured on CA's
-# 48 wrecks: header "building", material 68, static 32-byte vertices; textures in slots 0/1/11/3 (+ gloss 12).
+# 49 wrecks: header "building", material 68, static 32-byte vertices; textures in slots 0/1/11/3 (+ gloss 12).
 import unit_chariot_wreck as ucw   # noqa: E402
 
 WRECK = f'{FOLDER}/phar_main_egy_seneny_chariot_01_destroyed.rigid_model_v2'

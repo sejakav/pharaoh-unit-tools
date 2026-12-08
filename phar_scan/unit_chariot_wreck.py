@@ -9,8 +9,8 @@ Measured on CA's files (read from the game on 8 Dec 2026):
   texture_dir = the folder's tex/). With "My own textures" the Unit Bridge add-on's Export Chariot Body writes the four
   Pharaoh textures next to the model and the parts name them by bare file name; here they go into the mod under
   <base>/tex/ and every bare name gets that folder in front (in every part of every detail level, and in the wreck).
-- All 48 CA chariot wrecks (<model>_destroyed.rigid_model_v2, battlefield_engines.destroyed_model) are bone-less
-  static models: header skeleton "building" (47 of 48), every part material 68 with vertex layout 0. Where CA has a
+- All 49 CA chariot wrecks (<model>_destroyed.rigid_model_v2, battlefield_engines.destroyed_model) are bone-less
+  static models: header skeleton "building" (48 of 49), every part material 68 with vertex layout 0. Where CA has a
   wreck skeleton (tech/<model>_destroyed.anim) it has 0 bones. The add-on's Export Wreck writes that format; the build
   uses the user's wreck only if CA's wreck of this chariot reads with the same part types (otherwise CA's wreck stays,
   with a warning), and gives it CA's header skeleton name.
