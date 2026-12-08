@@ -11,6 +11,10 @@ With My own textures on, the add-on's Export Pharaoh Textures code (pharaoh_text
 the four Pharaoh textures of every material on the chariot meshes next to the model, and the model's parts name them
 by bare file name in slots 0, 1, 11 and 3. Slot 12 (gloss: Pharaoh keeps gloss in the specular's alpha) stays CA's
 path. The unit editor copies the files into the mod and puts the full game path in front of each bare name.
+
+The files match CA's chariot textures (checked on the 2048 px .dds of three CA chariot folders): diffuse and specular
+BC3 sRGB with a DX10 header (DXGI 78), normal and mask plain DXT5, 12 mip levels, the same header flags and sizes
+(dds_bc3.write_dds_bc3 with srgb on for diffuse/specular). Kit check 42 compares the headers.
 """
 from __future__ import annotations
 

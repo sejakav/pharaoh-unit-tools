@@ -421,6 +421,28 @@ Design: docs/designs/chariotbody.md. Panel 3, box **Your chariot body**. Unteste
 - Check 38 builds a CA-shaped chariot itself (no CA files needed) and tests the import, the export and the refusal.
   The unit editor's side (pointing a copied chariot unit at your body): `py test_chariot_body.py` in phar_scan.
 
+### Your own chariot textures and wreck (added by a separate AI, builder "chariottex", round 8)
+
+Design and measurements: docs/designs/chariotbody.md, round 8 addendum. Untested in game. CA's textures and CA's wreck
+stay the default.
+
+- **My own textures** (checkbox in the box, kept on the chariot rig; select the rig to see it). On, Export Chariot
+  Body also writes the four Pharaoh textures of every material on the chariot meshes next to the model
+  (`<name>[_<material>]_diffuse/specular/normal/mask.dds`, 2048 px, the same DDS formats as CA's chariot textures:
+  diffuse and specular BC3 sRGB with a DX10 header, normal and mask DXT5, 12 mip levels), using the Export Pharaoh
+  Textures code: a CA texture you did not touch is copied byte for byte, a repainted one is written from its pixels.
+  The model's parts then name those files; the unit editor puts them into the mod (`core/chariot_tex.py`).
+- **Export Wreck**: your chariot as the wreck left on the field, written as `<name>_destroyed.rigid_model_v2` (+ a
+  `_destroyed.json`) next to the body. It takes the meshes **as they are posed now**: pose the chariot rig (tip the
+  body, drop a wheel) first if you like. The model is written the way all 48 of CA's chariot wrecks are: no bones
+  (header "building"), static vertices, each detail level stored around its own centre, the chariot's detail levels
+  and textures (yours with My own textures on: run Export Chariot Body first). When "Copy chariot for Blender" copied
+  CA's wreck, its header and detail levels are copied too (`core/chariot_wreck.py`). The unit editor uses your wreck
+  only if CA's wreck of that chariot is the same kind of model; otherwise CA's stays.
+- The break-up (the pieces flying when the chariot dies) stays CA's; a plan for your own is in the design.
+- Check 42 tests both on a made-up chariot; with `CA_REAL_DIR` also on every real chariot there, comparing the wreck
+  with CA's own wreck where one was copied.
+
 ## Your own horse (added by a separate AI, builder "horse", roadmap D10 P3)
 
 Horses move on the game's horse skeleton (horse01, 99 bones), not the soldier's. The add-on does not carry it (its

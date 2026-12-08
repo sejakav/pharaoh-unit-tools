@@ -31,6 +31,7 @@ import struct
 
 import unit_creator as uc
 import unit_chariot as uchar
+import unit_chariot_wreck as ucw   # round 8 (separate AI, chariottex): your textures and wreck; wreck/break-up copies
 from assets import norm
 
 MODEL_EXT = '.rigid_model_v2'
@@ -158,7 +159,7 @@ def body_of(gdb, files, engine_key):
         out['bone_count'] = len(out['bones'])
     out['attach'] = [b for b in out['bones'] if b.lower().startswith('ap_')]
     stem = first[:-len(MODEL_EXT)]
-    out['wreck'] = norm(eng.get('destroyed_model') or '') or (stem + '_destroyed' + MODEL_EXT if files.exists(
+    out['wreck'] = _model_path(eng.get('destroyed_model')) or (stem + '_destroyed' + MODEL_EXT if files.exists(   # round 8: CA may leave the ending off
         stem + '_destroyed' + MODEL_EXT) else '')
     # the break-up: battlefield_engines v19 names its model, clip and metadata (destruct_*); older rows a
     # warscape_animated key (destruction_animation)
@@ -228,7 +229,8 @@ def copy_for_blender(gdb, files, unit, folder):
     man = {'made_by': 'phar_scan unit editor, chariot body (separate AI)', 'unit': unit, 'engine': b['engine'],
            'model': b['model'], 'file': f'{stem}{MODEL_EXT}', 'tech': f'tech/{stem}.anim', 'tech_path': b['tech'],
            'skeleton': b['skeleton'], 'bones': b['bone_count'], 'attach': b['attach'], 'textures': tex,
-           'wreck': b['wreck'], 'break_up': b['break_up']}
+           'wreck': b['wreck'], 'break_up': b['break_up'], 'break_up_anim': b.get('break_up_anim') or ''}
+    man.update(ucw.copy_extras(files, b, put))   # round 8 (chariottex): CA's wreck and break-up, read-only copies
     put('chariot.json', json.dumps(man, indent=1).encode('utf-8'))
     return {'folder': folder, 'files': len(written), 'notes': notes + b['warnings']}
 
@@ -325,9 +327,18 @@ def apply(gdb, files, u, rows, mod, log, warns):
     safe_mod = re.sub(r'[^a-z0-9_]+', '_', (mod or 'mod').lower()).strip('_') or 'mod'
     base = f'warmachines/chariot/{safe_mod}/{key}'
     ours = f'{base}/{key}{MODEL_EXT}'
+    # round 8 (separate AI, chariottex): your own textures (named by bare file name in the model) and your own wreck
+    folder = (body['folder'] or '').strip().strip('"')
+    tex_out, tex_names, tex_notes = ucw.read_textures(key, folder, man, base)
+    data = ucw.point_textures(key, data, tex_names, base)
+    wman, wdata = ucw.read_wreck(key, folder)
+    wreck_fit, wreck_notes = (None, [])
+    if wdata is not None:
+        wreck_fit, wreck_notes = ucw.wreck_fits(key, files, ca, ucw.point_textures(key, wdata, tex_names, base, 'wreck'))
     out = {ours: data, f'{base}/tech/{key}.anim': files.read(ca['tech'])}
     if ca['tech_bitm']:
         out[f'{base}/tech/{key}.bone_inv_trans_mats'] = files.read(ca['tech_bitm'])
+    out.update(tex_out)
     for p in out:
         if files.exists(p):
             raise uc.Problem(f"{key}: the game already has {p}; give the unit another key")
@@ -358,14 +369,18 @@ def apply(gdb, files, u, rows, mod, log, warns):
             eng[col] = base
         elif v == ca_dir + '/tech':
             eng[col] = f'{base}/tech'
+    wreck_ours = ucw.apply_wreck(key, files, ca, wreck_fit, base, eng, out) if wreck_fit is not None else None
     rows.setdefault('battlefield_engines', []).append(eng)
     land['engine'] = key
-    for n in notes:
+    for n in notes + tex_notes + ([] if wreck_fit is not None else wreck_notes):
         warns.append(f'{key}: {n}')
     wreck = "CA's wreck" + (f" ({ca['wreck'].rsplit('/', 1)[-1]})" if ca['wreck'] else '')
+    if wreck_ours:
+        wreck = f"your wreck ({wreck_ours.rsplit('/', 1)[-1]}{'; ' + '; '.join(wreck_notes) if wreck_notes else ''})"
     beam = src_land.get('articulated_record') or "CA's"
     log.setdefault('notes', []).append(
         f"Chariot body: your {man.get('model') or 'model'} on CA's {ca['engine']} skeleton ({ca['bone_count']} bones), "
-        f"as {key} (engine, model rows and files under {base}); it breaks up and leaves {wreck} as CA's does; the "
-        f"horses, beam ({beam}) and crew places stay CA's")
+        f"as {key} (engine, model rows and files under {base}); "
+        + (f"your textures ({len(tex_out)} files); " if tex_out else "CA's textures; ")
+        + f"it breaks up as CA's does and leaves {wreck}; the horses, beam ({beam}) and crew places stay CA's")
     return out
