@@ -28,6 +28,10 @@ GAME = "PHARAOH"
 # Optional (checks 22 and 24, added by a separate AI): CA's humanoid01 animations folder, ...\animations\battle\humanoid01
 # (the toolkit's "Extract animation samples" writes one), to compare weapon grips and capes with CA's own clips.
 CA_ANIMS_DIR = r""
+# Optional (check 40, added by a separate AI): a folder of CA's chariots and horses copied by the unit editor's
+# "Copy chariot for Blender" (folders with chariot.json) and "Copy CA's horse for Blender" (folders with parts.json),
+# e.g. ...\phar_scan\out\ca_chariots or a folder holding ca_chariots and ca_parts. Read only; nothing is written there.
+CA_REAL_DIR = r""
 # ----------------------------------------------------------------------------------------
 
 import importlib
@@ -3393,6 +3397,234 @@ def c_polish_lists(name):
         p.clip_body = "FOOT"
     else:
         notes.append("MIXAMO_CLIPS_DIR not set: Make Animations as Rider not run")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+# ----------------------------------------------------------------------------- check 40 (added by a separate AI, realdata)
+def _eff_weights(rm, v):
+    """[{bone: weight}] per vertex, as the game reads the vertex (rmv2.weights)."""
+    out = []
+    for bb, w in zip(v["bone"].tolist(), rm.weights(v).tolist()):
+        d = {}
+        for bi, wi in zip(bb, w):
+            if wi > 0:
+                d[bi] = d.get(bi, 0.0) + wi
+        out.append(d)
+    return out
+
+
+def _weights_match(rm, ca_v, our_v, tol=2.5 / 255):
+    """(worst difference over CA's vertices, how many differ by more than tol): each CA vertex against the best of our
+    vertices at the same place (CA has co-located vertices with different weights, so the nearest one is not enough)."""
+    from mathutils.kdtree import KDTree
+    ce, oe = _eff_weights(rm, ca_v), _eff_weights(rm, our_v)
+    kd = KDTree(len(our_v))
+    for i, p in enumerate(our_v["pos"][:, :3].astype(float)):
+        kd.insert(p, i)
+    kd.balance()
+    worst, bad = 0.0, 0
+    for i, p in enumerate(ca_v["pos"][:, :3].astype(float)):
+        hits = kd.find_range(p, 1e-4) or [kd.find(p)]
+        best = min(max(abs(ce[i].get(k, 0.0) - oe[j].get(k, 0.0)) for k in set(ce[i]) | set(oe[j])) for _c, j, _d in hits)
+        worst, bad = max(worst, best), bad + (best > tol)
+    return worst, bad
+
+
+@check("40 real CA chariots and horses")
+def c_real_data(name):
+    """Added by a separate AI (round 7, builder "realdata"; docs/designs/realdata.md). (a) Always: a weighted2 chariot
+    part with CA's one-byte blends (bytes (127, 0) and (191, 255): the game reads 0.50/0.50 and 0.75/0.25) imports
+    with those splits and exports them back; Add Pharaoh Horse Rig builds horse01 (99 bones, CA's order, marker,
+    Target Rig) and a box on it exports with CA's horse distances 15/30/45/1000 m and horse attach points. (b) With
+    CA_REAL_DIR: every CA chariot there (chariot.json) goes through Import CA Chariot -> Export Chariot Body unchanged:
+    CA's skeleton name, bone count (35, the oxen 36), every vertex's bones and weights as CA's (within 2.5/255), CA's
+    LOD distances, triangles per LOD within 5 % of CA's; every CA horse model there (parts.json) imports on the
+    built-in horse rig (bones within horse01's 0-44) and exports back with skeleton horse01, its bones and weights as
+    CA's, 4 LODs at 15/30/45/1000 m; Weights from CA Body gives a new mesh horse bones. Without it: INFO."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    cb = importlib.import_module(ADDON + ".core.chariot_body")
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    gs = importlib.import_module(ADDON + ".core.game_skeleton")
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    rx = importlib.import_module(ADDON + ".core.rmv2_export")
+    problems, notes, t0 = [], [], time.time()
+    # (a1) CA's one-byte blends: make the check-38 chariot and blend a few pole vertices the way CA's files do
+    p = fresh()
+    folder = OUT / "check_realdata_chariot"
+    fx = _chariot_fixture(folder, rm, ae.write_anim)
+    m = rm.read(fx["model"].read_bytes())
+    names = [b for b, _p in fx["bones"]]
+    body, pole = names.index("body"), names.index("pole_0")
+    blends = ((127, 0, 0.5), (191, 255, 0.75), (229, 0, 0.9))
+    for lod in m.lods:
+        v = lod.parts[0].vertices
+        on_pole = np.nonzero(v["bone"][:, 0] == pole)[0][:len(blends)]
+        for vi, (w0, w1, _f) in zip(on_pole, blends):
+            v["bone"][vi] = (body, pole)
+            v["weight"][vi] = (w0, w1)
+    fx["model"].write_bytes(rm.write(m))
+    r = bpy.ops.tw_bridge.import_ca_chariot(filepath=str(fx["model"]))
+    rig = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+    if r != {"FINISHED"} or rig is None:
+        return log("FAIL", name, f"Import CA Chariot on the blended fixture: {r}")
+    mesh = next(o for o in cb.meshes_of(rig) if o.name.endswith("part1"))
+    gb, gp = mesh.vertex_groups["body"].index, mesh.vertex_groups["pole_0"].index
+    got = []
+    for vi, (_w0, _w1, f) in zip(on_pole, blends):
+        ws = {g.group: g.weight for g in mesh.data.vertices[int(vi)].groups}
+        got.append((round(ws.get(gb, 0.0), 3), round(ws.get(gp, 0.0), 3)))
+        if abs(ws.get(gb, 0.0) - f) > 0.01 or abs(ws.get(gp, 0.0) - (1 - f)) > 0.01:
+            problems.append(f"blend bytes {_w0}/{_w1}: imported body {ws.get(gb, 0.0):.3f} pole {ws.get(gp, 0.0):.3f}, "
+                            f"want {f:.2f}/{1 - f:.2f}")
+    out = Path(p.output_dir) / "chariot" / "check_realdata_blend.rigid_model_v2"
+    cb.export_chariot(bpy.context, rig, out)
+    worst, bad = _weights_match(rm, rm.read(fx["model"].read_bytes()).lods[0].parts[0].vertices,
+                                np.concatenate([q.vertices for q in rm.read(out.read_bytes()).lods[0].parts]))
+    if bad:
+        problems.append(f"blended fixture exported: {bad} vertices off CA's weights (worst {worst * 255:.1f}/255)")
+    notes.append(f"CA-style one-byte blends imported as {got} and exported back (worst {worst * 255:.1f}/255)")
+    # (a2) the built-in horse rig
+    p = fresh()
+    r = bpy.ops.tw_bridge.add_pharaoh_horse_rig()
+    hr = p.target_armature
+    order = json.loads(hr.data[gs.ORDER_PROP]) if hr else []
+    if r != {"FINISHED"} or hr is None or len(order) != 99 or order[:2] != ["animroot", "root"] \
+            or bpy.data.objects.get("//skeleton//horse01") is None or rx.bone_tables().get("horse01") != order:
+        problems.append(f"Add Pharaoh Horse Rig: {r}, {len(order)} bones, table {'horse01' in rx.bone_tables()}")
+    else:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1.4))
+        bx = bpy.context.object
+        bx.scale = (0.4, 1.2, 0.4)
+        bpy.ops.object.transform_apply(scale=True)
+        bx.vertex_groups.new(name="spine_1").add(list(range(len(bx.data.vertices))), 1.0, "REPLACE")
+        bx.parent = hr
+        bx.modifiers.new("Armature", "ARMATURE").object = hr
+        bx.data.materials.append(bpy.data.materials.new("check_horse_box"))
+        res = rx.export_model(bpy.context, [bx], hr, OUT / "check_realdata_horse_box.rigid_model_v2", "horse01")
+        hb = rm.read((OUT / "check_realdata_horse_box.rigid_model_v2").read_bytes())
+        att = [rm._cstr(a[0]) if isinstance(a[0], bytes) else a[0] for a in hb.lods[0].parts[0].material.attachments]
+        if hb.skeleton != "horse01" or [l.distance for l in hb.lods] != [15.0, 30.0, 45.0, 1000.0] \
+                or att != ["root", "spine_1", "spine_2", "head", "clav_left", "clav_right"] \
+                or {order[int(b)] for b in hb.lods[0].parts[0].vertices["bone"][:, 0]} != {"spine_1"}:
+            problems.append(f"horse box: {hb.skeleton}, {[l.distance for l in hb.lods]} m, attach {att}")
+        notes.append(f"Add Pharaoh Horse Rig: 99 bones; a box on spine_1 exports on horse01 at "
+                     f"{'/'.join(f'{l.distance:g}' for l in hb.lods)} m with CA's 6 horse attach points")
+    # (b) CA's own files
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    if real is None or not real.is_dir():
+        log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+            + (f"; problems: {problems}" if problems else ""))
+        return log("INFO", name, "CA_REAL_DIR not set: CA's own chariots and horses were not compared (fill it in with "
+                                 "the folder the unit editor's Copy chariot / Copy CA's horse for Blender wrote)")
+    chariots = sorted(real.rglob("chariot.json"))
+    for man in chariots:
+        p = fresh()
+        unit = man.parent.name
+        try:
+            info = json.loads(man.read_text(encoding="utf-8"))
+            r = bpy.ops.tw_bridge.import_ca_chariot(filepath=str(man))
+            rig = next((o for o in bpy.data.objects if o.type == "ARMATURE" and cb.PROP in o), None)
+            if r != {"FINISHED"} or rig is None:
+                problems.append(f"{unit}: Import CA Chariot {r}")
+                continue
+            out = Path(p.output_dir) / "chariot" / f"check_real_{unit}.rigid_model_v2"
+            cb.export_chariot(bpy.context, rig, out)
+            ca, me = rm.read((man.parent / info["file"]).read_bytes()), rm.read(out.read_bytes())
+            sk = gs.read_skeleton((man.parent / info["tech"]).read_bytes())
+            ca_tris = [sum(len(q.indices) // 3 for q in l.parts) for l in ca.lods]
+            tris = [sum(len(q.indices) // 3 for q in l.parts) for l in me.lods]
+            worst, bad = _weights_match(rm, np.concatenate([q.vertices for q in ca.lods[0].parts]),
+                                        np.concatenate([q.vertices for q in me.lods[0].parts]))
+            blended = sum(1 for d in _eff_weights(rm, np.concatenate([q.vertices for q in ca.lods[0].parts])) if len(d) > 1)
+            why = []
+            if me.skeleton != ca.skeleton or len(rig.data.bones) != len(sk["bones"]):
+                why.append(f"skeleton {me.skeleton!r} ({len(rig.data.bones)} bones), CA {ca.skeleton!r} ({len(sk['bones'])})")
+            if [l.distance for l in me.lods] != [l.distance for l in ca.lods]:
+                why.append(f"LODs {[l.distance for l in me.lods]} m, CA {[l.distance for l in ca.lods]}")
+            if any(abs(a - b) > 0.05 * b for a, b in zip(tris, ca_tris)):
+                why.append(f"triangles {tris}, CA {ca_tris}")
+            if bad:
+                why.append(f"{bad} vertices off CA's weights (worst {worst * 255:.1f}/255)")
+            if why:
+                problems.append(f"{unit}: " + ", ".join(why))
+            notes.append(f"{unit}: {len(sk['bones'])} bones, {blended} blended vertices kept (worst "
+                         f"{worst * 255:.1f}/255), {'/'.join(str(t) for t in tris)} triangles at "
+                         f"{'/'.join(f'{l.distance:g}' for l in me.lods)} m")
+        except Exception as exc:
+            problems.append(f"{unit}: {type(exc).__name__}: {exc}")
+    horses = 0
+    for man in sorted(real.rglob("parts.json")):
+        try:
+            data = json.loads(man.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if data.get("skeleton") != "horse01":
+            continue
+        for mdl in data.get("models", []):
+            f = man.parent / mdl["file"]
+            if not f.is_file():
+                continue
+            p = fresh()
+            bpy.ops.tw_bridge.add_pharaoh_horse_rig()
+            arm = p.target_armature
+            order = json.loads(arm.data[gs.ORDER_PROP])
+            try:
+                objs, inotes = ci.import_model(bpy.context, f, arm, slot=mdl.get("slot", ""), editable=True)
+                out = OUT / f"check_real_horse_{man.parent.name}_{f.stem}.rigid_model_v2"
+                rx.export_model(bpy.context, objs, arm, out, "horse01")
+                ca, me = rm.read(f.read_bytes()), rm.read(out.read_bytes())
+                worst, bad = _weights_match(rm, ca.lods[0].parts[0].vertices,
+                                            np.concatenate([q.vertices for q in me.lods[0].parts]))
+                used = sorted({int(b) for q in me.lods[0].parts for b in q.vertices["bone"][rm.weights(q.vertices) > 0]})
+                why = []
+                if me.skeleton != "horse01" or [l.distance for l in me.lods] != [15.0, 30.0, 45.0, 1000.0]:
+                    why.append(f"skeleton {me.skeleton}, LODs {[l.distance for l in me.lods]}")
+                if bad or inotes or (used and used[-1] > 44):
+                    why.append(f"{bad} vertices off CA's weights (worst {worst * 255:.1f}/255), bones up to "
+                               f"{used[-1] if used else '-'}, {inotes}")
+                if why:
+                    problems.append(f"horse {f.stem}: " + ", ".join(why))
+                horses += 1
+            except Exception as exc:
+                problems.append(f"horse {f.stem}: {type(exc).__name__}: {exc}")
+    if horses:
+        notes.append(f"{horses} CA horse model(s) round-trip on the built-in horse rig (bones, weights, horse01)")
+        # Weights from CA Body: a slightly bigger copy of the last body takes horse bones
+        p = fresh()
+        bpy.ops.tw_bridge.add_pharaoh_horse_rig()
+        arm = p.target_armature
+        body_man = next((m for m in sorted(real.rglob("parts.json"))
+                         if any(x.get("slot", "").lower() in ("body", "horse") and (m.parent / x["file"]).is_file()
+                                for x in json.loads(m.read_text(encoding="utf-8")).get("models", []))), None)
+        if body_man is not None:
+            refs, _n = ci.import_folder(bpy.context, body_man.parent, arm)
+            src = ci.reference_objects(bpy.context, body_only=True)
+            mine = src[0].copy()
+            mine.data = src[0].data.copy()
+            for k in list(mine.keys()):
+                del mine[k]
+            mine.vertex_groups.clear()
+            mine.modifiers.clear()
+            mine.parent = None
+            mine.name = "check_my_horse"
+            bpy.context.scene.collection.objects.link(mine)
+            for v in mine.data.vertices:
+                v.co *= 1.03
+            select_only([mine], mine)
+            r = bpy.ops.tw_bridge.weights_from_ca()
+            gm = sorted(g.name for g in mine.vertex_groups)
+            if r != {"FINISHED"} or len(gm) < 10 or not set(gm) <= set(order[:45]) \
+                    or any(str(o.get(ci.SLOT, "")).lower() not in ("body", "horse") for o in src):
+                problems.append(f"Weights from CA Body on a new horse: {r}, {len(gm)} bones, sources "
+                                f"{[o.get(ci.SLOT) for o in src]}")
+            notes.append(f"Weights from CA Body: a new horse took {len(gm)} horse bones from CA's "
+                         f"{src[0].get(ci.SLOT)} only")
+    if not chariots and not horses:
+        notes.append(f"no chariot.json or horse parts.json under {real}")
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
         + (f"; problems: {problems}" if problems else ""))
 
