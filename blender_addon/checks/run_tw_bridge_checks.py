@@ -4577,7 +4577,7 @@ def c_chariot_breakup(name):
     if wl is not None and wl.animation_data and wl.animation_data.action:
         bpy.context.scene.frame_set(3)
         M = rig.matrix_world.inverted() @ wl.matrix_world
-        want3 = cbu.to_armature(Matrix_of(frames, 2, 1, shift))
+        want3 = cbu.to_armature(_breakup_preview_move(frames, 2, 1, shift))
         err = max(abs(a - b) for ra, rb in zip(M, want3) for a, b in zip(ra, rb))
         bpy.context.scene.frame_set(1)
         if err > 1e-3:
@@ -4748,7 +4748,7 @@ def c_chariot_breakup(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
-def Matrix_of(frames, f, b, shift):
+def _breakup_preview_move(frames, f, b, shift):
     """The preview's expected game move of piece b at clip frame f: T(-s) G_f G_0^-1 T(s)."""
     from mathutils import Matrix as M
     s = M.Translation(Vector(tuple(shift)))
