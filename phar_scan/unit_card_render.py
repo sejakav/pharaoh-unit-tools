@@ -334,3 +334,59 @@ def render(files, gdb, u, rows, art_files, cards_dir, jobs_dir, out_dir, do_rend
     except (OSError, ValueError):
         pass
     return cid, notes
+
+
+# ---------------------------------------------------------------- general portraits (D8 P1)
+# Added 8 Dec 2026 by a separate AI (Claude, builder "portrait"); see unit_portrait.py and docs/designs/portrait.md.
+# The card's own job (plan()) with "kind": "portrait" and the pixel sizes of CA's portraits: card_render_blender.py
+# frames the head and shoulders and writes one PNG per portrait folder (unit_portrait.out_name). Kept in out/cards/<id>/.
+PORTRAIT_RENDERER = 1
+
+
+def render_portrait(files, gdb, u, rows, art_files, sizes, cards_dir, jobs_dir, out_dir, do_render=True):
+    """(id of the unit's rendered portrait in cards_dir or None when do_render is off, notes). sizes: {folder: (w, h)}."""
+    import unit_portrait
+    if not do_render:
+        return None, ['the portrait is rendered when you build (or with Render portrait now)']
+    job, blobs, _cid, notes = plan(files, gdb, u, rows, art_files)
+    job.update(kind='portrait', portrait_renderer=PORTRAIT_RENDERER, sizes={f: list(s) for f, s in sizes.items()})
+    h = hashlib.sha1(json.dumps(job, sort_keys=True).encode())
+    if os.path.isfile(SCRIPT):
+        h.update(open(SCRIPT, 'rb').read())
+    for n in sorted(blobs):
+        h.update(n.encode()); h.update(blobs[n])
+    pid = h.hexdigest()[:16]
+    final = os.path.join(cards_dir, pid)
+    want = [os.path.join(final, unit_portrait.out_name(f)) for f in sizes]
+    if all(os.path.isfile(p) for p in want):
+        return pid, notes
+    jd = os.path.join(jobs_dir, pid)
+    shutil.rmtree(jd, ignore_errors=True)
+    os.makedirs(jd)
+    for n, b in blobs.items():
+        with open(os.path.join(jd, n), 'wb') as f:
+            f.write(b)
+    with open(os.path.join(jd, 'job.json'), 'w', encoding='utf-8') as f:
+        json.dump(job, f, indent=1)
+    tmp = final + '_tmp'
+    shutil.rmtree(tmp, ignore_errors=True)
+    exe = find_blender(out_dir)
+    flags = 0x08000000 if sys.platform == 'win32' else 0
+    try:
+        p = subprocess.run([exe, '-b', '--factory-startup', '--python', SCRIPT, '--', jd, tmp],
+                           capture_output=True, timeout=900, creationflags=flags)
+    except subprocess.TimeoutExpired:
+        raise uc.Problem(f"{u['key']}: Blender took over 15 minutes on the general's portrait and was stopped")
+    err = os.path.join(tmp, 'error.txt')
+    if p.returncode != 0 or not all(os.path.isfile(os.path.join(tmp, unit_portrait.out_name(f))) for f in sizes):
+        why = open(err, encoding='utf-8').read().strip().splitlines()[-1] if os.path.isfile(err) else \
+            ((p.stderr or p.stdout or b'').decode('utf-8', 'replace').strip().splitlines() or ['no output'])[-1]
+        raise uc.Problem(f"{u['key']}: Blender could not render the general's portrait: {why}")
+    shutil.rmtree(final, ignore_errors=True)
+    os.replace(tmp, final)
+    shutil.rmtree(jd, ignore_errors=True)
+    try:
+        notes += json.load(open(os.path.join(final, 'portrait.json'), encoding='utf-8')).get('notes', [])
+    except (OSError, ValueError):
+        pass
+    return pid, notes

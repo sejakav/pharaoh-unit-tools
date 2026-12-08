@@ -154,6 +154,8 @@ def portrait_sizes(files, card):
 def portrait_check(gdb, files, u, rows, log, warns):
     """After the unit card is settled (unit_card.build): a general whose card has no portrait gets a warning, and
     the note says CA's portrait sizes for the copied general's card (what part P1 will render). Never blocks."""
+    # The editor now calls unit_portrait.build() instead (D8 P1, separate AI "portrait"), which copies or renders the
+    # portrait and warns only when neither works; this check stays for test_hero.py and older callers.
     import unit_card
     mu = {r['unit']: r for r in gdb.table('main_units')['rows']}
     src = mu.get(u.get('clone_from')) or {}

@@ -638,12 +638,113 @@ def main_clip(job_dir, out_dir):
                'notes': notes}, open(os.path.join(out_dir, 'preview.json'), 'w'), indent=1)
 
 
+# ---------------------------------------------------------------- general portraits (roadmap D8 P1)
+# Added 8 Dec 2026 by a separate AI (Claude, builder "portrait"). A job with "kind": "portrait" (unit_card_render.
+# render_portrait) is the card's job plus "sizes" {portrait folder: [w, h]} read from CA's own portraits: the same unit,
+# textures, stand pose and lights, but a head-and-shoulders camera: from the chest (PORTRAIT_LO of the figure's height)
+# to just above the head (PORTRAIT_HI), centred on the head bone, a slight three-quarter view, transparent background.
+# Rendered once at the largest size and scaled down to the others; writes <folder with / as _>.png and portrait.json.
+PORTRAIT_LO, PORTRAIT_HI = 0.62, 1.04
+
+
+def main_portrait(job_dir, out_dir):
+    job = json.load(open(os.path.join(job_dir, 'job.json'), encoding='utf-8'))
+    J = lambda f: os.path.join(job_dir, f)
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    scene = bpy.context.scene
+    skels = {k: tw_anim.read(J(f)) for k, f in job['skeletons'].items()}
+    clip = tw_anim.read(J(job['pose'])) if job.get('pose') else None
+    posed = {k: bind_and_pose(s, clip, job.get('twist', TWIST)) for k, s in skels.items()}
+    default = job.get('skeleton') or next(iter(skels))
+    notes, pts = [], []
+    for mi, m in enumerate(job['models']):
+        model = rmv2.read(open(J(m['file']), 'rb').read())
+        names, wb, wp = posed.get(model.skeleton or default) or posed[default]
+        for pi, part in enumerate(model.lods[0].parts):
+            got = posed_part(part, names, wb, wp, m.get('attach'))
+            if got is None:
+                notes.append(f"{m.get('name', m['file'])} part {pi}: vertex layout not handled, left out")
+                continue
+            pos, nrm, uv, tri = got
+            got = {k: (m.get(k) or []) for k in ('textures', 'masks', 'specs', 'glosses')}
+            pick = lambda k: J(got[k][pi]) if pi < len(got[k]) and got[k][pi] else None
+            # tri[:, ::-1]: the game-to-Blender axis change is a mirror, so the faces would point inwards; Cycles then
+            # turns the (correct) shading normals round and the figure renders dark. Wound back here.
+            add_mesh(f'm{mi}p{pi}', pos, nrm, uv, np.ascontiguousarray(tri[:, ::-1]),
+                     material(f'm{mi}p{pi}', pick('textures'), pick('masks'), pick('specs'), pick('glosses')))
+            pts.append(pos)
+    if not pts:
+        raise RuntimeError('nothing to render: no model part could be read')
+    pts = np.concatenate(pts)
+    sizes = {f: tuple(int(x) for x in s) for f, s in job['sizes'].items()}
+    W, H = max(sizes.values(), key=lambda s: s[0] * s[1])
+    names, wb, wp = posed[default]
+    zmin = float(pts[:, 2].min())
+    if 'head' in wp:
+        head = to_blender(np.array([list(wp['head'].to_translation())]))[0]   # game y is up
+        h = (float(head[2]) - zmin) / HEAD_SHARE
+        cx, cy = float(head[0]), float(head[1])
+    else:   # no head bone: the top of the model
+        h = float(pts[:, 2].max()) - zmin
+        top = pts[pts[:, 2] >= zmin + 0.85 * h]
+        cx, cy = float(top[:, 0].mean()), float(top[:, 1].mean())
+        notes.append('no head bone: framed on the top of the model')
+    z_lo, z_hi = zmin + PORTRAIT_LO * h, zmin + PORTRAIT_HI * h
+    span, z_mid = z_hi - z_lo, (z_lo + z_hi) / 2
+    lens = job.get('portrait_lens', 85.0)
+    cam_d = bpy.data.cameras.new('portrait')
+    cam_d.lens, cam_d.sensor_fit, cam_d.sensor_height = lens, 'VERTICAL', 24.0   # the height spans chest to head
+    dist = (span / 2) / math.tan(math.atan(12.0 / lens))
+    a, e = math.radians(job.get('portrait_azimuth', -18.0)), math.radians(job.get('portrait_elevation', 3.0))
+    cam = bpy.data.objects.new('portrait', cam_d)
+    cam.location = (cx - dist * math.sin(a) * math.cos(e), cy - dist * math.cos(a) * math.cos(e), z_mid + dist * math.sin(e))
+    scene.collection.objects.link(cam)
+    aim(cam, (cx, cy, z_mid))
+    scene.camera = cam
+    c = Vector((cx, cy, z_mid))
+    key = light('key', 'AREA', c + Vector((-2.2, -3.0, 2.0)), 1400.0, (1.0, 0.91, 0.80), 1.6); aim(key, c)   # the card's lights
+    fill = light('fill', 'AREA', c + Vector((3.0, -2.2, 0.2)), 110.0, (0.80, 0.86, 1.0), 3.0); aim(fill, c)
+    rim = light('rim', 'AREA', c + Vector((1.2, 3.0, 1.8)), 900.0, (1.0, 0.95, 0.88), 1.2); aim(rim, c)
+    world = scene.world or bpy.data.worlds.new('World')
+    scene.world = world
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs['Color'].default_value = (0.32, 0.30, 0.28, 1.0)
+    bg.inputs['Strength'].default_value = 0.25
+    engine = set_engine(scene)
+    r = scene.render
+    r.resolution_x, r.resolution_y = W, H
+    r.resolution_percentage = 100
+    r.film_transparent = True
+    r.image_settings.file_format = 'PNG'
+    r.image_settings.color_mode = 'RGBA'
+    scene.view_settings.view_transform = 'Standard'
+    scene.view_settings.look = 'None'
+    os.makedirs(out_dir, exist_ok=True)
+    raw = os.path.join(out_dir, '_render.png')
+    r.filepath = raw
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(raw)
+    w, hh = img.size
+    rgba = np.array(img.pixels[:], dtype=np.float32).reshape(hh, w, 4)[::-1]
+    bpy.data.images.remove(img)
+    os.remove(raw)
+    for folder, (pw, ph) in sizes.items():
+        save_png(rgba if (pw, ph) == (w, hh) else resample(rgba, pw, ph),
+                 os.path.join(out_dir, folder.replace('/', '_') + '.png'))
+    json.dump({'kind': 'portrait', 'engine': engine, 'blender': bpy.app.version_string, 'notes': notes,
+               'sizes': {f: list(s) for f, s in sizes.items()}, 'camera_distance': round(dist, 3),
+               'frame_m': [round(z_lo, 3), round(z_hi, 3)]},
+              open(os.path.join(out_dir, 'portrait.json'), 'w'), indent=1)
+
+
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     job_dir, out_dir = argv[0], argv[1]
     try:
         kind = json.load(open(os.path.join(job_dir, 'job.json'), encoding='utf-8')).get('kind')   # A4 (separate AI)
-        (main_clip if kind == 'clip' else main)(job_dir, out_dir)
+        {'clip': main_clip, 'portrait': main_portrait}.get(kind, main)(job_dir, out_dir)   # portrait: D8 P1 (separate AI)
     except Exception:
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(out_dir, 'error.txt'), 'w', encoding='utf-8') as f:
