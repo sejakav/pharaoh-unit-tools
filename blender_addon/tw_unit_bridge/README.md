@@ -421,6 +421,25 @@ Design: docs/designs/chariotbody.md. Panel 3, box **Your chariot body**. Unteste
 - Check 38 builds a CA-shaped chariot itself (no CA files needed) and tests the import, the export and the refusal.
   The unit editor's side (pointing a copied chariot unit at your body): `py test_chariot_body.py` in phar_scan.
 
+## Your own horse (added by a separate AI, builder "horse", roadmap D10 P3)
+
+Horses move on the game's horse skeleton (horse01, 99 bones), not the soldier's. The add-on does not carry it (its
+bone names and pose are only in the game's files), so it reads it from the game's own skeleton file:
+
+1. In the unit editor, on a copied horsemen or chariot unit ("Rider and horse" / "Chariot and crew"), press
+   **Copy CA's horse for Blender**: CA's horse (models, textures), `horse01.anim` and a `parts.json`.
+2. Panel 1: **Add Rig from Skeleton File**, pick that `horse01.anim`: the horse rig, bones where CA's horse has them,
+   becomes the Target Rig.
+3. **Import CA Model** with that `parts.json` (as reference), put your horse over CA's (move, scale), select it and
+   **Weights from CA Body**: it bends like CA's horse.
+4. **Export Pharaoh Unit**: the model on horse01 (4 LODs), textures and a far-away stand-in (a cut-down copy; the
+   stand-in made of shapes is for soldiers).
+5. In the editor, **Horses: my horse folder** with that folder. The unit's horses (both on each chariot) wear it and
+   move with CA's horse animations. Not yet tested in game.
+
+Any other game skeleton file works the same way (the rig keeps the file's bone order, which is how a model names its
+bones). Retargeting Mixamo clips still needs the soldier rig; horse clips stay CA's.
+
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 
 A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks

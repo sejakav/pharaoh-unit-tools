@@ -129,8 +129,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   horses and the crew's animations stay CA's; nothing of CA's changes.
 - Men must be a multiple of the crew per chariot; the number of chariots follows Men.
 - Refused for now: dressing the crew of a general's chariot (an own model on a horseman unit is allowed since the
-  cavalry section below). Own chariots and
-  horses are not offered yet. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
+  cavalry section below). Own chariot bodies and horses: see "Your own chariot body" below and the horse
+  section. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
   fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
 - **The crew's own animations** (added by a separate AI, builder "chariot2", D10 P1). Each crew role also has
   **Animations**: *CA's* (the default) or *your clips*: a clips folder or a clip set from the library, made in
@@ -188,6 +188,22 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   a rider action are only those on the same mount. Export rider clips from Blender with "Clip is for: Rider".
 - Not tested in game. Files: `unit_rider.py` (hooks in unit_anim, unit_chariot, unit_checks, unit_card_render);
   `py test_rider.py` (fakes plus CA's rider clips from Extract animation samples). Design: `docs/designs/cavalry.md`.
+
+## Unit editor: your own horses (added by a separate AI, builder "horse", roadmap D10 part P3)
+
+- A copied horsemen or chariot unit's **Rider and horse** / **Chariot and crew** section has **Horses: CA's / my
+  horse folder**. With a folder (one the Blender add-on's Export Pharaoh Unit wrote, model bound to the horse
+  skeleton horse01) every horse of the unit (both on each chariot) wears your model as the whole horse; CA's
+  mane, armour and reins go. The horses keep CA's animations, speed and sounds. The unit gets its own look and mount
+  rows and model definition (`<key>_horse`, copies of CA's), and its `land_units.mount` points at them; nothing of
+  CA's changes. Far away: your stand-in if the folder has one, else CA's horse stand-in as it was.
+- **Copy CA's horse for Blender** copies the unit's CA horse (models, textures), the horse skeleton `horse01.anim`
+  and a `parts.json` into `out\ca_parts\<unit>_horse`, for the add-on's Add Rig from Skeleton File and Import CA Model.
+- Refused in plain words: a unit without horses, camels and oxen (other skeletons), a model not bound to horse01, a
+  mount missing from the game's mounts table, a key already taken. Not tested in game. Files: `unit_horse.py`
+  (one hook each in editor.py and editor.html); `py test_horse.py` tests it with fakes. Design: `docs/designs/horse.md`.
+- The page now also sends a chariot crew's looks and clips (`crew`, `crew_anim`) with the unit; before, they were
+  shown but never reached the build.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 

@@ -27,6 +27,7 @@ import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure
 import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
 import unit_chariot_body as ucbody   # D10 P3 your own chariot body (separate AI, builder "chariotbody")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
+import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1570,6 +1571,7 @@ class Data:
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
+                    art_files.update(uhorse.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # your own horses (separate AI "horse", D10 P3)
                     art_files.update(ucbody.apply(self.gdb, self.files, u, rows, mod, log, warns))   # your own chariot body (separate AI "chariotbody", D10 P3)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
@@ -2172,7 +2174,20 @@ class Data:
                             anim_warns=self.a7_by_unit.get(u.get('key')))
 
     def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
-        return uchar.describe(self.gdb, self.files, key)
+        return uhorse.add_to(self.gdb, self.files, uchar.describe(self.gdb, self.files, key))   # + Horses choice (separate AI "horse", D10 P3)
+
+    # ---- D10 P3 your own horses (separate AI, builder "horse", unit_horse.py) ----
+    def horse_check(self, folder):
+        """Check folder for the Horses choice: what the horse folder holds."""
+        with self.lock:
+            return uhorse.check_folder(folder)
+
+    def horse_parts(self, body):
+        """Copy CA's horse for Blender: the copied unit's CA horse, its skeleton and a parts.json, read-only."""
+        unit = body.get('unit') or ''
+        folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'ca_parts', f'{unit}_horse')
+        with self.lock:
+            return uhorse.copy_for_blender(self.gdb, self.files, unit, folder)
 
     def chariot_body(self, key):   # the chariot's model, skeleton and detail levels, read-only (separate AI "chariotbody", D10 P3)
         with self.lock:
@@ -2288,6 +2303,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
             if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
                 return self._send(200, DATA_OBJ.chariot(q['key']))
+            if u.path == '/api/horse/check':   # your horse's folder (separate AI "horse", D10 P3)
+                try:
+                    return self._send(200, DATA_OBJ.horse_check(q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/chariot/body':   # the chariot's body read-out (separate AI "chariotbody", D10 P3)
                 return self._send(200, DATA_OBJ.chariot_body(q['key']))
             if u.path == '/api/chariot/anim/autofill':   # a crew role's own clips (separate AI "chariot2", D10 P1)
@@ -2409,6 +2429,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.recruit_chains(body))
             if self.path == '/api/recruit/overview':
                 return self._send(200, DATA_OBJ.recruit_overview(body))
+            if self.path == '/api/horse/parts':   # Copy CA's horse for Blender (separate AI "horse", D10 P3)
+                try:
+                    return self._send(200, DATA_OBJ.horse_parts(body))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if self.path == '/api/chariot/body/copy':   # Copy chariot for Blender (separate AI "chariotbody", D10 P3)
                 return self._send(200, DATA_OBJ.chariot_body_copy(body))
             if self.path == '/api/look/parts':   # Copy parts for Blender (separate AI)

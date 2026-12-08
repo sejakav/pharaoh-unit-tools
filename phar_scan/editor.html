@@ -227,6 +227,10 @@ function spec() {
       o.anim = JSON.parse(JSON.stringify(u.anim.clips ? { slots: u.anim.slots || {}, clips: u.anim.clips } : { slots: u.anim.slots }));
     if (o.anim && u.anim.for && u.anim.for !== 'bodyguards') o.anim.for = u.anim.for;   // the general's own clips (separate AI, builder general2)
     if (o.anim && u.anim.general_slots && Object.keys(u.anim.general_slots).length) o.anim.general_slots = JSON.parse(JSON.stringify(u.anim.general_slots));
+    // D10 (separate AI, builder "horse"): the chariot crew's looks and clips were never sent to the editor; your own horses
+    if (u.kind !== 'change' && u.crew && Object.keys(u.crew).length) o.crew = JSON.parse(JSON.stringify(u.crew));
+    if (u.kind !== 'change' && u.crew_anim && Object.keys(u.crew_anim).length) o.crew_anim = JSON.parse(JSON.stringify(u.crew_anim));
+    if (u.kind !== 'change' && u.horse) o.horse = { folder: (u.horse.folder || '').trim() };
     if (!u.cb_same) o.custom_battle_factions = u.custom_battle_factions;
     if (u.rmode === 'choose') o.recruit = u.recruit.map(r => ({ chain: r.chain, from: Number(r.from), faction: r.faction || '' }));
     else if (u.rmode === 'none') o.recruit = [];
@@ -655,7 +659,7 @@ function chariotHtml(u) {
     const rd = d.rider, holds = rd.look_read && rd.held.length ? ` He keeps CA's ${rd.held.map(esc).join(', ')}.` : '';
     return head + `<div>Rider: the unit's own figure, CA's <code>${esc(rd.animations)}</code> animations (they sit him in the saddle and move with the horse),
         ${u.art ? `<b>wears your model (section 7)</b> in place of CA's look <code>${esc(rd.look)}</code>.${holds}` : `looks like <code>${esc(rd.look)}</code>${rd.look_read ? ` (wears ${rd.worn.map(esc).join(', ') || 'nothing'}; holds ${rd.held.map(esc).join(', ') || 'nothing'})` : ''}.`}</div>
-      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>. Your own horses come later.</div>${warns}
+      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${horseHtml(u, d)}${warns}
       <div class="hint">${u.art ? '' : 'Turn section 7 on to put your model on the rider. '}Your own rider clips (section 10) are seated on CA's:
         each takes the length and path of the CA rider clip it replaces (the horse's step), and CA's hips and legs in the saddle; your clip
         gives the upper body. In Blender, export them with "Clip is for: Rider". The unit card shows the rider standing (the horse isn't drawn).
@@ -675,7 +679,7 @@ function chariotHtml(u) {
       ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${crewAnimHtml(u, r)}`}</div>`; }).join('');
   const o = d.others, g = d.general_figure;
   return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
-      Your own ${beast}s come later.</div>
+      </div>${horseHtml(u, d)}
     ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
     ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)}). A general's crew keep CA's looks for now.</div>` : ''}
@@ -805,7 +809,61 @@ function wireChariot(u) {
     CREWINFO[u.key + '|' + k] = i; if (box(k)) box(k).innerHTML = crewInfoHtml(i, a, k); wireCrewSkins(u); scheduleCheck(); });
   wireCrewSkins(u);
   wireCrewAnim(u);   // D10 P1 (separate AI, builder "chariot2"): a crewman's own animations
+  wireHorse(u);   // D10 P3 (separate AI, builder "horse"): your own horses
   wireChariotBody(u);   // D10 P3 (separate AI, builder "chariotbody"): your own chariot body
+}
+// ---- D10 P3 (added by a separate AI, builder "horse", see unit_horse.py): your own horses ----
+// "Horses: CA's / my horse folder" for a copied horsemen or chariot unit. Spec: u.horse = {folder}. The build makes a
+// look and a mount row of the unit's own (<key>_horse) from CA's, with your model as the whole horse; CA's horse
+// animations, speed and sounds stay. "Copy CA's horse for Blender" copies CA's horse and the horse01 skeleton.
+const HORSEINFO = {}, HORSEPARTS = {};
+function horseHtml(u, d) {
+  const h = d.horse; if (!h) return '';
+  const own = h.own || {}, mine = !!u.horse, a = u.horse || {}, info = HORSEINFO[u.key];
+  const copied = HORSEPARTS[u.key] ? `<div class="msg ${HORSEPARTS[u.key].error ? 'bad' : 'good'}">${esc(HORSEPARTS[u.key].error ||
+      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}, then Import CA Model with parts.json.`)}</div>` : '';
+  if (!own.can) return `<div class="hint">Horses: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
+  const sel = `<div class="row"><label>Horses</label><select data-horse="1">
+      <option value="ca" ${mine ? '' : 'selected'}>CA's (look ${esc(h.look || '?')})</option>
+      <option value="folder" ${mine ? 'selected' : ''}>my horse folder…</option></select>
+      <button data-horseparts="1" title="Copies this unit's CA horse (its models and textures), the horse skeleton (horse01.anim) and a parts.json into out\\ca_parts, read-only, to model your horse on in Blender">Copy CA's horse for Blender</button></div>${copied}`;
+  if (!mine) return sel;
+  const lib = LIB && LIB.units.length ? `<div class="row"><label>From the library</label><select data-horselib="1" style="flex:1">
+      <option value="">${LIB.units.some(e => sameDir(e.folder, a.folder)) ? '' : 'pick one…'}</option>${LIB.units.map(e =>
+      `<option value="${esc(e.folder)}" ${sameDir(e.folder, a.folder) ? 'selected' : ''}>${esc(e.name)} (${esc(e.what)})</option>`).join('')}</select></div>` : '';
+  if (!LIB) setTimeout(() => loadLib(), 0);
+  return sel + `<div style="margin-left:20px">
+    <div class="row"><label>Horse folder</label><input type="text" data-horsedir="1" value="${esc(a.folder || '')}" placeholder="C:\\TWTest\\library\\my_horse" style="flex:1">
+      <button data-horsecheck="1">Check folder</button></div>${lib}
+    <div data-horseinfo>${info ? horseInfoHtml(info) : ''}</div>
+    <div class="hint">Every horse of this unit${d.kind === 'chariot' ? ' (both on each chariot)' : ''} wears your model, as the whole horse
+      (CA's mane, armour and reins go). It moves with CA's ${esc(h.animations || '')} animations, so in Blender it must be bound to the horse
+      skeleton: Copy CA's horse for Blender, then Add Rig from Skeleton File (horse01.anim), Import CA Model (parts.json), fit your horse over
+      CA's, Weights from CA Body, Export Pharaoh Unit. The unit gets its own copies (look and mount ${esc(u.key)}_horse); CA's horses don't change.
+      Not yet tested in game.</div></div>`;
+}
+const horseInfoHtml = i => i.error ? `<div class="msg bad">${esc(i.error)}</div>` :
+  `<div class="msg ${i.warnings.length ? 'warn' : 'good'}">Model: ${esc(i.model)} · skeleton ${esc(i.skeleton || '?')} · ${i.lods} LODs ·
+    ${(i.tris || []).map(t => t.toLocaleString()).join(' / ')} triangles · ${i.texture_sets.length} texture set(s)${i.standin ? ' · far-away stand-in ' + esc(i.standin) : ''}${i.warnings.map(w => `<br>${esc(w)}`).join('')}</div>`;
+function wireHorse(u) {
+  const box = () => document.querySelector('[data-horseinfo]');
+  document.querySelectorAll('[data-horse]').forEach(sel => sel.onchange = e => {
+    if (e.target.value === 'ca') delete u.horse; else u.horse = { folder: '' };
+    delete HORSEINFO[u.key]; renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-horsedir]').forEach(inp => inp.oninput = e => {
+    u.horse.folder = e.target.value.trim().replace(/^"|"$/g, ''); delete HORSEINFO[u.key]; if (box()) box().innerHTML = ''; scheduleCheck(); });
+  document.querySelectorAll('[data-horselib]').forEach(sel => sel.onchange = () => {
+    if (!sel.value) return; u.horse.folder = sel.value; delete HORSEINFO[u.key]; renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-horsecheck]').forEach(b => b.onclick = async () => {
+    if (box()) box().innerHTML = '<div class="hint">Reading the folder…</div>';
+    let i;
+    try { i = await api('/api/horse/check?dir=' + encodeURIComponent(u.horse.folder || '')); } catch (e) { i = { error: e.message }; }
+    HORSEINFO[u.key] = i; if (box()) box().innerHTML = horseInfoHtml(i); });
+  document.querySelectorAll('[data-horseparts]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    let r;
+    try { r = await api('/api/horse/parts', { unit: u.clone_from }); } catch (e) { r = { error: e.message }; }
+    HORSEPARTS[u.key] = r; renderEditor(); });
 }
 function wireCrewSkins(u) {   // a role folder's "is skin" ticks (redrawn after Check folder)
   document.querySelectorAll('[data-crewskin]').forEach(c => c.onchange = e => {

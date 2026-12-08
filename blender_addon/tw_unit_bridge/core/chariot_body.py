@@ -9,7 +9,8 @@ the wheels, the pole pivot and the crew and horse attach points). The rule here:
 model is bound to the copied chariot's skeleton, which the unit editor ships as an unchanged copy, so the wheels, the
 pole and the attach points stay exactly CA's.
 
-import_chariot(): the tech skeleton's first frame becomes a "chariot rig" (every bone where CA put it), and the model's
+import_chariot(): the tech skeleton's first frame becomes a "chariot rig" (game_skeleton.build_rig: every bone where CA put
+it, the file's bone order kept), and the model's
 first detail level becomes your meshes on it (vertex groups = CA's bones, CA's UVs and textures). The rig remembers
 (custom property tw_chariot, JSON) the skeleton name and bone order, every bone's bind place, the RMV2 header's
 skeleton name, CA's detail levels (distance, level, quality, triangles) and each part's material block (attach points,
@@ -34,7 +35,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.kdtree import KDTree
 
-from . import rmv2
+from . import game_skeleton, rmv2   # game_skeleton: the horse builder's rig from a skeleton file (reused)
 from .anim_export import C, read_anim
 from .ca_import import _start_material, from_game
 from .rmv2_export import _baked_copy, _decimated, _parts_of, _remove, _triangles, part_names, to_game, used_slots
@@ -42,7 +43,6 @@ from .rmv2_export import _baked_copy, _decimated, _parts_of, _remove, _triangles
 PROP = "tw_chariot"            # on the chariot rig: what it came from (JSON)
 PART = "tw_chariot_part"       # on a material (and the imported meshes): which CA part's material block it uses
 COLLECTION = "Your chariot (from CA)"
-BONE_LENGTH = 0.12             # display length of the rig's bones (m); CA's chariot bones are points
 MOVED_LIMIT = 0.001            # a rig bone more than 1 mm from CA's place is refused: the game plays CA's skeleton
 SIZE_WARN = 0.15               # length, width or height more than 15 % off CA's: crew and beam stay at CA's places
 TRIS_WARN = 1.5                # first detail level more than 1.5 x CA's triangles
@@ -127,51 +127,20 @@ def _texture_file(game_path: str, textures: dict, folder: Path) -> str | None:
 
 # ---------------------------------------------------------------- import
 
-def _build_rig(context, sk: dict, name: str):
-    arm = bpy.data.armatures.new(name)
-    obj = bpy.data.objects.new(name, arm)
-    context.scene.collection.objects.link(obj)
-    view = context.view_layer
-    view.update()
-    prev = view.objects.active
-    view.objects.active = obj
-    obj.select_set(True)
-    bpy.ops.object.mode_set(mode="EDIT")
-    try:
-        worlds = bind_worlds(sk)
-        ebs = []
-        for (bname, _p), W in zip(sk["bones"], worlds):
-            e = arm.edit_bones.new(bname)
-            e.head, e.tail = (0, 0, 0), (0, BONE_LENGTH, 0)
-            M = C @ W
-            R = M.to_3x3().normalized()
-            if R.determinant() < 0:   # C mirrors (game axes are left-handed here); a bone needs a proper rotation
-                R = R @ Matrix.Diagonal((-1.0, 1.0, 1.0))
-            e.matrix = Matrix.Translation(M.to_translation()) @ R.to_4x4()
-            ebs.append(e)
-        for e, (_n, parent) in zip(ebs, sk["bones"]):
-            if 0 <= parent < len(ebs):
-                e.parent = ebs[parent]
-    finally:
-        bpy.ops.object.mode_set(mode="OBJECT")
-    obj.select_set(False)
-    if prev is not None and prev.name in view.objects:
-        view.objects.active = prev
-    view.update()
-    return obj
-
-
 def import_chariot(context, path, name: str | None = None) -> tuple:
     """CA's chariot as your starting meshes on its own skeleton. (rig, meshes, notes)."""
     if context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
     src = find_inputs(path)
-    sk = read_skeleton(Path(src["skeleton"]).read_bytes())
+    skel_bytes = Path(src["skeleton"]).read_bytes()
+    sk = read_skeleton(skel_bytes)
     model = rmv2.read(Path(src["model"]).read_bytes())
     stem = name or Path(src["model"]).stem
     bones = [b for b, _p in sk["bones"]]
     notes = []
-    rig = _build_rig(context, sk, f"TW Chariot ({stem})")
+    # the rig: game_skeleton's (bones at the bind pose, file bone order kept, //skeleton// marker), so the add-on's
+    # other tools see the chariot skeleton too
+    rig = game_skeleton.build_rig(context, skel_bytes, name=f"TW Chariot ({stem})")
     col = bpy.data.collections.get(COLLECTION) or bpy.data.collections.new(COLLECTION)
     if col.name not in context.scene.collection.children:
         context.scene.collection.children.link(col)

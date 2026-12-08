@@ -23,4 +23,5 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [General portraits: copy or render](portrait.md) (round 4) | D8 P1 | S |
 | [The general's own clips; his portrait and card in the campaign](general2.md) (round 5) | D8 P3 | M |
 | [Cavalry: riders in your model, rider clips seated on CA's](cavalry.md) (round 5) | D10 P2 | M |
+| [Your own horses: measurements and plan](horse.md) (round 6) | D10 P3 | M (P0), P1 later |
 | [Chariot body: your own chariot on CA's skeleton](chariotbody.md) (round 6) | D10 P3 | M, in parts P0-P1 |
