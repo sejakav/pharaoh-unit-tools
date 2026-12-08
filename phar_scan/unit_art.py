@@ -634,7 +634,8 @@ def _skeleton_warnings(info, skel, anim):
     if info['skeleton'] not in SKELETONS:
         w.append(f"the model is bound to '{info['skeleton'] or 'no skeleton'}'; Pharaoh's soldiers use humanoid01s "
                  "(set AssetEditor's game to Pharaoh and keep the //skeleton// marker from the Blender add-on)")
-    elif skel and info['skeleton'] != skel and not (info['skeleton'] == 'humanoid01' and skel == 'humanoid01s'):
+    elif skel and info['skeleton'] != skel and {info['skeleton'], skel} != {'humanoid01', 'humanoid01s'}:   # either way round
+        # (coordinator, unit sweep 8 Dec: CA's own humanoid01s soldiers play humanoid01 tables, e.g. the switch tables)
         w.append(f"the model is bound to {info['skeleton']} but the unit's animations ({anim}) play on {skel}")
     if info['version'] != 7:
         w.append(f"the model is RMV2 version {info['version']}; Pharaoh's own models are version 7")
