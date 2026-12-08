@@ -774,7 +774,7 @@ function chariotBodyHtml(u) {
       <code>${esc(b.skeleton || b.model_skeleton || '?')}</code> (${b.bones ?? '?'} bones; crew and horse places ${(b.attach || []).map(esc).join(', ') || 'not read'})${lods ? `; ${lods}` : ''}.
       When it is destroyed it breaks up (${file(b.break_up) || 'CA\'s'}) and leaves a wreck (${file(b.wreck) || 'CA\'s'}).
       ${(b.warnings || []).map(w => `<div class="msg warn">${esc(w)}</div>`).join('')}
-      <div class="row"><button data-cbodycopy="1" title="Copies CA's chariot model, its skeleton and textures (read-only) into a folder for Blender: Import CA Chariot in the Unit Bridge add-on (panel 3) opens its chariot.json">Copy chariot for Blender</button>
+      <div class="row"><button data-cbodycopy="1" title="Copies CA's chariot model, its skeleton and textures, and its wreck and break-up (read-only) into a folder for Blender: Import CA Chariot in the Unit Bridge add-on (panel 3) opens its chariot.json">Copy chariot for Blender</button>
         <span class="hint">${copied ? esc(copied) : ''}</span></div>
       <div class="row"><label>Body</label><select data-cbody="1">
         <option value="ca" ${own ? '' : 'selected'}>CA's</option>
@@ -782,8 +782,11 @@ function chariotBodyHtml(u) {
       ${own ? `<div style="margin-left:20px"><div class="row"><label title="The folder the Unit Bridge add-on's Export Chariot Body wrote: <name>.rigid_model_v2 and <name>_chariot.json">Folder</label>
         <input type="text" data-cbodydir="1" value="${esc(u.chariot_body.folder || '')}" placeholder="e.g. C:\\TWTest\\out\\chariot" style="flex:1"></div>
         <div class="hint">Your chariot goes in under this unit's key, on a copy of CA's skeleton: the wheels, the pole, the crew's and the horses' places
-          stay CA's, and so do the wreck and the break-up for now. Start it in Blender from this unit's own chariot (Copy chariot for Blender, then
-          Import CA Chariot) and keep the bones where they are. CA's units keep CA's chariot. Not yet tested in game.</div></div>` : ''}</div>`;
+          stay CA's. Start it in Blender from this unit's own chariot (Copy chariot for Blender, then
+          Import CA Chariot) and keep the bones where they are. CA's units keep CA's chariot. Not yet tested in game.
+          <!-- round 8 (separate AI, chariottex): your textures and your wreck -->
+          Your own textures (Export Chariot Body with "My own textures") and your wreck (Export Wreck) are used when they are in this
+          folder; otherwise CA's. Your wreck is used only if it is the same kind of model as CA's wreck of this chariot. The break-up stays CA's.</div></div>` : ''}</div>`;
 }
 function wireChariotBody(u) {
   const sel = document.querySelector('[data-cbody]');

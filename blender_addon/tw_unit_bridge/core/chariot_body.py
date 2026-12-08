@@ -96,6 +96,9 @@ def find_inputs(path) -> dict:
         tex = {k: str(folder / v) for k, v in (man.get("textures") or {}).items()}
         out = {"model": model, "skeleton": skel, "textures": tex, "ca_model": man.get("model", ""),
                "ca_tech": man.get("tech_path", ""), "engine": man.get("engine", "")}
+        # round 8 (separate AI, chariottex): CA's wreck, when Copy chariot for Blender copied it (its format is kept)
+        if man.get("wreck_file") and (folder / man["wreck_file"]).is_file():
+            out["wreck_file"], out["wreck_ca_path"] = folder / man["wreck_file"], man.get("wreck", "")
     else:
         model = path
         cands = [path.parent / "tech" / f"{path.stem}.anim", path.with_suffix(".anim")]
@@ -214,7 +217,17 @@ def import_chariot(context, path, name: str | None = None) -> tuple:
             "bbox": [allpos.min(0).tolist(), allpos.max(0).tolist()],
             "ca_model": src["ca_model"] or Path(src["model"]).name, "ca_tech": src["ca_tech"],
             "engine": src["engine"], "source": str(src["model"]), "skeleton_file": str(src["skeleton"])}
+    # round 8 (separate AI, chariottex): CA's wreck format for Export Wreck, and the "My own textures" checkbox (off)
+    if src.get("wreck_file"):
+        from . import chariot_wreck
+        try:
+            info["wreck_template"] = chariot_wreck.template(Path(src["wreck_file"]).read_bytes())
+            info["wreck_ca_path"] = src.get("wreck_ca_path", "")
+        except (ValueError, OSError, IndexError) as exc:
+            notes.append(f"CA's wreck could not be read ({exc}); Export Wreck will guess its format")
     rig[PROP] = json.dumps(info)
+    from . import chariot_tex
+    rig[chariot_tex.ROOT_PROP] = False
     context.view_layer.update()
     return rig, meshes, notes
 
@@ -342,9 +355,14 @@ def _part_index(obj, slot: int, info) -> int:
     return 0
 
 
-def export_chariot(context, rig, out_path, objects=None) -> dict:
-    """Your meshes on the chariot rig -> out_path (.rigid_model_v2) and <stem>_chariot.json. Returns a summary."""
+def export_chariot(context, rig, out_path, objects=None, own_textures=None, texture_size=None) -> dict:
+    """Your meshes on the chariot rig -> out_path (.rigid_model_v2) and <stem>_chariot.json. Returns a summary.
+    own_textures (round 8, separate AI "chariottex"): None = the rig's "My own textures" checkbox; on, the four Pharaoh
+    textures of every material are written next to the model and its parts name them (core/chariot_tex.py)."""
+    from . import chariot_tex
     info = rig_info(rig)
+    if own_textures is None:
+        own_textures = chariot_tex.wanted(rig)
     table = [b for b, _p in info["bones"]]
     moved = moved_bones(rig, info)
     if moved:
@@ -377,7 +395,7 @@ def export_chariot(context, rig, out_path, objects=None) -> dict:
         ca_first = max(lods[0]["triangles"], 1)
         model = rmv2.Model(version=7, skeleton=info.get("model_skeleton_name") or info["skeleton"],
                            skeleton_raw=_unb64(info["model_skeleton"]) or None)
-        lod_tris = []
+        lod_tris, part_mats = [], []   # part_mats: (part, its Blender material) for own textures
         for li, L in enumerate(lods):
             share = min(1.0, L["triangles"] / ca_first)
             lod = rmv2.Lod(distance=L["distance"], level=L["level"], quality=L["quality"], pad=_unb64(L["pad"]) or b"\0\0\0")
@@ -401,10 +419,24 @@ def export_chariot(context, rig, out_path, objects=None) -> dict:
                         _unb64(ca["shader"]), _unb64(ca["shader_unknown"]), _unb64(ca["shader_zero"]))
                     lod.parts.append(part)
                     n += len(part.indices) // 3
+                    mats = o.material_slots
+                    part_mats.append((part, mats[slot].material if slot < len(mats) else None, li))
             if not lod.parts:
                 raise ChariotError(f"detail level {li + 1} lost every part; give the model more triangles")
             model.lods.append(lod)
             lod_tris.append(n)
+        tex = None
+        if own_textures:   # round 8 (separate AI, chariottex): your own textures, next to the model
+            if not any(m is not None for _p, m, _l in part_mats):
+                raise ChariotError("My own textures is on, but the chariot meshes have no materials to make textures from")
+            tex = chariot_tex.export_sets(meshes, out_path.parent, out_path.stem, texture_size or chariot_tex.SIZE)
+            for part, mat, li in part_mats:
+                prefix = tex["sets"].get(mat.name) if mat is not None else None
+                if prefix:
+                    chariot_tex.point_at(part.material, prefix)
+                elif li == 0:
+                    warnings.append(f"{part.material.name}: no material, so it keeps CA's textures")
+            warnings += tex["warnings"][:3]
         data = rmv2.write(model)
         back = rmv2.read(data)              # reads back, or this raises before anything is written
         pos = np.concatenate([p.vertices["pos"][:, :3].astype(np.float64) for p in back.lods[0].parts])
@@ -429,7 +461,8 @@ def export_chariot(context, rig, out_path, objects=None) -> dict:
                    "parts": [{"name": p.material.name, "textures": [rmv2._cstr(t) if isinstance(t, bytes) else t
                                                                     for _s, t in p.material.textures]}
                              for p in model.lods[0].parts],
-                   "bbox": bbox, "ca_bbox": info["bbox"], "filled_vertices": filled, "warnings": warnings}
+                   "bbox": bbox, "ca_bbox": info["bbox"], "filled_vertices": filled, "warnings": warnings,
+                   "textures": tex}   # round 8 (separate AI, chariottex): {sets, files, size} or None (CA's)
         man = out_path.with_name(f"{out_path.stem}_chariot.json")
         man.write_text(json.dumps(summary, indent=1), encoding="utf-8")
         summary["path"], summary["manifest"] = str(out_path), str(man)

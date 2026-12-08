@@ -8,7 +8,7 @@ from pathlib import Path
 import bpy
 from bpy.props import StringProperty
 
-from .core import chariot_body, gltf_exporter
+from .core import chariot_body, chariot_tex, chariot_wreck, gltf_exporter
 
 
 class TWBRIDGE_OT_import_ca_chariot(bpy.types.Operator):
@@ -67,8 +67,45 @@ class TWBRIDGE_OT_export_chariot_body(bpy.types.Operator):
             return {"CANCELLED"}
         lods = ", ".join(f"{l['triangles']:,} at {l['distance']:g} m" for l in res["lods"])
         msg = f"Wrote {out.name} ({lods}) and {Path(res['manifest']).name} on {res['bones']} CA bones"
+        if res.get("textures"):   # round 8 (separate AI, chariottex): your own textures
+            msg += f", and your textures ({len(res['textures']['files'])} files, {res['textures']['size']} px)"
         self.report({"WARNING"} if res["warnings"] else {"INFO"},
                     msg + ("; " + "; ".join(res["warnings"][:3]) if res["warnings"] else "."))
+        return {"FINISHED"}
+
+
+class TWBRIDGE_OT_export_chariot_wreck(bpy.types.Operator):
+    """Added by a separate AI (round 8, builder "chariottex": D10 P3 part P1b, your own wreck)."""
+    bl_idname = "tw_bridge.export_chariot_wreck"
+    bl_label = "Export Wreck"
+    bl_description = ("Write your chariot as the wreck the game leaves on the field when it is destroyed: the chariot's "
+                      "meshes as they are posed now (pose the chariot rig to tip it over or drop a wheel, or leave it "
+                      "standing), without bones, as <name>_destroyed next to Export Chariot Body's files. The unit "
+                      "editor uses it only if it matches the format of CA's wreck; otherwise CA's wreck stays")
+    bl_options = {"REGISTER"}
+    name: StringProperty(name="Name", description="File name of your chariot (empty: Export Name), as for Export "
+                         "Chariot Body", default="")
+
+    def execute(self, context):
+        props = context.scene.tw_bridge
+        rig = chariot_body.chariot_rig_of(list(context.selected_objects) + ([context.active_object]
+                                                                            if context.active_object else []))
+        if rig is None:
+            self.report({"ERROR"}, "Select the chariot rig (made by Import CA Chariot) or one of its meshes.")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        stem = gltf_exporter.safe_stem(self.name or props.export_name or rig.name)
+        folder = Path(bpy.path.abspath(props.output_dir)) / "chariot"
+        try:
+            res = chariot_wreck.export_wreck(context, rig, folder, stem)
+        except (chariot_body.ChariotError, chariot_wreck.WreckError, ValueError) as exc:
+            self.report({"ERROR"}, f"Export Wreck: {exc}")
+            return {"CANCELLED"}
+        lods = ", ".join(f"{l['triangles']:,} at {l['distance']:g} m" for l in res["lods"])
+        msg = f"Wrote {Path(res['path']).name} ({lods}), no bones"
+        self.report({"WARNING"} if res["warnings"] else {"INFO"},
+                    msg + ("; " + "; ".join(res["warnings"][:2]) if res["warnings"] else "."))
         return {"FINISHED"}
 
 
@@ -79,6 +116,14 @@ def draw(layout):
     row = box.row(align=True)
     row.operator("tw_bridge.import_ca_chariot", icon="IMPORT")
     row.operator("tw_bridge.export_chariot_body", icon="EXPORT")
+    # round 8 (separate AI, chariottex): your own textures (a checkbox kept on the chariot rig) and your own wreck
+    ctx = bpy.context
+    rig = chariot_body.chariot_rig_of(list(getattr(ctx, "selected_objects", None) or [])
+                                      + ([ctx.active_object] if getattr(ctx, "active_object", None) else []))
+    row = box.row(align=True)
+    if rig is not None and chariot_tex.ROOT_PROP in rig:
+        row.prop(rig, f'["{chariot_tex.ROOT_PROP}"]', text="My own textures")
+    row.operator("tw_bridge.export_chariot_wreck", icon="MOD_EXPLODE")
 
 
-CLASSES = (TWBRIDGE_OT_import_ca_chariot, TWBRIDGE_OT_export_chariot_body)
+CLASSES = (TWBRIDGE_OT_import_ca_chariot, TWBRIDGE_OT_export_chariot_body, TWBRIDGE_OT_export_chariot_wreck)
