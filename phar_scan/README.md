@@ -84,6 +84,15 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - None of this is tested in game yet. Design and next parts (rendered portraits, campaign portraits and models):
   `docs/designs/d8.md`.
 
+## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
+
+At the top of every new unit's page, six steps in the order to do them: 1 copy a game unit, 2 your own model,
+3 its look, 4 animations, 5 unit card, 6 check and build. Each shows **done**, **needs you**, **optional** or
+**have a look** (a check before building warned about it), with one line on what to do, and a **Next:** line under
+them names the first step that needs you. Click a step to jump to its section, with the cursor on its first
+control. The states come from the unit, what its art and clips folders hold, and the last check of the mod
+(`unit_steps.py`, `POST /api/unit/steps`); nothing is changed by looking. `py test_steps.py` tests it without the game.
+
 ## Known limits
 
 Direct references only (variant to model chain not followed yet). Art files live in game packs, not the
