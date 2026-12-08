@@ -3,7 +3,7 @@ import math
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-from . import calibration, profile_loader, weapon_sets
+from . import bone_matcher, calibration, profile_loader, weapon_sets
 
 TW_FPS = 30  # default; the add-on's Game setting passes tw_fps (Pharaoh 20, Warhammer III 30)
 
@@ -47,6 +47,7 @@ def retarget_action_to_tw_rig(
     if not anim or not anim.action:
         raise ValueError(f"Source armature '{source_arm.name}' has no active Action to retarget.")
     src_action = anim.action
+    profile = bone_matcher.profile_for_source(source_arm, profile)   # D7: rigs without Mixamo names (separate AI)
 
     src_bones = [b.name for b in source_arm.data.bones]
     tgt_bones = [b.name for b in target_arm.data.bones]

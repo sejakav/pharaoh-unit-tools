@@ -103,18 +103,35 @@ def bone_map(src, tgt):
                                pl.load_skeleton_profile(BONE_MAP_JSON))
 
 
+def game_limbs(tgt, m):
+    """(source bone, its next source bone) for every limb segment, as the GAME skeleton defines them: a game bone
+    with exactly one mapped next bone (unmapped bones in between skipped). Fixed 8 Dec 2026 by a separate AI (D7):
+    the old rule (a source bone with exactly one mapped direct child) measured a body-shape difference, not motion,
+    on rigs with an extra bone between pelvis and thighs (Character Creator, CMU, Biped: 19 deg of false error).
+    For Mixamo rigs both rules pick the same limbs."""
+    inv = {t: s_ for s_, t in m.items()}
+    pairs = []
+    for t, s_ in inv.items():
+        nxt, stack = [], list(tgt.data.bones[t].children)
+        while stack:
+            c = stack.pop()
+            if c.name in inv:
+                nxt.append(c.name)
+            else:
+                stack.extend(c.children)
+        if len(nxt) == 1:
+            pairs.append((s_, inv[nxt[0]]))
+    return pairs
+
+
 def limb_errors(src, tgt, m):
     """Angle between matching limbs (bone head -> next mapped bone head) on the two rigs, in degrees."""
     out = {}
-    for s, t in m.items():
-        kids = [c.name for c in src.data.bones[s].children if c.name in m]
-        if len(kids) != 1:
-            continue
-        c = kids[0]
+    for s, c in game_limbs(tgt, m):
         ds = (src.matrix_world @ src.pose.bones[c].head) - (src.matrix_world @ src.pose.bones[s].head)
-        dt = (tgt.matrix_world @ tgt.pose.bones[m[c]].head) - (tgt.matrix_world @ tgt.pose.bones[t].head)
+        dt = (tgt.matrix_world @ tgt.pose.bones[m[c]].head) - (tgt.matrix_world @ tgt.pose.bones[m[s]].head)
         if ds.length > 1e-5 and dt.length > 1e-5:
-            out[t] = math.degrees(ds.angle(dt))
+            out[m[s]] = math.degrees(ds.angle(dt))
     return out
 
 
@@ -255,12 +272,9 @@ def c_retarget(name):
         s_dirs = {n: (src.matrix_world @ src.pose.bones[n].head).copy() for n in m}
         bpy.context.scene.frame_set(int(tact.frame_range[0]) + k)
         # source heads were read at the source time; compare against target heads at the target frame
-        for s, t in m.items():
-            kids = [c.name for c in src.data.bones[s].children if c.name in m]
-            if len(kids) != 1:
-                continue
-            ds = s_dirs[kids[0]] - s_dirs[s]
-            dt = (tgt.matrix_world @ tgt.pose.bones[m[kids[0]]].head) - (tgt.matrix_world @ tgt.pose.bones[t].head)
+        for s, c in game_limbs(tgt, m):   # limbs as the game skeleton defines them (D7, 8 Dec 2026)
+            ds = s_dirs[c] - s_dirs[s]
+            dt = (tgt.matrix_world @ tgt.pose.bones[m[c]].head) - (tgt.matrix_world @ tgt.pose.bones[m[s]].head)
             if ds.length > 1e-5 and dt.length > 1e-5:
                 worst = max(worst, math.degrees(ds.angle(dt)))
     ok = r == {"FINISHED"} and worst < 2 and abs(s_len - t_len) < 0.05
@@ -1036,6 +1050,231 @@ def c_builtin_rig(name):
     log("PASS" if ok else "FAIL", name,
         f"75 bones; against your TW_RIG_GLTF: within {worst_mm:.4f} mm and {worst_deg:.4f} deg; {retarget}"
         + (f"; problems: {problems[:3]}" if problems else ""))
+
+
+# ----------------------------------------------------------------------------- check 20 (added by a separate AI, D7)
+_UE_PARTS = {"Shoulder": "clavicle", "Arm": "upperarm", "ForeArm": "lowerarm", "Hand": "hand", "UpLeg": "thigh",
+             "Leg": "calf", "Foot": "foot", "ToeBase": "ball"}
+
+
+def _ue_name(base):
+    """Mixamo part name -> the Unreal mannequin's name for it (None for end bones)."""
+    simple = {"Hips": "pelvis", "Spine": "spine_01", "Spine1": "spine_02", "Spine2": "spine_03", "Neck": "neck_01", "Head": "head"}
+    if base in simple:
+        return simple[base]
+    for full, s_ in (("Left", "l"), ("Right", "r")):
+        if base.startswith(full):
+            r = base[len(full):]
+            if r in _UE_PARTS:
+                return f"{_UE_PARTS[r]}_{s_}"
+            mm = __import__("re").match(r"Hand(Thumb|Index|Middle|Ring|Pinky)([123])$", r)
+            if mm:
+                return f"{mm.group(1).lower()}_0{mm.group(2)}_{s_}"
+    return None
+
+
+def _rigify_truth():
+    gt = {"Hips": "spine", "Spine": "spine.001", "Spine1": "spine.002", "Spine2": "spine.003", "Neck": "spine.004", "Head": "spine.006"}
+    for full, S in (("Left", "L"), ("Right", "R")):
+        for k, v in {"Shoulder": "shoulder", "Arm": "upper_arm", "ForeArm": "forearm", "Hand": "hand", "UpLeg": "thigh",
+                     "Leg": "shin", "Foot": "foot", "ToeBase": "toe"}.items():
+            gt[full + k] = f"{v}.{S}"
+        for f in ("Thumb", "Index", "Middle", "Ring", "Pinky"):
+            for i in (1, 2, 3):
+                gt[f"{full}Hand{f}{i}"] = f"{'thumb' if f == 'Thumb' else 'f_' + f.lower()}.0{i}.{S}"
+    return gt
+
+
+def _auto_map(src, tgt):
+    """The add-on's own bone match for this rig: (profile, source bone -> TW bone)."""
+    pl = importlib.import_module(ADDON + ".core.profile_loader")
+    bm = importlib.import_module(ADDON + ".core.bone_matcher")
+    prof = bm.profile_for_source(src, pl.load_skeleton_profile(""))
+    return prof, pl.resolve_bone_map([b.name for b in src.data.bones], [b.name for b in tgt.data.bones], prof)
+
+
+def _limb_worst(src, tgt, m, src_frames, tgt_frames):
+    """Worst angle between matching limbs (game-skeleton limbs) over paired source / TW frames."""
+    worst = 0.0
+    pairs = game_limbs(tgt, m)
+    for sf, tf in zip(src_frames, tgt_frames):
+        bpy.context.scene.frame_set(int(sf), subframe=sf - int(sf))
+        sh = {n: (src.matrix_world @ src.pose.bones[n].head).copy() for n in m}
+        bpy.context.scene.frame_set(tf)
+        for s_, c in pairs:
+            ds = sh[c] - sh[s_]
+            dt = (tgt.matrix_world @ tgt.pose.bones[m[c]].head) - (tgt.matrix_world @ tgt.pose.bones[m[s_]].head)
+            if ds.length > 1e-5 and dt.length > 1e-5:
+                worst = max(worst, math.degrees(ds.angle(dt)))
+    return worst
+
+
+@check("20 other animation sources")
+def c_other_sources(name):
+    """Added by a separate AI (D7). Rigs that don't use Mixamo's bone names: the add-on must recognise their bones
+    by itself, align, move the skin and retarget them, and give the same result as the Mixamo original.
+    (a) the Mixamo character renamed the Unreal way and turned 90 deg, (b) its walk written to .bvh and batch
+    retargeted, (c) Blender's own Rigify human metarig (if the Rigify add-on is there) with a posed arm and leg."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if BONE_MAP_JSON:
+        return log("SKIP", name, "uses the built-in map (BONE_MAP_JSON is set)")
+    # reference: the Mixamo walk as it is
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    tact = tgt.animation_data.action
+    t0f, t1f = (int(x) for x in tact.frame_range)
+    key_bones = [b.name for b in tgt.pose.bones if b.name in set(bone_map(src, tgt).values())]
+    ref = {}
+    for f in range(t0f, t1f + 1):
+        bpy.context.scene.frame_set(f)
+        ref[f - t0f] = {n: (tgt.matrix_world @ tgt.pose.bones[n].matrix).to_quaternion() for n in key_bones}
+
+    # (a) the same character with Unreal names, turned 90 deg
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    objs = import_any(MIXAMO_FBX)
+    src = arm_of(objs)
+    src_fps = bpy.context.scene.render.fps   # the clip's own rate (retargeting switches the scene to the game's)
+    truth = {}
+    for b in list(src.data.bones):
+        base = b.name.split(":")[-1]
+        new = _ue_name(base) or ("end_" + base.lower())
+        b.name = new   # Blender renames the vertex groups and the action's channels with it
+        if _ue_name(base):
+            truth[base] = b.name
+    src.rotation_euler.z += math.radians(90)
+    bpy.context.view_layer.update()
+    prof, m = _auto_map(src, tgt)
+    match = getattr(prof, "match", None)
+    right = sum(1 for k, v in truth.items() if (match.slots.get(k) if match else None) == v)
+    p.source_armature, p.target_armature = src, tgt
+    r1 = bpy.ops.tw_bridge.auto_align()
+    r2 = bpy.ops.tw_bridge.retarget_anim()
+    sact, tact = src.animation_data.action, tgt.animation_data.action
+    s0, s1 = sact.frame_range
+    k_end = int(tact.frame_range[1] - tact.frame_range[0])
+    ks = sorted(set(range(0, k_end + 1, max(1, k_end // 10))) | {k_end})
+    limb = _limb_worst(src, tgt, m, [s0 + (s1 - s0) * k / k_end for k in ks], [int(tact.frame_range[0]) + k for k in ks])
+    vs = 0.0
+    for k in range(k_end + 1):
+        bpy.context.scene.frame_set(int(tact.frame_range[0]) + k)
+        for n in key_bones:
+            if k in ref:
+                a = (tgt.matrix_world @ tgt.pose.bones[n].matrix).to_quaternion().rotation_difference(ref[k][n]).angle
+                vs = max(vs, math.degrees(min(a, 2 * math.pi - a)))
+    status = importlib.import_module(ADDON + ".core.bone_matcher").describe(src, prof)[0] if prof else "?"
+    # its skin moves over too (vertex groups carry the Unreal names)
+    meshes = [o for o in objs if o.type == "MESH" and o.parent is src]
+    skin = "no skinned mesh"
+    skin_ok = True
+    if meshes:
+        mesh = max(meshes, key=lambda o: len(o.data.vertices))
+        tgt.animation_data.action = None
+        src.animation_data.action = None
+        for pb in list(src.pose.bones) + list(tgt.pose.bones):
+            pb.matrix_basis.identity()
+        bpy.context.view_layer.update()
+        h0 = height(mesh)
+        select_only([mesh])
+        r3 = bpy.ops.tw_bridge.transfer_skin()
+        stray = [g.name for g in mesh.vertex_groups if g.name not in tgt.data.bones]
+        h1 = height(mesh)
+        skin_ok = r3 == {"FINISHED"} and not stray and abs(h1 / h0 - 1) < 0.1
+        skin = f"skin moved ({len(stray)} stray groups, height {h0:.2f} -> {h1:.2f} m)"
+    ok = r1 == r2 == {"FINISHED"} and right >= 0.95 * len(truth) and match is not None and not match.ask_user \
+        and limb < 2 and vs < 0.5 and skin_ok and len(m) >= 40
+    log("PASS" if ok else "FAIL", name + " (Unreal names)",
+        f"'{status}': {right}/{len(truth)} bones found right, {'asked the user' if match and match.ask_user else 'no question'}; "
+        f"limbs within {limb:.2f} deg of the source; the TW result within {vs:.3f} deg of the Mixamo original's; {skin}")
+
+    # (b) its walk written to .bvh, then Batch Retarget on the folder
+    folder = OUT / "check_bvh_clips"
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in folder.glob("*.bvh"):
+        f.unlink()
+    src.animation_data.action = sact
+    sc = bpy.context.scene
+    sc.frame_start, sc.frame_end = int(s0), int(s1)
+    sc.render.fps, sc.render.fps_base = src_fps, 1.0   # the .bvh keeps the clip's own speed
+    select_only([src], src)
+    try:
+        bpy.ops.export_anim.bvh(filepath=str(folder / "walk_unreal_names.bvh"), frame_start=int(s0), frame_end=int(s1))
+    except (AttributeError, RuntimeError) as exc:
+        log("SKIP", name + " (BVH)", f"Blender's BVH exporter isn't available: {exc}")
+    else:
+        p = fresh()
+        tgt = arm_of(import_any(TW_RIG_GLTF))
+        p.target_armature = tgt
+        p.batch_input_dir = str(folder)
+        bout = OUT / "check_bvh_out"
+        p.output_dir = str(bout)
+        select_only([tgt])
+        r = bpy.ops.tw_bridge.batch_retarget()
+        rep = json.loads((bout / "anims" / "batch_report.json").read_text())
+        c = rep[0] if rep else {}
+        ok = r == {"FINISHED"} and c.get("status") == "OK" and abs(c.get("frames", 0) - (k_end + 1)) <= 1 \
+            and "automatically" in c.get("bones", "") and (GAME != "PHARAOH" or c.get("anim"))
+        log("PASS" if ok else "FAIL", name + " (BVH batch)",
+            f"{c.get('clip')}: {c.get('status')} {c.get('reason', '')}, {c.get('frames')} frames (the FBX gave {k_end + 1}); "
+            f"'{c.get('bones')}'" + ("; .anim written" if c.get("anim") else ""))
+
+    # (c) Blender's Rigify human metarig, an arm and a leg posed
+    rigify_was_on = addon_utils.check("rigify")[1]
+    if not rigify_was_on:
+        try:
+            addon_utils.enable("rigify", default_set=True)   # switched off again below
+        except Exception:
+            pass
+    if not addon_utils.check("rigify")[1]:
+        return log("SKIP", name + " (Rigify)", "the Rigify add-on isn't available")
+    try:
+        _rigify_part(name)
+    finally:
+        if not rigify_was_on:
+            addon_utils.disable("rigify", default_set=True)
+
+
+def _rigify_part(name):
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    before = set(bpy.data.objects)
+    bpy.ops.object.armature_human_metarig_add()
+    src = next(o for o in bpy.data.objects if o not in before and o.type == "ARMATURE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    truth = _rigify_truth()
+    prof, m = _auto_map(src, tgt)
+    match = getattr(prof, "match", None)
+    right = sum(1 for k, v in truth.items() if (match.slots.get(k) if match else None) == v)
+    src.animation_data_create()
+    src.animation_data.action = bpy.data.actions.new("check_rigify_pose")
+    pose = {"upper_arm.L": (40, 0, 0), "forearm.L": (0, 0, 35), "upper_arm.R": (-30, 0, 10), "thigh.R": (35, 0, 0),
+            "shin.R": (-50, 0, 0), "spine.003": (8, 0, 0), "spine.004": (0, 15, 0)}
+    for f, amount in ((1, 0.0), (11, 1.0), (21, 0.5)):
+        for bn, (x, y, z) in pose.items():
+            pb = src.pose.bones[bn]
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (math.radians(x * amount), math.radians(y * amount), math.radians(z * amount))
+            pb.keyframe_insert("rotation_euler", frame=f)
+    bpy.context.scene.render.fps = 30
+    p.source_armature, p.target_armature = src, tgt
+    r1 = bpy.ops.tw_bridge.auto_align()
+    r2 = bpy.ops.tw_bridge.retarget_anim()
+    tact = tgt.animation_data.action
+    k_end = int(tact.frame_range[1] - tact.frame_range[0])
+    ks = list(range(k_end + 1))
+    limb = _limb_worst(src, tgt, m, [1 + 20 * k / k_end for k in ks], [int(tact.frame_range[0]) + k for k in ks])
+    status = importlib.import_module(ADDON + ".core.bone_matcher").describe(src, prof)[0] if prof else "?"
+    ok = r1 == r2 == {"FINISHED"} and right >= 0.95 * len(truth) and match is not None and not match.ask_user and limb < 2
+    log("PASS" if ok else "FAIL", name + " (Rigify)",
+        f"'{status}': {right}/{len(truth)} bones found right, {'asked the user' if match and match.ask_user else 'no question'}; "
+        f"posed arm, leg, chest and neck: limbs within {limb:.2f} deg of the metarig's")
 
 
 if __name__ == "__main__":

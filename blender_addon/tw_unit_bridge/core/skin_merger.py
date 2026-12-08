@@ -2,7 +2,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import calibration, profile_loader
+from . import bone_matcher, calibration, profile_loader
 
 
 def _merge_group(mesh_obj, src_name: str, dst_name: str) -> None:
@@ -173,6 +173,7 @@ def transfer_mesh_skin_to_tw_rig(
     match_rest_pose: bool = True,
     fit_proportions: bool = False,
 ) -> dict:
+    profile = bone_matcher.profile_for_source(source_arm, profile)   # D7: rigs without Mixamo names (separate AI)
     src_bones = [b.name for b in source_arm.data.bones]
     tgt_bones = [b.name for b in target_arm.data.bones]
     bone_map = profile_loader.require_core_bones(src_bones, tgt_bones, profile, target_arm.name)
@@ -182,7 +183,7 @@ def transfer_mesh_skin_to_tw_rig(
     if fit_proportions:  # implies the rest-pose match; joints also land on the TW joints
         fit, fit_stats = calibration.fitted_world_matrices(
             source_arm, target_arm, bone_map, free_heads=frozenset(profile.get("fit_free_heads", [])),
-            merges=profile.get("merge_weights", {}))
+            merges=profile.get("merge_weights", {}), joint_numbers=bone_matcher.joint_numbers(profile))
         stretched = fit_stats["stretched"] + fit_stats["reshaped"]
         note = _deform_mesh_by_world(mesh_obj, source_arm, calibration.rest_world_matrices(source_arm), fit)
     elif match_rest_pose:
