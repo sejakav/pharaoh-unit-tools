@@ -18,9 +18,10 @@ wear your model for now". The rider on a camel already goes through cavalry's ri
 - **Animation tables (animation_tables.animpack):** ox1_oxen_draught (oxen01, 34 slots: stand, idles, walk 42, run 54,
   charge 128, steps/turns, deaths, attacks 505-507); camel01_warcamel (camel01, 92 slots, the horse's slot numbers:
   walk 42, trot 43, canter 53, gallop 54, charge 128, combat idles, attacks 505-512, deaths). Rider tables
-  hu1_warcamel_spear_and_shield / _spear_and_bow: humanoid01s, mount camel01_warcamel, rider rows 1, 1996, 1998,
-  2001 walk, 2002 trot, 2007 canter, 2008 gallop, 2015 charge, 2016-2021 steps/turns (hu1s_camel_rider_*); **no rider
-  attack rows** (2127-2131 on horses): slots 505-509 hold CA's foot spear clips.
+  hu1_warcamel_spear_and_shield / _spear_and_bow: humanoid01s, mount camel01_warcamel, the horse's rider slots with
+  hu1s_camel_rider_* clips (1, 1996, 1998 stand, 2001 walk ... 2015 charge, 2016-2023 steps/turns, 2112-2116 combat
+  idles, 2127-2134 attacks, 2180-2184 idles, 2190-2220 deaths; no jumping attack 2152); slots 505-509 also hold CA's
+  foot spear clips (not rider slots, left alone). (Corrected after the first test run: an early dump was cut short.)
 - **Camel rider seat vs horse** (CA's two humanoid01 camel rider clips in ca_samples vs hu1_hr1_sps_rider1_walk_01):
   hips **2.15-2.16 m** above the animroot (horse 1.66 m), 0.13-0.14 m further back; feet only 0.26-0.30 m below the
   hips (horse 0.63 m): knees folded up at hip height; thigh and shin 33-47 degrees off the horse seat.
@@ -39,8 +40,8 @@ attach point (CA's small oxen and camel looks are likely one slot); else a Body 
 before (foot unit, mount not in mounts, look missing, key taken, model on another skeleton: "bound to horse01, but
 camels move on camel01"); a mount on a skeleton outside the table is refused in words. **Copy CA's mount for Blender**
 copies the look's models and textures, `<skeleton>.anim` (oxen01.anim / camel01.anim) and parts.json (default folder
-out\ca_parts\<unit>_<noun>). Spec field stays `horse: {folder}`. Riders: camel rider labels and notes say "camel";
-"Use my clips" says that a camel rider table has no rider attack actions (CA's kept).
+out\ca_parts\<unit>_<noun>). Spec field stays `horse: {folder}`. Riders: camel rider labels and notes say "camel"
+("the camel's path"); Use my clips fills the camel rider slots as a horse rider's.
 
 **Add-on.** No built-in oxen/camel rig (not measurable here). **Add Rig from Skeleton File** also takes the copied
 folder's **parts.json** (reads its skeleton and the .anim beside it; for horse01 the built-in rig), so a layperson

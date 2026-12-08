@@ -57,6 +57,23 @@ AUTOFILL = (('stand', 'Standing (in the saddle)', (1, 1996, 1998, 2180, 2181, 21
             ('jump attack', 'Charge attack (the horse leaps)', (2152,)))
 
 
+# ---- round 8 (separate AI, builder "beasts"; docs/designs/beasts.md): riders on camels
+# CA's camel riders (hu1_warcamel_spear_and_shield / _spear_and_bow, humanoid01s, mount camel01_warcamel) use the
+# horse's rider slots with hu1s_camel_rider_* clips: 1, 1996, 1998 stand, 2001 walk, 2002 trot, 2007 canter, 2008
+# gallop, 2015 charge, 2016-2023 steps and turns, 2112-2116 combat idles, 2127-2134 attacks, 2137-2140 defends,
+# 2180-2184 idles, 2190-2220 deaths (the bow table adds 2273-2320 and its fire slots). No jumping attack (2152).
+# Their seat (CA's two camel rider clips in ca_samples): hips 2.15-2.16 m above the animroot (a horse's 1.66 m), 0.13 m
+# further back, the feet only 0.26-0.30 m below the hips (knees folded up). seat() takes the animroot, hips and legs of
+# the CA clip each slot replaces, so a camel rider clip is seated at the camel's height without anything new; only the
+# words change (the camel's walk, not the horse's).
+MOUNT_SEAT_FOLDERS = ('horse01', 'camel01', 'oxen01')   # a rider look's far-away stand-in on a mount's model folder
+
+
+def beast(text):
+    """'camel' if a clip, table or mount name is a camel's, else 'horse'."""
+    return 'camel' if 'camel' in str(text or '').lower() else 'horse'
+
+
 # ---------------------------------------------------------------- P2a: the rider wears the model
 
 def look_notes(gdb, u, rows, src_land, log):
@@ -65,14 +82,15 @@ def look_notes(gdb, u, rows, src_land, log):
     mt = next((r for r in _rows(gdb, 'mounts') if r.get('key') == src_land.get('mount')), None)
     horse = src_land.get('mount') + (f" ({mt.get('animation')} animations, look {mt.get('variant')})" if mt else '')
     notes = log.setdefault('notes', [])
-    notes.append(f"Horsemen: the rider wears your model; the horse stays CA's {horse}. The rider keeps CA's "
-                 f"{src_land.get('man_animation')} animations, which sit him in the saddle")
+    b = beast(f"{src_land.get('mount')} {(mt or {}).get('animation')} {src_land.get('man_animation')}")   # round 8 (beasts)
+    notes.append(f"{'Camel riders' if b == 'camel' else 'Horsemen'}: the rider wears your model; the {b} stays CA's "
+                 f"{horse}. The rider keeps CA's {src_land.get('man_animation')} animations, which sit him in the saddle")
     src_v = _variant_of(gdb, u.get('clone_from'))
     own_v = next((r for r in rows.get('variants', []) if r.get('variant_name') == key), None)
     was = (src_v or {}).get('low_poly_filename') or ''
-    if own_v is not None and 'horse01' in was.lower():
+    if own_v is not None and any(f in was.lower() for f in MOUNT_SEAT_FOLDERS):   # round 8 (beasts): camels too
         now = own_v.get('low_poly_filename') or ''
-        notes.append("Far away (past 500 m) CA's rider look names a horse stand-in (" + was + "); "
+        notes.append(f"Far away (past 500 m) CA's rider look names a {beast(was)} stand-in (" + was + "); "
                      + (f"yours now names your rider's stand-in ({now}), as Troy's horsemen name a man's"
                         if now and now != was else "yours names none, so the rider keeps his own model until the "
                         "picture card"))
@@ -123,7 +141,7 @@ def label(slot, clip):
     """Plain words for a rider slot: 'rider gallop (with the horse's gallop)'; None if not a rider slot."""
     if slot in RIDER_SLOTS:
         words, _hs, horse = RIDER_SLOTS[slot]
-        return f"rider {words}" + (f" (with the horse's {horse})" if horse else '')
+        return f"rider {words}" + (f" (with the {beast(clip)}'s {horse})" if horse else '')   # round 8: camels
     if '_rider' in clip.lower():
         words = clip.lower().split('_rider', 1)[1].split('_', 1)[-1] if '_' in clip.lower().split('_rider', 1)[1] else ''
         return 'rider ' + (' '.join(w for w in words.split('_') if w and not w.isdigit()) or 'action')
@@ -151,16 +169,19 @@ def autofill(acts, clips):
         if c.get('role'):
             by_role.setdefault(c['role'], []).append(c)
     slots, lines = {}, []
+    b = beast(' '.join(c for a in acts for c in a.get('clips', [])[:1] if '_rider' in c.lower()))   # round 8 (beasts)
     for role, title, rider_slots in AUTOFILL:
         mine = by_role.get(role, [])
         hit = [s for s in rider_slots if s in have]
         if not mine or not hit:
             continue
+        if b != 'horse':
+            title = title.replace('horse', b)
         for s in hit:
             slots[str(s)] = {'own': [c['file'] for c in mine], 'mode': 'replace'}
         seated = sum(1 for c in mine if c.get('seat') == 'rider')
         lines.append(f"{title}: your {', '.join(c['name'] for c in mine)} in {len(hit)} rider action"
-                     f"{'s' if len(hit) > 1 else ''}, seated on CA's clips (the horse's path and length)"
+                     f"{'s' if len(hit) > 1 else ''}, seated on CA's clips (the {b}'s path and length)"
                      + ('' if seated == len(mine) else "; tip: export rider clips with 'Clip is for: Rider' in Blender"))
     if by_role.get('death'):
         lines.append("Deaths: CA's rider deaths kept (the rider falls off with the horse)")
@@ -333,13 +354,14 @@ def seat_for_slot(files, key, name, data, template, slot, info, log):
         raise uc.Problem(f"{key}: {name} could not be seated on {template['anim'].rsplit('/', 1)[-1]} ({exc})")
     ca_name = re.sub(r'\.anim$', '', template['anim'].replace('\\', '/').rsplit('/', 1)[-1])
     # round 6 (separate AI, builder "polish"): the slot in plain words, CA's file name in brackets
+    b = beast(ca_name)   # round 8 (beasts): a camel rider is seated at the camel's height by CA's clip
     note = (f"Animations: {name[:-5] if name.endswith('.anim') else name} in the {(label(slot, ca_name) or 'rider').split(' (')[0]} "
-            f"action seated on CA's clip ({ca_name}, {rep['ca_seconds']:.2f} s, the horse's path; your hips and legs "
+            f"action seated on CA's clip ({ca_name}, {rep['ca_seconds']:.2f} s, the {b}'s path; your hips and legs "
             f"replaced by CA's seat)")
     f = rep['factor']
     if f and abs(f - 1) > STRETCH_NOTE:
-        note += (f"; it plays {f:.1f} times faster to keep with the horse" if f > 1 else
-                 f"; it plays {1 / f:.1f} times slower to keep with the horse")
+        note += (f"; it plays {f:.1f} times faster to keep with the {b}" if f > 1 else
+                 f"; it plays {1 / f:.1f} times slower to keep with the {b}")
     log.setdefault('notes', []).append(note)
     info = scaled_info(info, f)
     if info.get('role') in ('attack', 'jump attack'):   # the leap (or not) is CA's path now, so it always fits

@@ -83,6 +83,16 @@ def game():
     return g
 
 
+def unknown_beast():
+    """Round 8 (separate AI, builder "beasts"): oxen and camels are allowed now (test_beasts.py); a mount on a skeleton
+    the tools don't know (here the oxen's table moved to a made-up dragon01) is still refused."""
+    g = game()
+    for r in g.t['battle_animations_table']:
+        if r['key'] == 'ox1_oxen_draught':
+            r['skeleton'] = 'dragon01'
+    return g
+
+
 def sample_model(skeleton='horse01'):
     """A CA model standing in for the user's horse, with its header's skeleton set (the header holds 128 bytes)."""
     p = tc._sample_model()
@@ -141,10 +151,11 @@ def t_describe():
           and own.get('look_found') and own.get('slots') == ['Body', 'Mane', 'Armour'], str(own))
     d = uh.add_to(g, f, ch.describe(g, f, SRC))
     check('page: a chariot unit\'s horses too', (d['horse'].get('own') or {}).get('can'), str(d['horse']))
-    d = uh.add_to(g, f, ch.describe(g, f, OXEN))
+    g4 = unknown_beast()   # changed in round 8 (beasts): oxen can wear your model now
+    d = uh.add_to(g4, f, ch.describe(g4, f, OXEN))
     why = (d['horse'].get('own') or {}).get('why', '')
-    check('page: oxen are not horses, said in words', not d['horse']['own']['can'] and 'oxen' in why
-          and 'oxen01' in why, why)
+    check('page: a mount on a skeleton the tools don\'t know, said in words', not d['horse']['own']['can']
+          and 'dragon01' in why and 'horses, oxen and camels' in why, why)
     d = uh.add_to(g, f, ch.describe(g, f, FOOT))
     check('page: a foot unit is left alone', 'horse' not in d, str(d)[:120])
     g2 = game(); g2.t['mounts'] = [m for m in g2.t['mounts'] if m['key'] != CAV_MOUNT]
@@ -221,8 +232,8 @@ def t_refusals():
         g = game()
         p = problem(g, spec(src=FOOT, folder=d))
         check('refused: a foot unit has no horses', p and 'has no horses' in p, p)
-        p = problem(g, spec(src=OXEN, folder=d))
-        check('refused: oxen are not horses', p and 'are not horses' in p and 'oxen01' in p, p)
+        p = problem(unknown_beast(), spec(src=OXEN, folder=d))   # changed in round 8 (beasts)
+        check('refused: a mount on a skeleton the tools don\'t know', p and "don't know" in p and 'dragon01' in p, p)
         g2 = game(); g2.t['mounts'] = [m for m in g2.t['mounts'] if m['key'] != CAV_MOUNT]
         p = problem(g2, spec(folder=d))
         check('refused: the mount is not in the game\'s mounts table', p and 'mounts table' in p, p)
@@ -264,9 +275,9 @@ def t_copy_for_blender():
               [m['slot'] for m in man['models']] == ['Body', 'Mane', 'Armour']
               and man['models'][0]['textures'][0].get('diffuse') == 'troy_gen_horse_black_diffuse.dds'
               and man['models'][2]['textures'] == [], json.dumps(man['models'])[:300])
-        for unit, word in ((FOOT, 'no horses'), (OXEN, 'not horses')):
+        for unit, word in ((FOOT, 'no horses'), (OXEN, "don't know")):   # changed in round 8 (beasts)
             try:
-                uh.copy_for_blender(g, f, unit, d)
+                uh.copy_for_blender(unknown_beast() if unit == OXEN else g, f, unit, d)
                 check(f'Copy CA\'s horse refuses {unit}', False)
             except uc.Problem as e:
                 check(f'Copy CA\'s horse refuses {unit}', word in str(e), str(e))
