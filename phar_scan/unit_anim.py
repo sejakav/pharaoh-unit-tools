@@ -271,7 +271,7 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
             except (ValueError, struct.error, UnicodeDecodeError) as exc:
                 raise uc.Problem(f'{key}: could not read the timing file {path} of the clip it replaces ({exc})')
     hit = next((anim_meta.impact(m) for _p, m in parsed.values() if anim_meta.impact(m)), None)
-    ca_hit = hit[0] if hit else None
+    ca_hit = hit[0] if hit and hit[0] > 1e-6 else None   # 0/0 means 'the whole clip' (deaths), not a blow at the start
     our_hit = info.get('impact')
     if ca_hit is not None and our_hit is None:
         log.setdefault('notes', []).append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark "
