@@ -23,6 +23,7 @@ import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
 import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
+import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1571,6 +1572,9 @@ class Data:
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
+                    if uchar.anim_wanted(u):   # chariot crew roles' own animation tables (separate AI "chariot2", D10 P1)
+                        for entry, frgs, own in ucrew.build(self.gdb, self.files, self._anim_tables(), u, rows, log):
+                            anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
                         a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
                         warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
@@ -2132,6 +2136,14 @@ class Data:
     def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
         return uchar.describe(self.gdb, self.files, key)
 
+    def chariot_anim_autofill(self, role, folder):
+        """A crew role's own actions filled from your clips (separate AI "chariot2", D10 P1): {slots, lines, table}."""
+        with self.lock:
+            table = ucrew.role_table(self.gdb, role)
+            own = uanim.own_clips(folder)
+            slots, lines = ucrew.autofill(self._anim_tables(), self.files, table, own['clips'])
+        return {'slots': slots, 'lines': lines, 'table': table}
+
     def look_unit(self, key):
         with self.lock:
             u = self._look_cat().unit(key)
@@ -2226,6 +2238,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
             if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
                 return self._send(200, DATA_OBJ.chariot(q['key']))
+            if u.path == '/api/chariot/anim/autofill':   # a crew role's own clips (separate AI "chariot2", D10 P1)
+                try:
+                    return self._send(200, DATA_OBJ.chariot_anim_autofill(q.get('role', ''), q.get('dir', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/anim/unit':   # a unit's own animation table (separate AI)
                 return self._send(200, DATA_OBJ.anim_unit(q['key']))
             if u.path == '/api/anim/autofill':   # your clips to the unit's actions by role (separate AI)

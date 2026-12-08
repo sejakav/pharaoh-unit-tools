@@ -641,7 +641,7 @@ function chariotHtml(u) {
         <option value="ca" ${ch === 'ca' ? 'selected' : ''}>CA's</option>
         <option value="unit" ${ch === 'unit' ? 'selected' : ''} ${u.art ? '' : 'disabled'}>your model (section 7)${u.art ? '' : ' – turn section 7 on'}</option>
         <option value="folder" ${ch === 'folder' ? 'selected' : ''}>a folder of its own…</option></select></div>
-      ${ch === 'folder' ? crewFolderHtml(u, r) : ''}`}</div>`; }).join('');
+      ${ch === 'folder' ? crewFolderHtml(u, r) : ''}${crewAnimHtml(u, r)}`}</div>`; }).join('');
   const o = d.others, g = d.general_figure;
   return head + `<div>Chariot: CA's <code>${esc(c.key)}</code>${c.model ? ` (model ${esc(c.model)})` : ''} · ${c.count} chariots${horse ? ', each pulled by ' + horse : ''}.
       Your own chariot or ${beast}s come later.</div>
@@ -651,7 +651,52 @@ function chariotHtml(u) {
     ${o ? `<div>The other ${o.count} on each chariot are the unit's own figure: CA's <code>${esc(o.animations)}</code> animations, look <code>${esc(o.look)}</code>${u.art ? ' (your model, section 7)' : ''}.</div>` : ''}
     ${warns}
     <div class="hint">A crew role that wears your model gets its own copy of CA's role under this unit's key, keeping what he holds (bow, whip,
-      spear, shield, quiver); CA's own units don't change. The chariot, the horses and the crew's animations stay CA's. Not yet tested in game.</div></section>`;
+      spear, shield, quiver); CA's own units don't change. The chariot and the horses stay CA's, and so do the crew's animations unless you
+      give a crewman your clips. Not yet tested in game.</div></section>`;
+}
+// ---- D10 P1 (added by a separate AI, builder "chariot2", see unit_crew_anim.py): a crewman's own animations ----
+// Opt-in per role: "Animations: CA's / your clips". Use my clips fills only the crewman's own actions (standing,
+// idles, the four shooting directions, the spear's attacks, shield up), each shot or blow turned to face CA's way;
+// the rest of CA's table stays. Spec: u.crew_anim[<CA personality key>] = {clips, slots}.
+const CREWAFILL = {};
+const crewAnimOf = (u, r) => (u.crew_anim || {})[r.personality];
+function crewAnimHtml(u, r) {
+  const a = crewAnimOf(u, r), k = esc(r.personality), own = !!a;
+  const sel = `<div class="row"><label>Animations</label><select data-crewanim="${k}">
+      <option value="ca" ${own ? '' : 'selected'}>CA's (${esc(r.animations)})</option>
+      <option value="own" ${own ? 'selected' : ''}>your clips…</option></select></div>`;
+  if (!own) return sel;
+  const n = Object.keys(a.slots || {}).length, lines = CREWAFILL[u.key + '|' + r.personality];
+  const what = { bow: 'standing, idles and shooting in four directions', javelins: 'standing, idles and throwing in four directions',
+    spear: 'standing, idles and his four spear thrusts', shield: 'standing, idles and holding the shield up' }[r.weapon] || 'standing and idles';
+  const lib = libPick('clips', a.clips || '').replace('data-lib="clips"', `data-crewalib="${k}"`);   // its own handler
+  return sel + `<div style="margin-left:20px">${lib}
+    <div class="row"><label title="A folder the Unit Bridge add-on wrote .anim files and clips.json into, with Who moves set to Chariot crew">Clips</label>
+      <input type="text" data-crewadir="${k}" value="${esc(a.clips || '')}" placeholder="e.g. C:\\TWTest\\library\\my_chariot_archer" style="flex:1">
+      <button data-crewafill="${k}" ${a.clips ? '' : 'disabled'} title="Puts your clips in this crewman's own actions: ${what}. Each shot or blow is turned to face the way CA's does.">Use my clips</button></div>
+    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of his actions ${n === 1 ? 'plays' : 'play'} your clips.` : `Press Use my clips: your clips go into his ${what}; the rest keeps CA's clips.`}</div>
+    <div class="hint">He gets an animation table of his own (a copy of CA's ${esc(r.animations)} with your clips in), in the mod's own file.
+      In Blender, set Who moves to Chariot crew before exporting, so his clips stay on the chariot.</div></div>`;
+}
+function wireCrewAnim(u) {
+  const set = (k, v) => { u.crew_anim = u.crew_anim || {}; if (v) u.crew_anim[k] = v; else delete u.crew_anim[k];
+    if (!Object.keys(u.crew_anim).length) delete u.crew_anim; delete CREWAFILL[u.key + '|' + k]; };
+  document.querySelectorAll('[data-crewanim]').forEach(sel => sel.onchange = e => {
+    const k = sel.dataset.crewanim; set(k, e.target.value === 'own' ? { clips: '', slots: {} } : null); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewadir]').forEach(inp => inp.onchange = e => {
+    const k = inp.dataset.crewadir; set(k, { clips: e.target.value.trim().replace(/^"|"$/g, ''), slots: {} }); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewalib]').forEach(sel => sel.onchange = () => {
+    const k = sel.dataset.crewalib; if (!sel.value) return;
+    set(k, { clips: sel.value, slots: {} }); renderEditor(); scheduleCheck(); });
+  document.querySelectorAll('[data-crewafill]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.crewafill, a = (u.crew_anim || {})[k]; if (!a || !a.clips) return;
+    let res;
+    try { res = await api(`/api/chariot/anim/autofill?role=${encodeURIComponent(k)}&dir=${encodeURIComponent(a.clips)}`); }
+    catch (e) { res = { error: e.message }; }
+    if (res.error) { CREWAFILL[u.key + '|' + k] = [res.error]; renderEditor(); return; }
+    a.slots = res.slots;
+    CREWAFILL[u.key + '|' + k] = res.lines.length ? res.lines : ['None of your clips has a role this crewman has actions for.'];
+    renderEditor(); scheduleCheck(); });
 }
 function wireChariot(u) {
   const box = k => document.querySelector(`[data-crewinfo="${CSS.escape(k)}"]`);
@@ -679,6 +724,7 @@ function wireChariot(u) {
     catch (e) { i = { error: e.message }; }
     CREWINFO[u.key + '|' + k] = i; if (box(k)) box(k).innerHTML = crewInfoHtml(i, a, k); wireCrewSkins(u); scheduleCheck(); });
   wireCrewSkins(u);
+  wireCrewAnim(u);   // D10 P1 (separate AI, builder "chariot2"): a crewman's own animations
 }
 function wireCrewSkins(u) {   // a role folder's "is skin" ticks (redrawn after Check folder)
   document.querySelectorAll('[data-crewskin]').forEach(c => c.onchange = e => {
