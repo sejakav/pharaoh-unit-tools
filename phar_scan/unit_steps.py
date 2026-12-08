@@ -185,14 +185,27 @@ def step_card(unit, ui):
     if m == 'own' and not card.get('id'):
         return _step(5, t, 'todo', 'Pick your picture and crop it to the card.', 9, '[name=cardmode]')
     if m == 'render':
-        return _step(5, t, 'done', 'A picture of your unit, made from its models when you build.', 9, '[name=cardmode]')
+        return _step(5, t, 'done', 'A picture of your unit, made from its models when you build.' + portrait_line(m, ui),
+                     9, '[name=cardmode]')
     if m == 'copied':
         if unit.get('art') or (unit.get('look') or {}).get('slots'):
             return _step(5, t, 'warn', 'It shows the copied unit, which looks different from yours: choose a picture '
                          'of your unit.', 9, '[name=cardmode]')
         return _step(5, t, 'optional', 'It shows the copied unit\'s card. Pick another or your own picture if you '
                      'like.', 9, '[name=cardmode]')
-    return _step(5, t, 'done', 'Your card is chosen.', 9, '[name=cardmode]')
+    return _step(5, t, 'done', 'Your card is chosen.' + portrait_line(m, ui), 9, '[name=cardmode]')
+
+
+def portrait_line(m, ui):
+    """For a general's unit with a card other than the copied one: which portrait the general gets (unit_portrait.py).
+    Added by a separate AI (Claude, builder "portrait", D8 P1)."""
+    ui = ui or {}
+    if not ui.get('general') or m == 'copied':
+        return ''
+    if ui.get('portrait') == 'render':
+        return " The general's portrait is rendered from your model."
+    return (" The general's portrait is copied from the copied general's card" +
+            (" (a card picked from the game's general cards uses its own)." if m == 'game' else '.'))
 
 
 def step_build(unit, earlier, check):

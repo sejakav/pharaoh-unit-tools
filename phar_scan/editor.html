@@ -218,6 +218,7 @@ function spec() {
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
       else if (m === 'own' && u.card.id) o.card = { mode: 'own', id: u.card.id };
       else if (m === 'render' || m === 'copied') o.card = { mode: m }; }
+    if (u.kind !== 'change' && u.portrait && u.portrait.mode === 'render') o.portrait = { mode: 'render' };   // general's portrait (separate AI, builder portrait); none: copy CA's
     if (u.kind !== 'change' && u.look && (Object.keys(u.look.slots || {}).length || (u.look.standin && u.look.standin !== 'auto')))   // look (separate AI)
       o.look = JSON.parse(JSON.stringify({ slots: u.look.slots || {}, standin: u.look.standin || 'auto' }));
     if (u.kind !== 'change' && u.anim && (Object.keys(u.anim.slots || {}).length || u.anim.clips))   // its own animation table (separate AI)
@@ -474,6 +475,7 @@ function wire(u) {
   if ($('#herosingle')) $('#herosingle').onchange = e => { u.hero = e.target.checked ? { single: true } : null; scheduleCheck(); };   // separate AI "d8"
   wireLook(u);   // look from the game's parts (separate AI)
   wireCard(u);   // unit card (separate AI)
+  wirePortrait(u);   // general's portrait (separate AI, builder portrait)
   wireAnim(u);   // its own animation table (separate AI)
   wireLib(u);   // A3: pick from the shared library (separate AI, builder ux)
   $('#dup').onclick = () => dupUnit(cur);
@@ -859,6 +861,7 @@ function cardHtml(u, s) {
       </div></div>
     <div class="hint">A card of your own goes into the pack under this unit's key, so it never replaces one of the game's.
       It has no faction-colour mask or painted version yet.</div>
+    ${portraitHtml(u, s, c)}
   </section>`;
 }
 function gameCardPane(u) {
@@ -932,6 +935,43 @@ function wireCard(u) {
       const r = await api('/api/card/save', { pngs });
       u.card = { mode: 'own', id: r.id }; u._cimg = null; renderEditor(); scheduleCheck();
     } catch (err) { $('#cmsg').textContent = err.message; } };
+}
+// ---- the general's portrait (added by a separate AI, builder portrait; see unit_portrait.py, D8 P1) ----
+// A general's card comes with his portrait (the porthole the battle UI shows when he is selected). A card picked from
+// the game's general cards has its own; for any other card the portrait is copied from the copied general's card
+// (the default, so it is never empty) or rendered from the unit in Blender, head and shoulders.
+const portholeSrc = c => '/api/file?path=' + encodeURIComponent(`ui/units/portholes/${c}.png`);
+const portraitBox = (src, fb) => `<img id="portprev" src="${src}" ${fb ? `data-fb="${fb}"` : ''} width="96" height="96" alt=""
+  style="object-fit:contain;background:#3a3530;border-radius:48px;display:block">`;
+function portraitHtml(u, s, c) {
+  if (u.kind === 'change' || !isGeneralUnit(u)) return '';
+  const head = '<h4 class="grp">General\'s portrait</h4>';
+  if (c.mode === 'copied') return `${head}<div class="row" style="align-items:center;gap:16px">${s.card ? portraitBox(portholeSrc(s.card)) : ''}
+    <div class="hint">The card of the copied general comes with his portrait, so the general's portrait is his.</div></div>`;
+  const pm = (u.portrait && u.portrait.mode) || 'copy';
+  const opt = (v, t) => `<label style="display:block;width:auto"><input type="radio" name="portmode" value="${v}" ${pm === v ? 'checked' : ''}> ${t}</label>`;
+  const mine = pm === 'render' ? (u._pid ? `/api/portrait/own?id=${encodeURIComponent(u._pid)}&folder=portholes` : '') : (s.card ? portholeSrc(s.card) : '');
+  const picked = c.mode === 'game' && c.card ? portholeSrc(c.card) : '';
+  const prev = picked || mine;
+  return `${head}<div class="row" style="align-items:flex-start;gap:16px">
+      <div>${prev ? portraitBox(prev, picked ? mine : '') : '<div class="hint" style="width:96px">Rendered when you build</div>'}</div>
+      <div style="flex:1">${opt('copy', 'Copy the game general\'s portrait')}${opt('render', 'Render from my model')}
+        ${pm === 'render' ? '<div class="row"><button id="prender">Render portrait now</button> <span id="prmsg" class="hint"></span></div>' : ''}
+        <div class="hint">The portrait shows in battle when the general is selected. ${c.mode === 'game'
+          ? 'A card picked from the game\'s general cards has its own portrait and uses it (shown left); this choice is for any other card.'
+          : 'Your own card has none, so the general gets'} ${pm === 'render'
+          ? 'a head-and-shoulders picture of your unit, rendered by Blender like the card. If Blender is not found, the copied general\'s portrait is used instead.'
+          : `the portrait of ${esc(s.name || 'the copied general')}'s card, copied into the pack under this unit's card name.`}</div></div></div>`;
+}
+function wirePortrait(u) {
+  const img = $('#portprev');
+  if (img) img.onerror = () => { const fb = img.dataset.fb; img.removeAttribute('data-fb'); if (fb) img.src = fb; else img.style.visibility = 'hidden'; };
+  document.querySelectorAll('input[name=portmode]').forEach(r => r.onchange = e => {
+    u.portrait = e.target.value === 'copy' ? null : { mode: e.target.value }; renderEditor(); scheduleCheck(); });
+  if ($('#prender')) $('#prender').onclick = async () => {
+    $('#prender').disabled = true; $('#prmsg').textContent = 'Rendering in Blender…';
+    try { const r = await api('/api/portrait/render', { spec: spec(), key: u.key }); u._pid = r.id; renderEditor(); }
+    catch (err) { $('#prmsg').textContent = err.message; $('#prender').disabled = false; } };
 }
 function wireCardGrid(u) {
   document.querySelectorAll('[data-card]').forEach(d => d.onclick = () => {
@@ -1081,7 +1121,8 @@ async function stepsFetch(u) {
   const i = units.indexOf(u); if (i < 0) return;
   const seq = ++stepsSeq, s = srcInfo[u.clone_from];
   const body = { unit: spec().units[i], check: STEPCHK,
-    ui: { art_on: !!u.art, card_mode: (u.card && u.card.mode) || null, src_name: s ? s.name : '' } };
+    ui: { art_on: !!u.art, card_mode: (u.card && u.card.mode) || null, src_name: s ? s.name : '',
+      general: isGeneralUnit(u), portrait: (u.portrait && u.portrait.mode) || 'copy' } };   // general/portrait: separate AI, builder portrait
   let r;
   try { r = await api('/api/unit/steps', body); } catch (e) { r = null; if ($('#ustepsin') && seq === stepsSeq) $('#ustepsin').innerHTML = `<div class="hint">${esc(e.message)}</div>`; return; }
   STEPS.set(u, r);
@@ -3717,6 +3758,7 @@ const openSaved = async e => { if (!e.target.value) return;
       anim: x.anim ? JSON.parse(JSON.stringify(x.anim)) : null };
     delete u.set['main_units.weight'];
     u.hero = x.hero ? Object.assign({}, x.hero) : null;   // one hero figure (separate AI "d8")
+    u.portrait = x.portrait ? Object.assign({}, x.portrait) : null;   // general's portrait (separate AI, builder portrait)
     await loadSource(u);
     u.costs = {};   // keep only what differs from the game unit
     for (const [kind, all] of Object.entries(x.costs || {})) { const src = ((srcInfo[u.clone_from] || {}).costs || {})[kind] || {};

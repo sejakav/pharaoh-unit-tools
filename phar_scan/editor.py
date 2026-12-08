@@ -21,6 +21,7 @@ import game_state, plain_errors, editor_control, unit_library as ulib   # A5 saf
 import unit_checks as uchecks   # checks before building (same, A7)
 import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
+import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1582,7 +1583,14 @@ class Data:
                         self._rendered = getattr(self, '_rendered', {}); self._rendered[u.get('key')] = cid
                         return cid, notes
                     art_files.update(ucard.build(self.files, CARDS, u, rows, log, render_card))   # unit card (separate AI)
-                    hero.portrait_check(self.gdb, ua._Overlay(self.files, art_files), u, rows, log, warns)   # general's portrait (separate AI "d8")
+                    def render_portrait(sizes, u=u, rows=rows):   # general's portrait in Blender (separate AI, builder portrait, D8 P1)
+                        pid, notes = ucr.render_portrait(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, sizes,
+                                                         CARDS, CARD_JOBS, OUT,
+                                                         do_render=build or getattr(self, '_portrait_now', None) == u.get('key'))
+                        self._portraited = getattr(self, '_portraited', {}); self._portraited[u.get('key')] = pid
+                        return pid, notes
+                    art_files.update(uportrait.build(self.gdb, ua._Overlay(self.files, art_files), u, rows, log, warns,
+                                                     render_portrait, CARDS, build))   # general's portrait: copied or rendered (replaces d8's portrait_check)
                     px = getattr(self, '_parts_export', None)
                     if px and px[0] == u.get('key'):   # Copy parts for Blender (separate AI)
                         self._parts_done = ucr.export_parts(ua._Overlay(self.files, art_files), self.gdb, u, rows, art_files, px[2], px[1])
@@ -1978,6 +1986,26 @@ class Data:
             raise uc.Problem((mine or res.get('problems') or ['the card was not rendered'])[0])
         return {'id': cid}
 
+    # ---- general portraits (added by a separate AI, builder portrait, unit_portrait.py, D8 P1) ----
+    def portrait_render(self, body):
+        """Render one general's portrait now (Render portrait now): a check of the whole mod with it rendered."""
+        key = body.get('key')
+        self._portrait_now, self._portraited = key, {}
+        try:
+            res = self.run(body.get('spec') or {})
+        finally:
+            self._portrait_now = None
+        pid = self._portraited.get(key)
+        if not pid:
+            mine = [p for p in res.get('problems', []) if key and key in p] or \
+                [w for w in res.get('warnings', []) if key and key in w and 'portrait' in w]
+            raise uc.Problem((mine or res.get('problems') or
+                              ["the unit's card has a portrait of its own, so none is rendered"])[0])
+        return {'id': pid}
+
+    def portrait_own(self, pid, folder):
+        return uportrait.read_rendered(CARDS, pid, folder)
+
     def look_parts(self, body):
         """Copy parts for Blender: one soldier's models and textures, read-only, into a folder with a parts.json."""
         key = body.get('key') or ''
@@ -2214,6 +2242,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, b'', 'image/png')
             if u.path == '/api/cards':   # unit cards (separate AI)
                 return self._send(200, DATA_OBJ.cards_list())
+            if u.path == '/api/portrait/own':   # a rendered general's portrait (separate AI, builder portrait)
+                try:
+                    return self._send(200, DATA_OBJ.portrait_own(q.get('id', ''), q.get('folder', 'portholes')), 'image/png')
+                except uc.Problem:
+                    return self._send(404, b'', 'image/png')
             if u.path == '/api/card/own':
                 try:
                     return self._send(200, DATA_OBJ.card_own(q.get('id', ''), q.get('size', 'icons')), 'image/png')
@@ -2297,6 +2330,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.recruit_overview(body))
             if self.path == '/api/look/parts':   # Copy parts for Blender (separate AI)
                 return self._send(200, DATA_OBJ.look_parts(body))
+            if self.path == '/api/portrait/render':   # general portraits (separate AI, builder portrait)
+                return self._send(200, DATA_OBJ.portrait_render(body))
             if self.path == '/api/card/render':   # unit cards (separate AI)
                 return self._send(200, DATA_OBJ.card_render(body))
             if self.path == '/api/anim/preview':   # clip previews (separate AI, A4)
