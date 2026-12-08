@@ -3642,7 +3642,7 @@ def _horse_gait(sk, n, speed, swing_deg=20.0, start=None):
              "upperarm_right": 0.5, "lowerarm_right": 0.5, "leg_left_0": 0.75, "leg_left_1": 0.75,
              "neck_0": 0.0, "tail_0": 0.3}
     frames = []
-    t0 = start if start is not None else sk["bind"]["animroot"][0]
+    t0 = start if start is not None else (0.0, 0.0, 0.0)   # CA's horse clips start at the origin (measured)
     for k in range(n):
         u = k / (n - 1)
         fr = []
@@ -3731,7 +3731,8 @@ def c_horse_anim(name):
     refused, and so are Horse on the soldier rig, Foot on the horse rig and Batch Retarget with Horse. clips.json marks
     horse01 and the role. A small quadruped rig from another pack is matched (4 legs and their sides, hips, neck, head,
     tail) and Retarget Quadruped Clip brings its walk onto the horse rig, exported as Horse without a CA source.
-    CA_REAL_DIR with horse clips copied by the editor (clips/*.anim next to parts.json): each round-trips too.
+    CA_REAL_DIR with CA's horse clips (copied by the editor into clips/ next to parts.json, or CA's own
+    animations/battle/horse01 folders): up to 12 round-trip too (hr1_trot_01 is CA's one version 5 horse clip).
     The editor's part (the horse table, fitting to CA's slots) is tested in phar_scan/test_horse_anim.py."""
     if GAME != "PHARAOH":
         return log("SKIP", name, "Pharaoh only")
@@ -3888,6 +3889,11 @@ def c_horse_anim(name):
     # (g) CA's own horse clips, when the editor copied some (CA_REAL_DIR)
     real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
     got = sorted(real.rglob("clips/*.anim")) if real and real.is_dir() else []
+    if real and real.is_dir():   # or CA's own folders (animations/battle/horse01/...), e.g. the extracted mount samples
+        loose = sorted(x for x in real.rglob("*.anim") if "horse01" in x.parts and "battle" in x.parts)
+        pick = [x for x in loose if x.stem in ("hr1_walk_01", "hr1_trot_01", "hr1_gallop_01", "hr1_jumping_attack_01",
+                                                "hr1_stand_01", "hr1_attack_05")]
+        got += pick + [x for x in loose if x not in pick][:max(0, 12 - len(pick))]
     worst = (0.0, 0.0)
     for f in got[:12]:
         p.target_armature = rig
@@ -3899,7 +3905,7 @@ def c_horse_anim(name):
             problems.append(f"CA's {f.name}: import {rr}, export {rx}")
             continue
         mine = ae.read_anim((folder / (ae.safe(a.name) + ".anim")).read_bytes())
-        caf = ae.read_anim(f.read_bytes())
+        caf = hc.read_clip(f.read_bytes())   # CA's hr1_trot_01 is version 5
         full = {"frames": [[(t if t is not None else sk["bind"][n][0], qq if qq is not None else sk["bind"][n][1])
                             for (n, _p), (t, qq) in zip(caf["bones"], fr)] for fr in caf["frames"]]}
         order = [n for n, _ in caf["bones"]]
@@ -3908,7 +3914,7 @@ def c_horse_anim(name):
         worst = (max(worst[0], d[0]), max(worst[1], d[1]))
         if len(mine["frames"]) != len(caf["frames"]) or d[0] > 1e-3 or d[1] > 0.1:
             problems.append(f"CA's {f.name}: {len(mine['frames'])}/{len(caf['frames'])} frames, {d[0] * 1000:.2f} mm {d[1]:.2f} deg")
-    notes.append(f"CA's own horse clips: {len(got[:12])} round-tripped (worst {worst[0] * 1000:.2f} mm, {worst[1]:.3f} deg)"
+    notes.append(f"CA's own horse clips: {len(got[:12])} round-tripped (incl. {', '.join(x.stem for x in got[:3])}; worst {worst[0] * 1000:.2f} mm, {worst[1]:.3f} deg)"
                  if got else "no CA horse clips under CA_REAL_DIR (clips/*.anim): synthetic CA walk only")
     p.clip_body = "FOOT"
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)

@@ -83,6 +83,53 @@ def _local(t, q):
 
 # ---------------------------------------------------------------- import
 
+def read_clip(data: bytes) -> dict:
+    """A horse clip as anim_export.read_anim gives it, for version 7 and for the older layouts 4-6 CA still ships
+    among its horse clips (measured on the user's game, 8 Dec 2026: hr1_trot_01.anim, the trot's first alternative,
+    is version 5: no extra-names count and no static block, every track per frame)."""
+    import struct
+    ver = struct.unpack_from("<I", data, 0)[0]
+    if ver == 7:
+        return read_anim(data)
+    if ver not in (4, 5, 6):
+        raise ValueError(f"animation version {ver}; Pharaoh's are 7 (CA's older 4-6 are read too)")
+    o = 12
+    fps = struct.unpack_from("<f", data, 8)[0]
+
+    def s():
+        nonlocal o
+        n = struct.unpack_from("<h", data, o)[0]
+        v = data[o + 2:o + 2 + n].decode("utf-8")
+        o += 2 + n
+        return v
+    skel = s()
+    dur = struct.unpack_from("<f", data, o)[0]
+    nb = struct.unpack_from("<I", data, o + 4)[0]
+    o += 8
+    bones = []
+    for _ in range(nb):
+        name = s()
+        bones.append((name, struct.unpack_from("<i", data, o)[0]))
+        o += 4
+    tm = struct.unpack_from(f"<{nb}i", data, o)
+    qm = struct.unpack_from(f"<{nb}i", data, o + 4 * nb)
+    o += 8 * nb
+    ap, ar, fc = struct.unpack_from("<iii", data, o)
+    o += 12
+    frames = []
+    for _ in range(fc if (ap or ar) else 0):
+        ts = [struct.unpack_from("<3f", data, o + 12 * k) for k in range(ap)]
+        o += 12 * ap
+        qs = [tuple(c / 32767.0 for c in struct.unpack_from("<4h", data, o + 8 * k)) for k in range(ar)]
+        o += 8 * ar
+        frames.append([(ts[tm[i]] if 0 <= tm[i] < 10000 else None, qs[qm[i]] if 0 <= qm[i] < 10000 else None)
+                       for i in range(nb)])
+    if o != len(data):
+        raise ValueError("the animation has bytes this reader does not know")
+    return {"fps": fps, "skeleton": skel, "duration": dur, "bones": bones,
+            "frames": frames or [[(None, None)] * nb]}
+
+
 def source_of(action) -> dict | None:
     try:
         s = json.loads(action[SOURCE_PROP]) if action is not None and SOURCE_PROP in action else None
@@ -98,8 +145,8 @@ def import_clip(context, arm, data: bytes, name: str):
     if sk is None:
         raise HorseClipError("the Target Rig is the soldier's; use Add Pharaoh Horse Rig first")
     try:
-        clip = read_anim(data)
-    except (ValueError, IndexError, UnicodeDecodeError) as exc:
+        clip = read_clip(data)
+    except (ValueError, IndexError, UnicodeDecodeError, __import__("struct").error) as exc:
         raise HorseClipError(f"not an animation file this add-on can read ({exc})")
     if clip["skeleton"] != sk["skeleton"]:
         raise HorseClipError(f"this clip moves the {clip['skeleton']} skeleton, the rig is {sk['skeleton']}"
