@@ -79,7 +79,7 @@ def read(path_or_bytes):
     b = path_or_bytes if isinstance(path_or_bytes, (bytes, bytearray)) else open(path_or_bytes, 'rb').read()
     if b[:8] != SIGNATURE:
         raise ValueError('not a PNG')
-    i, frames, pal, loops, cur, w, h = 8, [], [], 0, None, 0, 0
+    i, frames, pal, loops, w, h = 8, [], [], 0, 0, 0
     pending = None
     canvas = None
     while i < len(b):

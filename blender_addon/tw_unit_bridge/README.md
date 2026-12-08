@@ -78,6 +78,32 @@ generated rig's DEF bones), CMU-style BVH mocap, or a rig with meaningless bone 
 - Rest-pose matching now decides what a limb is from the game skeleton, so rigs whose own tree differs from
   Mixamo's (Biped thighs on the spine, deform-only Rigify) no longer tilt the body. Mixamo results are unchanged.
 
+## What the unit editor checks before a build (added by a separate AI, roadmap A7)
+
+The unit editor (phar_scan) lists, before you build, problems you would otherwise only see in battle. The add-on now
+writes the numbers it needs:
+
+- **Through the shield or the kilt.** Every clip written by Export Pharaoh Animation or Batch Retarget gets
+  `checks` in `clips.json`. `shield`: when the left hand holds a weapon bone all clip long (the shield's
+  `be_prop_2` in the sword-and-shield sets), CA's shield outline (measured on CA's generic Egyptian shield, 57 x 86 cm)
+  is put on it and the right arm and hand, both legs and the head are tested against it every frame: `frames` in
+  which something goes into it, `through` (frames in which a part passes right through), `worst_cm` and `parts`.
+  `kilt`: frames in which a leg is still inside the back panel (as written, after the kilt rule) or a front flap.
+  Bone level only: a much bulkier mesh than CA's can still show through when these say 0. On our Mixamo
+  sword-and-shield clips the kilt reads 0 (before the kilt rule: 5 to 8 cm in walks and runs); the forearm-strapped
+  shield takes the left knee in the run (24 cm in 4 of 15 frames) and the slash, which the editor flags.
+- **The look and the detail levels.** "Looks Like CA?" (with an Output Folder set) and the detail-level check of
+  Export Pharaoh Unit write what they found into `unit_checks.json` in `<Output Folder>/textures`, the folder you
+  give the editor as the unit's art. The editor shows too-bright or too-shiny parts and a detail-level WARN.
+- The editor also flags, from the clips themselves: a walk or run made in place, one played much faster or slower
+  to keep CA's pace, feet that slip while planted, an attack without a blow or with a guessed blow far from CA's, and
+  a death that doesn't fall clearly or doesn't end on the ground. Warnings never stop a build.
+- **Previews.** The editor's section 10 shows a short looping grey picture of the unit doing each action that plays
+  your clip (and any CA action on demand), made in Blender in the background, with the blow framed red. It uses the
+  Blender that renders unit cards (out/blender_path.txt, or the newest under Program Files).
+- Check 26 tests the shield and kilt numbers (an exported walk, a hand pushed through a shield, a kilt panel turned
+  into the legs, a shield held clear) and `unit_checks.json`.
+
 ## Charge attacks and several blows (added by a separate AI, v0.7, roadmap D2 and D3)
 
 - **Leaping charge attacks.** An attack whose soldier ends 1 m or more forward (Mixamo's sword-and-shield attack

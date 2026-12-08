@@ -1701,6 +1701,109 @@ def c_multi_blow(name):
         f"{', '.join(f'{n} at {f / ae.FPS:.2f} s' for f, n in marks)}" + (f"; problems: {problems}" if problems else ""))
 
 
+
+# ----------------------------------------------------------------------------- check 26 (added by a separate AI, A4/A7)
+@check("26 clip checks for the unit editor")
+def c_clip_checks(name):
+    """Added by a separate AI (roadmap A7). The numbers the unit editor warns from before a build: an exported clip's
+    clips.json entry carries "checks" (kilt; shield when the left hand holds a weapon bone), the kilt rule leaves no
+    leg inside the back panel, a made-up pose with the right hand pushed through the shield and the kilt panel turned
+    into the legs is caught (and a shield held clear of the body is not), and unit_checks.json keeps the detail-level
+    check and the look report beside the parts (merged, not overwritten)."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    cc = importlib.import_module(ADDON + ".core.clip_checks")
+    ur = importlib.import_module(ADDON + ".core.unit_report")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    act.name = "check_clipchecks_walk_TW"
+    select_only([tgt], tgt)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_anim()
+    folder = OUT / "anims" / "pharaoh"
+    entry = next((c for c in json.loads((folder / "clips.json").read_text())["clips"]
+                  if c["file"] == "check_clipchecks_walk.anim"), None)
+    problems = []
+    if r != {"FINISHED"} or entry is None:
+        return log("FAIL", name, f"export {r}, in clips.json: {entry is not None}")
+    chk = entry.get("checks") or {}
+    if "kilt" not in chk:
+        problems.append(f"clips.json checks {sorted(chk)}, no kilt")
+    elif chk["kilt"]["worst_cm"] > 2.0:
+        problems.append(f"the kilt rule left a leg {chk['kilt']['worst_cm']} cm inside the kilt")
+    clip = ae.read_anim((folder / "check_clipchecks_walk.anim").read_bytes())
+    bones = clip["bones"]
+    names = [n for n, _p in bones]
+    bind = ae.skeletons()["bind"]
+    pose = [tuple(bind[n]) if n in bind else ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)) for n in names]
+    RW, PW = cc._arrays(bones, [pose])
+    hand_r = PW[names.index("hand_right")][0]
+    left = PW[names.index("hand_left")][0]
+    root = PW[names.index("animroot")][0]
+
+    def with_shield(at):   # be_prop_2 (a child of animroot) at a world point, square to the world
+        fr = list(pose)
+        fr[names.index("be_prop_2")] = (tuple(float(x) for x in (at - root)), (0.0, 0.0, 0.0, 1.0))
+        return [fr, fr]
+    hit = cc.shield(bones, with_shield(hand_r), "be_prop_2")
+    clear = cc.shield(bones, with_shield(left + (left - PW[names.index("spine_2")][0]) * 3.0), "be_prop_2")
+    if not hit or hit["frames"] != 2 or not any("right" in x for x in hit["parts"]):
+        problems.append(f"right hand pushed through the shield: {hit}")
+    if not clear or clear["frames"] != 0:
+        problems.append(f"shield held away from the body: {clear}")
+    held = [list(f) for f in clip["frames"]]   # a weapon bone kept at the left hand is found as the held shield
+    for f in range(len(held)):
+        w_r, w_p = cc._arrays(bones, [held[f]])
+        off = cc._qrot(w_r[names.index("hand_left")][0], np.array([0.0, 0.05, 0.0]))
+        held[f][names.index("be_prop_3")] = (tuple(float(x) for x in w_p[names.index("hand_left")][0] + off
+                                                   - w_p[names.index("animroot")][0]), (0.0, 0.0, 0.0, 1.0))
+    found = cc.held_left(bones, held)
+    kilt_in = list(pose)
+    i0 = names.index("skirt_back_0")
+    q = bind["skirt_back_0"][1]
+    turn = (0.0, 0.0, math.sin(math.radians(35)), math.cos(math.radians(35)))   # +z: into the legs (the rule turns -z)
+    x1, y1, z1, w1 = q
+    x2, y2, z2, w2 = turn
+    kilt_in[i0] = (tuple(bind["skirt_back_0"][0]), (w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                                                    w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2))
+    k_in, k_bind = cc.kilt(bones, [kilt_in]), cc.kilt(bones, [pose])
+    if not k_in or k_in["frames"] != 1 or k_in["worst_cm"] < 2.0:
+        problems.append(f"kilt panel turned into the legs: {k_in}")
+    # unit_checks.json: merged per key
+    uf = OUT / "check26_art"
+    ur.save(uf, "detail", ur.detail_entry({"status": "WARN", "line": "Detail levels: WARN: test", "warnings": ["test"]}))
+    ur.save(uf, "look", ur.look_entry([{"object": "body", "material": "m", "flags": ["diffuse brighter than CA's: test"]},
+                                       {"object": "helm", "material": "h", "flags": []}]))
+    rep = json.loads((uf / ur.NAME).read_text())
+    if rep.get("detail", {}).get("status") != "WARN" or len(rep.get("look", {}).get("flagged", [])) != 1 \
+            or rep.get("look", {}).get("measured") != 2:
+        problems.append(f"unit_checks.json {rep}")
+    from_export = OUT / "textures" / ur.NAME     # written by check 21's Export Pharaoh Unit, if it ran
+    exp = json.loads(from_export.read_text()).get("detail", {}).get("status") if from_export.exists() else None
+    if found != "be_prop_3":
+        problems.append(f"held weapon bone found: {found}")
+    sh = chk.get("shield")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; exported walk: kilt {chk.get('kilt')}, shield "
+        + (f"{sh['frames']} frames, {sh['worst_cm']} cm ({sh['bone']})" if sh else "none held")
+        + f"; right hand through a shield: {hit['frames'] if hit else '?'} frames, {hit['worst_cm'] if hit else '?'} cm "
+        f"({', '.join(hit['parts'][:2]) if hit else ''}); shield held clear: {clear['frames'] if clear else '?'} frames; "
+        f"kilt turned into the legs: {k_in['worst_cm'] if k_in else '?'} cm (at bind {k_bind['worst_cm'] if k_bind else '?'} cm); "
+        f"held bone {found}; unit_checks.json merged" + (f"; Export Pharaoh Unit wrote detail {exp}" if exp else
+                                                         "; (no Export Pharaoh Unit in this run)")
+        + (f"; problems: {problems}" if problems else ""))
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

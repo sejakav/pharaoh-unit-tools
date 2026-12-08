@@ -15,7 +15,6 @@ build made (art_files), so what is checked is what the game plays.
 """
 import hashlib
 import json
-import math
 import os
 import re
 
