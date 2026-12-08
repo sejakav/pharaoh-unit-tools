@@ -18,7 +18,16 @@ import math
 
 BODIES = (("FOOT", "Foot soldier", "Clips for a soldier on foot: walks and runs travel, as before"),
           ("CHARIOT", "Chariot crew (stands on the chariot)",
-           "Clips for a chariot's crewman: the root stays on the chariot (no travel, no turning), as CA's crew clips"))
+           "Clips for a chariot's crewman: the root stays on the chariot (no travel, no turning), as CA's crew clips"),
+          # coordinator (separate AI), merging chariot2 + cavalry: one "Who moves" choice for both
+          ("RIDER", "Rider (sits on a horse)",
+           "For a horsemen unit: written seated (hips in the saddle, legs in the stirrups, no travel), your upper body "
+           "as made. The unit editor then puts it on the horse's path of the CA rider clip it replaces"))
+
+
+def rider_on(props) -> bool:
+    """The scene's Who moves choice is Rider (cavalry, core/rider.py)."""
+    return getattr(props, "clip_body", "FOOT") == "RIDER"
 
 
 def attached_on(context) -> bool:

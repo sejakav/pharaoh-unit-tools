@@ -71,6 +71,18 @@ def frg_entries(b):
     return out
 
 
+def _sits(files, anim, seated):
+    """D10 P2a (separate AI, builder "cavalry"): the clip sits on a mount (unit_rider.sits); noted in `seated`."""
+    try:
+        import unit_rider
+        if unit_rider.sits(files.read(anim)):
+            seated.append(anim)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def stand_clip(files, anim_key):
     """(path of the unit's stand clip, how it was found)."""
     try:   # the unit's own animation table built this run (unit_anim.py, same separate AI)
@@ -78,9 +90,10 @@ def stand_clip(files, anim_key):
         own = unit_anim.GENERATED.get((anim_key or '').lower())
     except ImportError:
         own = None
+    seated = []   # D10 P2a (separate AI, builder "cavalry"): a rider's stand sits on a horse the card doesn't draw
     if own:
         for slot, anim in frg_entries(own):
-            if slot == 1 and files.exists(anim):
+            if slot == 1 and files.exists(anim) and not _sits(files, anim, seated):
                 return anim, f'its stand pose ({anim.rsplit("/", 1)[-1][:-5]}, from its own table)'
     if anim_key and files.exists(TABLES):
         if TABLES not in _TABLES:
@@ -92,11 +105,14 @@ def stand_clip(files, anim_key):
         if frg:
             try:
                 for slot, anim in frg_entries(frg):
-                    if slot == 1 and files.exists(anim):
+                    if slot == 1 and files.exists(anim) and not _sits(files, anim, seated):
                         return anim, f'its stand pose ({anim.rsplit("/", 1)[-1][:-5]})'
             except struct.error:
                 pass
     if files.exists(FALLBACK_STAND):
+        if seated:   # cavalry (separate AI)
+            return FALLBACK_STAND, ("CA's sword and shield stand pose: the rider is shown standing, as his own stand "
+                                    "sits on a horse the card doesn't draw")
         return FALLBACK_STAND, "CA's sword and shield stand pose (its own was not found)"
     return None, 'no stand pose found: the bind pose'
 

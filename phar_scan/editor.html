@@ -650,9 +650,16 @@ function chariotHtml(u) {
   const h = d.horse, warns = (d.warnings || []).map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
   const beast = h && !/horse/.test(h.key) ? 'animal' : 'horse';   // the sea peoples' chariot is pulled by oxen
   const horse = h ? `${h.per} ${beast}${h.per === 1 ? '' : 's'} (${esc(h.key)}: CA's ${esc(h.animations || '?')} animations, look ${esc(h.look || '?')})` : '';
-  if (d.kind === 'cavalry') return head + `<div>Rider: the unit's own figure, CA's <code>${esc(d.rider.animations)}</code> animations, look <code>${esc(d.rider.look)}</code>.</div>
-      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${warns}
-      <div class="${u.art ? 'msg bad' : 'hint'}">Horsemen with your own model come after chariots: building refuses section 7 on this unit for now.</div></section>`;
+  if (d.kind === 'cavalry') {   // D10 P2a/P2b (separate AI, builder "cavalry"): the rider wears your model; own rider clips
+    const rd = d.rider, holds = rd.look_read && rd.held.length ? ` He keeps CA's ${rd.held.map(esc).join(', ')}.` : '';
+    return head + `<div>Rider: the unit's own figure, CA's <code>${esc(rd.animations)}</code> animations (they sit him in the saddle and move with the horse),
+        ${u.art ? `<b>wears your model (section 7)</b> in place of CA's look <code>${esc(rd.look)}</code>.${holds}` : `looks like <code>${esc(rd.look)}</code>${rd.look_read ? ` (wears ${rd.worn.map(esc).join(', ') || 'nothing'}; holds ${rd.held.map(esc).join(', ') || 'nothing'})` : ''}.`}</div>
+      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>. Your own horses come later.</div>${warns}
+      <div class="hint">${u.art ? '' : 'Turn section 7 on to put your model on the rider. '}Your own rider clips (section 10) are seated on CA's:
+        each takes the length and path of the CA rider clip it replaces (the horse's step), and CA's hips and legs in the saddle; your clip
+        gives the upper body. In Blender, export them with "Clip is for: Rider". The unit card shows the rider standing (the horse isn't drawn).
+        Not yet tested in game.</div></section>`;
+  }
   if (d.kind !== 'chariot') return '';
   const c = d.chariot;
   const roles = (d.roles || []).map(r => {

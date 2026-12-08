@@ -57,6 +57,7 @@ def batch_retarget_folder(
     write_anims: bool = False,
     attacks_return: bool = True,
     anim_dir: Path | None = None,
+    seat: str | None = None,   # D10 P2b (separate AI "cavalry"): "rider" writes every clip seated (core/rider.py)
 ) -> list[dict]:
     """write_anims (v0.6.0, added by a separate AI): also write each clip as a Pharaoh .anim (humanoid01, 20 fps) to
     <out_dir>/pharaoh, with clips.json listing them for the unit editor. anim_dir (A3, separate AI): write them there
@@ -122,7 +123,9 @@ def batch_retarget_folder(
                     act = target_arm.animation_data.action
                     info = anim_export.export_action(context, target_arm, act, anim_dir / f"{anim_export.safe(clip.stem)}.anim",
                                                     attacks_return=attacks_return,
-                                                    weapon_bone=anim_export.weapon_bone_for(profile, weapon_set))   # v0.7 (D3)
+                                                    weapon_bone=anim_export.weapon_bone_for(profile, weapon_set),   # v0.7 (D3)
+                                                    seat=seat, weapon=weapon_sets.clip_weapon(profile, weapon_set)
+                                                    if seat and props_follow_hands else None)   # D10 P2b (cavalry)
                     if props_follow_hands:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor
                         info["weapon"] = weapon_sets.clip_weapon(profile, weapon_set)
                     res["anim"] = info

@@ -423,8 +423,9 @@ def t_unit_size():
 
 def t_refusals():
     g = game(); before = copy.deepcopy(g.t)
-    p = problem(g, spec(src=HORSE), unit_rows(g, src=HORSE))
-    check('refused: a horseman unit with an own model (cavalry comes later)', p and 'Horsemen' in p, p)
+    p = problem(g, spec(src=HORSE), unit_rows(g, src=HORSE))   # changed by builder "cavalry" (D10 P2a): allowed now
+    check('a horseman unit with an own model builds (D10 P2a, test_rider.py); crew on it refused', p is None
+          and 'no chariot crew' in (problem(g, spec({'x': 'unit'}, src=HORSE), unit_rows(g, src=HORSE)) or ''), p)
     rows = unit_rows(g, src=HORSE); ref = copy.deepcopy(rows)
     check('a horseman unit without an own model builds as before', problem(g, spec(art=False, src=HORSE), rows) is None
           and rows == ref)

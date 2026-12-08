@@ -35,6 +35,7 @@ from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summa
 from . import clip_checks   # A7 (separate AI)
 from . import missile   # D6 (separate AI): bows, slings and javelins
 from . import crew_clip   # D10 P1 (separate AI, chariot2): chariot crew clips stay on the chariot
+from . import rider   # D10 P2b (separate AI, builder "cavalry"): rider clips seated in the saddle
 
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -387,7 +388,7 @@ def keyed_bones(action) -> set:
 
 
 def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=True, role=None,
-                  attacks_return=True, weapon_bone=None, cloth=True, attached=None) -> dict:
+                  attacks_return=True, weapon_bone=None, cloth=True, attached=None, seat=None, weapon=None) -> dict:
     """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). cloth (D5, separate AI): swing
     the cape and turn the shoulder pads with the arms (core/cape_motion.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
     None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
@@ -397,7 +398,9 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
     as <name>_jump.anim with its travel kept, role 'jump attack' (info['jump'], the same keys); a 'jump attack'
     (by name) keeps its travel.
     attached (D10 P1, separate AI, chariot2): a chariot crewman's clip, pinned to the chariot (core/crew_clip.py);
-    None: the scene's Who moves choice (Foot soldier by default)."""
+    None: the scene's Who moves choice (Foot soldier by default).
+    seat (D10 P2b, separate AI "cavalry"): "rider" writes the clip seated in the saddle, in place (core/rider.py);
+    weapon: what it holds (weapon_sets.clip_weapon), so the seated hands keep their weapon bones."""
     bones, frames, info = sample_action(context, arm, action, skeleton)
     pinned = crew_clip.attached_on(context) if attached is None else bool(attached)   # D10 P1 (separate AI)
     if pinned:   # a chariot crewman: root at the origin, no travel
@@ -413,6 +416,8 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
                                      role=role_of(Path(out_path).stem) if role is None else role)
         info["pads"] = pad_follow(bones, frames, bind, keep=keyed & set(PAD_BONES))
         info["cloth_note"] = cloth_summary(info["cape"], info["pads"])
+    if seat == "rider":   # D10 P2b (separate AI "cavalry"): hips in the saddle, legs in the stirrups, no travel
+        info.update(rider.seat_frames(bones, frames, weapon))
     info["checks"] = clip_checks.measure(bones, frames)   # A7 (separate AI): shield and kilt, for the unit editor
     role = role_of(Path(out_path).stem) if role is None else role
     if role == "death":   # v0.7.0 (A1): which way it falls, for the editor's death actions
@@ -530,7 +535,7 @@ def write_clips_list(folder, infos: list) -> Path:
     for info in infos:
         f = Path(info["path"]).name
         role = old.get(f, {}).get("role") or info.get("role") or role_of(Path(f).stem) or role_by_travel(info)
-        if role in ("walk", "run", "charge") and info.get("direction") != "forward":
+        if role in ("walk", "run", "charge") and info.get("direction") != "forward" and not info.get("seat"):   # a rider's walk sits still (cavalry)
             role = ""      # a walk backwards or sideways is not the unit's walk
         old[f] = {"file": f, "name": Path(f).stem, "seconds": round(info["seconds"], 3), "frames": info["frames"],
                   "speed": round(info["speed"], 3), "direction": info.get("direction", ""), "role": role}
@@ -552,6 +557,10 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["weapon"] = info["weapon"]
         if "release" in info or "missile" in info:   # D6 (separate AI): when and from which hand the shot leaves
             old[f].update(missile.clip_entry(info))
+        if info.get("seat"):   # D10 P2b (separate AI "cavalry"): a rider clip, for the unit editor's rider actions
+            old[f]["seat"] = info["seat"]
+        else:
+            old[f].pop("seat", None)
         if info.get("turned_deg"):   # D6 round 3 (separate AI): turned to shoot forward (Face the Shot Forward)
             old[f]["turned_deg"] = info["turned_deg"]
         if info.get("attached"):   # D10 P1 (separate AI, chariot2): a chariot crewman's clip, pinned to the chariot

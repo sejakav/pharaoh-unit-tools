@@ -13,6 +13,7 @@ from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 from .core import missile   # D6 (separate AI)
 from .core import crew_clip   # D10 P1 (separate AI, chariot2): chariot crew clips
+from .core import rider   # D10 P2b: rider clips (separate AI, builder "cavalry")
 
 
 def _is_armature(self, obj):
@@ -326,8 +327,10 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     clip_body: EnumProperty(
         name="Who moves",
         description="Who the Pharaoh .anim clips are for. Chariot crew: the root stays where the chariot puts the "
-                    "crewman (no travel, no turning), as CA's crew clips; for the unit editor's Chariot and crew section",
+                    "crewman (no travel, no turning), as CA's crew clips; for the unit editor's Chariot and crew section. "
+                    "Rider: seated in the saddle for a horsemen unit (the editor puts it on the horse's path)",
         items=crew_clip.BODIES, default="FOOT")
+
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 
@@ -589,6 +592,7 @@ class TWBRIDGE_OT_batch_retarget(_RigOperator, bpy.types.Operator):
                 write_anims=props.batch_write_anims and props.game == "PHARAOH",
                 attacks_return=props.attacks_return,
                 anim_dir=library_ui.clip_dir(props),   # A3 (separate AI): the library's clip set folder
+                seat="rider" if crew_clip.rider_on(props) else None,   # D10 P2b (separate AI "cavalry")
             )
         except (FileNotFoundError, profile_loader.BoneMapError) as exc:
             return self.fail(exc)
@@ -634,7 +638,10 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         name = anim_export.safe(act.name[:-3] if act.name.endswith("_TW") else act.name)
         try:
             info = anim_export.export_action(context, arm, act, folder / f"{name}.anim", attacks_return=props.attacks_return,
-                                             weapon_bone=anim_export.weapon_bone_for(_profile(props), props.weapon_set))
+                                             weapon_bone=anim_export.weapon_bone_for(_profile(props), props.weapon_set),
+                                             seat="rider" if crew_clip.rider_on(props) else None,   # D10 P2b (cavalry)
+                                             weapon=weapon_sets.clip_weapon(_profile(props), act["tw_weapon_set"])
+                                             if "tw_weapon_set" in act and crew_clip.rider_on(props) else None)
             if "tw_weapon_set" in act:   # v0.7 (D1, separate AI): what the clip holds, for the unit editor's timing files
                 info["weapon"] = weapon_sets.clip_weapon(_profile(props), act["tw_weapon_set"])
             anim_export.write_clips_list(folder, [info])
@@ -651,6 +658,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         hit += crew_clip.describe(info)   # D10 P1 (separate AI, chariot2): pinned to the chariot
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
         back += f"; {info['cloth_note']}" if info.get("cloth_note") else ""   # D5 (separate AI): the cape and pads
+        back += "; seated as a rider (hips in the saddle, no travel)" if info.get("seat") else ""   # D10 P2b (cavalry)
         self.report({"WARNING"} if miss else {"INFO"},
                     f"Wrote {name}.anim: {info['frames']} frames, {info['seconds']:.2f} s, travels {info['speed']:.2f} m/s "
                     f"(role: {anim_export.role_of(name) or 'none guessed'}){hit}{back}{miss}.")
@@ -1435,7 +1443,7 @@ class TWBRIDGE_PT_anim(_Panel, bpy.types.Panel):
             row.operator("tw_bridge.guess_impacts", text="Guess", icon="MARKER")   # v0.7 (D3)
             row.prop(props, "attacks_return", text="Attacks Return")
             missile_ui.draw(box)   # D6 (separate AI): Mark Release Here, Guess
-            box.prop(props, "clip_body")   # D10 P1 (separate AI, chariot2): foot soldier or chariot crew
+            box.prop(props, "clip_body")   # D10 P1/P2b (separate AI): foot soldier, chariot crew or rider
             box.operator("tw_bridge.export_pharaoh_anim", icon="EXPORT")
             library_ui.draw_anim(box, props)   # A3 (separate AI): which clip set in the library
 

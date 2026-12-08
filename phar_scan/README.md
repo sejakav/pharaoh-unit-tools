@@ -128,7 +128,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   unit gets its own crew group and officers row (`<key>`). Section 7's files are reused, not copied. The chariot,
   horses and the crew's animations stay CA's; nothing of CA's changes.
 - Men must be a multiple of the crew per chariot; the number of chariots follows Men.
-- Refused for now: an own model on a horseman unit, dressing the crew of a general's chariot. Own chariots and
+- Refused for now: dressing the crew of a general's chariot (an own model on a horseman unit is allowed since the
+  cavalry section below). Own chariots and
   horses are not offered yet. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
   fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
 - **The crew's own animations** (added by a separate AI, builder "chariot2", D10 P1). Each crew role also has
@@ -158,6 +159,22 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - Not covered yet: the general's own campaign clips, generals on horses or chariots on the map, an elder look. Not
   tested in game. Files: `unit_campaign_figure.py`; `py test_campaign_figure.py` tests it with fakes. Design and
   measurements: `docs/designs/d9.md`.
+
+## Unit editor: horsemen (added by a separate AI, builder "cavalry", roadmap D10 part P2)
+
+- **Your model on the rider (P2a).** Copy a CA horsemen unit and tick section 7: the rider (the unit's own figure)
+  wears your model and keeps CA's weapons (lance, sword, shield); the horse, its look and its animations stay CA's.
+  The **Rider and horse** section says so. CA's Pharaoh riders name a horse stand-in for far away; yours names your
+  rider's stand-in (as Troy's horsemen name a man's) or none. The unit card shows the rider standing (CA's rider
+  stand sits on a horse the card doesn't draw).
+- **Your rider clips (P2b).** In section 10 of a horsemen unit the rider actions have plain names ("rider gallop
+  (with the horse's gallop)"). A clip of yours put in one is seated on the CA rider clip it replaces: CA's length and
+  path (the horse's step, so rider and horse stay paired), CA's hips and legs in the saddle, your upper body and the
+  weapon in your hand; the build log says so, and how much faster or slower your clip plays to fit. Use my clips fills
+  stand, walk/trot, canter/gallop, charge, attacks and the jumping attack; deaths stay CA's. Other tables offered for
+  a rider action are only those on the same mount. Export rider clips from Blender with "Clip is for: Rider".
+- Not tested in game. Files: `unit_rider.py` (hooks in unit_anim, unit_chariot, unit_checks, unit_card_render);
+  `py test_rider.py` (fakes plus CA's rider clips from Extract animation samples). Design: `docs/designs/cavalry.md`.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 

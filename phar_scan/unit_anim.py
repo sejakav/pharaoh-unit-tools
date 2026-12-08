@@ -34,6 +34,7 @@ import struct
 import unit_creator as uc
 import anim_meta
 import unit_missile   # D6 missile units (separate AI): the shooting actions and fire-clip timing
+import unit_rider     # D10 P2b cavalry (separate AI, builder "cavalry"): rider clips seated on CA's
 
 TABLES = 'animations/animation_tables/animation_tables.animpack'
 GENERATED = {}          # table key -> .frg bytes built this run (the card renderer finds the stand pose there)
@@ -167,6 +168,8 @@ class Tables:
             if 'jumping' in names[0].lower():   # D2: CA's jumping attacks travel 2.5 to 4.4 m; their own category
                 cat = JUMP_ATTACK
             cat, label = unit_missile.shooting(slot, names[0], cat, label)   # D6 (separate AI): Shooting
+            if '_rider' in names[0].lower():   # D10 P2b (separate AI "cavalry"): a horseman's rider actions
+                label, cat = unit_rider.action(slot, names[0], CATEGORY_ORDER, JUMP_ATTACK)
             out.append({'slot': slot, 'label': label, 'category': cat, 'count': len(rs), 'clips': names[:4]})
         return out
 
@@ -175,7 +178,7 @@ class Tables:
         skel = self.entries[base_key.lower()]['skeleton']
         out = []
         for name, e in self.entries.items():
-            if name == base_key.lower() or e['skeleton'] != skel or e['mount']:
+            if name == base_key.lower() or e['skeleton'] != skel or e['mount'] != self.entries[base_key.lower()]['mount']:   # cavalry (separate AI): same mount
                 continue
             if '_wm_chariot' in name and '_wm_chariot' not in base_key.lower():   # D10 note (separate AI): crew clips
                 continue                                                           # stand still on a chariot
@@ -456,7 +459,7 @@ def _kind_note(notes, stem, slot, ca_name, info, ahead):
                                           if ahead else '') + "; a clip that travels (its _jump copy) fits better")
 
 
-def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None, turn=None):
+def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None, turn=None, mount=''):
     """Rows and files for the unit's own clips in one action: each clip takes the replaced CA clip's settings, its
     timing files retimed to the clip (with files given). turn (D10 P1, separate AI, chariot2): {clip file: degrees}
     (or one number for all): the clip is turned about the up axis first (turned()), for a chariot crewman's
@@ -482,7 +485,14 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
         game_dir = f"animations/battle/{template['skeleton']}/{key}"
         game_path = f"{game_dir}/{re.sub(r'[^a-z0-9_.]', '_', name.lower())}"
         role = (infos.get(name) or {}).get('role')
-        if files is not None and role in ('walk', 'run') and files.exists(template['anim']):   # A1: CA's pace
+        info_n, seated = infos.get(name, {}), False
+        if mount and files is not None:   # D10 P2b (separate AI "cavalry", unit_rider.py): seated on CA's rider clip
+            data, info_n, seated = unit_rider.seat_for_slot(files, key, name, data, template, slot, info_n,
+                                                            log if log is not None else {})
+            if seated:
+                game_path = game_path[:-5] + f'_slot{slot}.anim'
+                unit_rider.SEATED.add(game_path)
+        if files is not None and role in ('walk', 'run') and not seated and files.exists(template['anim']):   # A1: CA's pace
             ours_m, ours_s = _travel(data)
             ca_m, ca_s = _travel(files.read(template['anim']))
             if ours_m > 0.2 and ours_s > 0 and ca_m > 0.2 and ca_s > 0:
@@ -502,7 +512,7 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
         row = dict(template, anim=game_path)
         if files is not None:
             stem = re.sub(r'[^a-z0-9_]', '_', name.lower()[:-5] if name.lower().endswith('.anim') else name.lower())
-            fields, got = _timing(files, key, template, slot, game_dir, stem, data, infos.get(name, {}), log if log is not None else {})
+            fields, got = _timing(files, key, template, slot, game_dir, stem, data, info_n, log if log is not None else {})
             row.update(fields)
             row['weapon_bone'] = _weapon_mask(row['weapon_bone'], infos.get(name, {}).get('weapon'))   # D1
             out.update(got)
@@ -530,6 +540,8 @@ def autofill(tables, base_key, clips):
     page. Stand, walk, run, charge and attack replace CA's in every plain action of that kind; deaths go to the death
     actions on the side they fall from (a fall backwards = hit from the front)."""
     acts = tables.actions(base_key)
+    if unit_rider.is_rider_table(tables, base_key):   # D10 P2b (separate AI "cavalry"): a horseman's rider slots
+        return unit_rider.autofill(acts, clips)
     by_role = {}
     for c in clips:
         if c.get('role'):
@@ -695,7 +707,8 @@ def build(gdb, files, tables, u, rows, log):
             if infos is None:
                 infos = {c['file']: c for c in own_clips(spec.get('clips') or '')['clips']}
             src, got = _own_rows(key, spec.get('clips') or '', names, had[0], slot, files, infos, log,
-                                 turn=c.get('turn'))   # turn: D10 P1 (separate AI, chariot2), chariot crew directions
+                                 turn=c.get('turn'),   # turn: D10 P1 (separate AI, chariot2), chariot crew directions
+                                 mount=base.get('mount') or '')   # D10 P2b (separate AI "cavalry")
             own_files.update(got)
             mode = c.get('mode') or 'replace'
             if mode == 'replace':

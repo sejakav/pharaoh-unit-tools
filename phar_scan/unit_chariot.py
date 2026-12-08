@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 
 import unit_creator as uc
 import unit_art as ua
+import unit_rider as urider   # D10 P2 cavalry (separate AI, builder "cavalry")
 from assets import norm
 
 JUNC = 'land_units_additional_personalities_groups_junctions'
@@ -157,6 +158,7 @@ def describe(gdb, files, unit):
         if not land.get('engine'):
             if land.get('mount'):
                 out.update(kind='cavalry', rider=own)
+                urider.describe_rider(files, own, variants.get(own['look']))   # D10 P2a (separate AI "cavalry")
             return out
         out['kind'] = 'chariot'
         eng = _one(_rows(gdb, 'battlefield_engines'), 'key', land['engine'])
@@ -335,9 +337,13 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     crew = wanted(u)
     anims = anim_wanted(u)   # P1 (separate AI, chariot2)
     if not src_land.get('engine'):
-        if src_land.get('mount') and (u.get('art') or crew or anims):
-            raise uc.Problem(f"{key}: {u.get('clone_from')} rides horses. Horsemen with your own model come after "
-                             "chariots; for now copy a foot unit or a chariot unit (or leave section 7 off).")
+        if src_land.get('mount') and not crew and not anims:   # D10 P2a (separate AI, builder "cavalry"): the rider wears it
+            if u.get('art'):
+                urider.look_notes(gdb, u, rows, src_land, log)
+            return {}
+        if src_land.get('mount'):   # merged by the coordinator (chariot2 + cavalry)
+            raise uc.Problem(f"{key}: {u.get('clone_from')} rides horses: it has no chariot crew to dress or animate. Its "
+                             "rider is the unit's own figure: he wears your model of section 7 and takes clips in section 10.")
         if crew or anims:
             raise uc.Problem(f"{key}: {u.get('clone_from')} has no chariot, so it has no chariot crew to dress "
                              "or animate")
