@@ -688,7 +688,7 @@ function chariotHtml(u) {
       </div>${horseHtml(u, d)}
     ${chariotBodyHtml(u)}
     <div>Crew on each chariot: ${d.crew ?? '?'} (${d.men} men on ${c.count} chariots). Men (section 3) must be a multiple of ${d.crew ?? 'the crew'}; the number of chariots follows it.</div>
-    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)}). A general's crew keep CA's looks for now.</div>` : ''}
+    ${g ? `<div>The general rides too: <code>${esc(g.personality)}</code> (CA's ${esc(g.animations)} animations, look ${esc(g.look)})${g.rides ? '; ' + esc(g.rides) : ''}. A general's crew keep CA's looks for now.</div>` : ''}
     ${roles}
     ${o ? `<div>The other ${o.count} on each chariot are the unit's own figure: CA's <code>${esc(o.animations)}</code> animations, look <code>${esc(o.look)}</code>${u.art ? ' (your model, section 7)' : ''}.</div>` : ''}
     ${warns}
@@ -711,12 +711,14 @@ function crewAnimHtml(u, r) {
   const n = Object.keys(a.slots || {}).length, lines = CREWAFILL[u.key + '|' + r.personality];
   const what = { bow: 'standing, idles and shooting in four directions', javelins: 'standing, idles and throwing in four directions',
     spear: 'standing, idles and his four spear thrusts', shield: 'standing, idles and holding the shield up' }[r.weapon] || 'standing and idles';
+  // round 7 (separate AI, realdata): a crewman on a foot soldier's table (the oxen chariot's swordsmen)
+  const footWhat = 'standing, idles and his standing attacks (a foot soldier\'s table: walking, running and charging stay CA\'s)';
   const lib = libPick('clips', a.clips || '').replace('data-lib="clips"', `data-crewalib="${k}"`);   // its own handler
   return sel + `<div style="margin-left:20px">${lib}
     <div class="row"><label title="A folder the Unit Bridge add-on wrote .anim files and clips.json into, with Who moves set to Chariot crew">Clips</label>
       <input type="text" data-crewadir="${k}" value="${esc(a.clips || '')}" placeholder="e.g. C:\\TWTest\\library\\my_chariot_archer" style="flex:1">
-      <button data-crewafill="${k}" ${a.clips ? '' : 'disabled'} title="Puts your clips in this crewman's own actions: ${what}. Each shot or blow is turned to face the way CA's does.">Use my clips</button></div>
-    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of his actions ${n === 1 ? 'plays' : 'play'} your clips.` : `Press Use my clips: your clips go into his ${what}; the rest keeps CA's clips.`}</div>
+      <button data-crewafill="${k}" ${a.clips ? '' : 'disabled'} title="Puts your clips in this crewman's own actions: ${r.foot_table ? footWhat : what}. Each shot or blow is turned to face the way CA's does.">Use my clips</button></div>
+    <div class="hint">${lines ? lines.map(esc).join('<br>') : n ? `${n} of his actions ${n === 1 ? 'plays' : 'play'} your clips.` : `Press Use my clips: your clips go into his ${r.foot_table ? footWhat : what}; the rest keeps CA's clips.`}</div>
     <div class="hint">He gets an animation table of his own (a copy of CA's ${esc(r.animations)} with your clips in), in the mod's own file.
       In Blender, set Who moves to Chariot crew before exporting, so his clips stay on the chariot.</div></div>`;
 }
@@ -827,7 +829,7 @@ function horseHtml(u, d) {
   const h = d.horse; if (!h) return '';
   const own = h.own || {}, mine = !!u.horse, a = u.horse || {}, info = HORSEINFO[u.key];
   const copied = HORSEPARTS[u.key] ? `<div class="msg ${HORSEPARTS[u.key].error ? 'bad' : 'good'}">${esc(HORSEPARTS[u.key].error ||
-      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}, then Import CA Model with parts.json.`)}</div>` : '';
+      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Pharaoh Horse Rig (or Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}), then Import CA Model with parts.json.`)}</div>` : '';
   if (!own.can) return `<div class="hint">Horses: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
   const sel = `<div class="row"><label>Horses</label><select data-horse="1">
       <option value="ca" ${mine ? '' : 'selected'}>CA's (look ${esc(h.look || '?')})</option>
@@ -843,8 +845,8 @@ function horseHtml(u, d) {
       <button data-horsecheck="1">Check folder</button></div>${lib}
     <div data-horseinfo>${info ? horseInfoHtml(info) : ''}</div>
     <div class="hint">Every horse of this unit${d.kind === 'chariot' ? ' (both on each chariot)' : ''} wears your model, as the whole horse
-      (CA's mane, armour and reins go). It moves with CA's ${esc(h.animations || '')} animations, so in Blender it must be bound to the horse
-      skeleton: Copy CA's horse for Blender, then Add Rig from Skeleton File (horse01.anim), Import CA Model (parts.json), fit your horse over
+      (${own.body_slot ? `in CA's ${esc(own.body_slot)} slot${(own.emptied || []).length ? '; ' + own.emptied.map(esc).join(', ') + ' emptied' : ''}` : "CA's mane, armour and reins go"}). It moves with CA's ${esc(h.animations || '')} animations, so in Blender it must be bound to the horse
+      skeleton: Copy CA's horse for Blender, then Add Pharaoh Horse Rig, Import CA Model (parts.json), fit your horse over
       CA's, Weights from CA Body, Export Pharaoh Unit. The unit gets its own copies (look and mount ${esc(u.key)}_horse); CA's horses don't change.
       Not yet tested in game.</div></div>`;
 }

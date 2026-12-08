@@ -16,7 +16,8 @@ horse01.anim that copy_for_blender() copies), its texture sets, and maybe the ad
 apply() adds, under the unit's own key only (no CA row or file changes):
   variantmeshes/_variantmodels/horse01/<mod>/<key>_horse/ (model, wsmodel, materials, textures, stand-in),
   variantmeshes/variantmeshdefinitions/<key>_horse.variantmeshdefinition (CA's horse look with the user's model
-      as the whole horse: Body slot; mane, armour and reins slots emptied),
+      as the whole horse: in CA's body or horse slot (round 7: the real slot names); trappings, Skin, reins and mane
+      slots emptied),
   variants <key>_horse (copy of CA's horse look), mounts <key>_horse (copy of CA's mount row, variant -> ours),
   and points the unit's land_units.mount at <key>_horse. The animations (CA's hr1_warhorse / _draught clips),
   the entity (speed, mass) and sounds stay CA's.
@@ -37,6 +38,52 @@ BEASTS = {'camel01': 'camels', 'oxen01': 'oxen'}
 
 def _rows(gdb, t):
     return gdb.table(t)['rows']
+
+
+# ---- round 7 (separate AI, builder "realdata"; docs/designs/realdata.md): CA's real horse look slots
+# Read on the user's PC (8 Dec 2026): chariot horses [body, trappings] (Pharaoh), [body, Skin, trappings] (Troy heavy:
+# the mane-and-coat horse in body, the reins in "Skin"), [body, Skin] (Thracian); cavalry horses [reins, horse] and
+# [horse, reins] (the coat in "horse", the reins or light trappings in "reins"). So the whole horse goes in the slot
+# named body or horse (CA's own name and place kept); every other slot (trappings, Skin, reins, mane) is emptied.
+BODY_SLOT_NAMES = ('body', 'horse')
+
+
+def body_slot(names):
+    """The slot of CA's horse look that holds the horse itself: 'body' or 'horse' (CA's spelling), '' if neither."""
+    low = {str(n).lower(): n for n in names}
+    return next((low[k] for k in BODY_SLOT_NAMES if k in low), '')
+
+
+def make_definition(vanilla_xml, wsmodel_path):
+    """CA's horse look with your model as the whole horse: (text, notes). Your model goes in CA's body or horse slot
+    (a Body slot is added only if CA's look has neither); every other slot without an attach point is emptied."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(vanilla_xml.lstrip(b'\xef\xbb\xbf') if isinstance(vanilla_xml, bytes) else vanilla_xml)
+    slots = root.findall('SLOT')
+    name = body_slot([x.get('name', '') for x in slots])
+    if not name:   # unit_art's way: a Body slot is added
+        return ua.make_definition(vanilla_xml, wsmodel_path, 'whole')
+    target = next(x for x in slots if x.get('name', '') == name)
+    first = target.find('VARIANT_MESH')
+    metas = [m.text for m in first.findall('META_DATA') if m.text] if first is not None else []
+    notes = []
+    for x in slots:
+        if x is target or x.get('attach_point'):
+            continue
+        if len(x):
+            notes.append(f"emptied the {x.get('name')} slot ({len(x.findall('VARIANT_MESH'))} game models)")
+        for c in list(x):
+            x.remove(c)
+        x.text = None
+    for c in list(target):
+        target.remove(c)
+    target.text = None
+    mesh = ET.SubElement(target, 'VARIANT_MESH', {'model': wsmodel_path})
+    for m in dict.fromkeys(metas):
+        ET.SubElement(mesh, 'META_DATA').text = m
+    notes.insert(0, f"your horse in CA's {name} slot")
+    ET.indent(root, '\t')
+    return '<?xml version="1.0" ?>' + ET.tostring(root, encoding='unicode') + '\n', notes
 
 
 def _one(rows, col, val):
@@ -92,6 +139,9 @@ def add_to(gdb, files, desc):
             own['slots'] = [s for s, _a, _m in ucr._slots(files, vmd)]
         except Exception:
             own['slots'] = []
+        # round 7 (realdata): where your horse goes, and what is emptied
+        own['body_slot'] = body_slot(own['slots'])
+        own['emptied'] = [x for x in dict.fromkeys(own['slots']) if x != own['body_slot']]
     h['own'] = own
     return desc
 
@@ -122,8 +172,8 @@ def _warnings(info):
     w = []
     if info['skeleton'] != SKELETON:
         w.append(f"the model is bound to {info['skeleton'] or 'no skeleton'}, not to the horse skeleton (horse01): in "
-                 "Blender, use Add Rig from Skeleton File with the horse01.anim that Copy CA's horse for Blender "
-                 "wrote, and bind your horse to that rig")
+                 "Blender, use Add Pharaoh Horse Rig (or Add Rig from Skeleton File with the horse01.anim that Copy "
+                 "CA's horse for Blender wrote), and bind your horse to that rig")
     first = info['tris'][0] if info.get('tris') else 0
     if first > WHOLE_TRIS:
         w.append(f"{first:,} triangles at full detail; a whole horse should stay under about {WHOLE_TRIS:,} "
@@ -177,8 +227,9 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     info = ua.rmv2_info(found['model'][1])
     if info['skeleton'] != SKELETON:
         raise uc.Problem(f"{key}: your horse model is bound to {info['skeleton'] or 'no skeleton'}, but horses move "
-                         f"on horse01. In Blender, use Add Rig from Skeleton File with horse01.anim (Copy CA's horse "
-                         "for Blender copies it), bind your horse to that rig and export it again")
+                         f"on horse01. In Blender, use Add Pharaoh Horse Rig (or Add Rig from Skeleton File with "
+                         "horse01.anim, which Copy CA's horse for Blender copies), bind your horse to that rig and export "
+                         "it again")
     for w in _warnings(info):
         warns.append(f'{key}: your horse: {w}')
     base = f'variantmeshes/_variantmodels/{SKELETON}/{mod}/{hk}'
@@ -198,7 +249,7 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     kinds = sorted({(s, vt) for rs, rv in zip(wear, info['vtypes']) for s, vt in zip(rs, rv)})
     material = {(p, vt): f'{base}/materials/{label[p]}_{ua.TEMPLATES[vt][0]}.xml.material' for p, vt in kinds}
     tex_paths = {p: {s: f'{base}/tex/{label[p]}_{s}.dds' for s, _ in ua.TEXTURES} for p in used}
-    definition, notes = ua.make_definition(files.read(vmd_src), wsmodel, 'whole')
+    definition, notes = make_definition(files.read(vmd_src), wsmodel)   # round 7 (realdata): CA's body/horse slot
     out = {geometry: found['model'][1],
            wsmodel: ua.make_wsmodel(geometry, [[material[(p, vt)] for p, vt in zip(rs, rv)]
                                                for rs, rv in zip(wear, info['vtypes'])]).encode('utf-8'),
@@ -300,6 +351,6 @@ def copy_for_blender(gdb, files, unit, folder):
         json.dump({'unit': unit, 'mount': land['mount'], 'skeleton': SKELETON, 'skeleton_file': skel_name,
                    'models': models,
                    'note': "Copied read-only from the game by the unit editor (Copy CA's horse for Blender). In "
-                           "Blender: Add Rig from Skeleton File with the .anim here, then Import CA Model with this "
-                           "parts.json."}, fh, indent=1)
+                           "Blender: Add Pharaoh Horse Rig (or Add Rig from Skeleton File with the .anim here), then "
+                           "Import CA Model with this parts.json."}, fh, indent=1)
     return {'folder': folder, 'files': written + 1, 'skeleton': skel_name, 'notes': notes}

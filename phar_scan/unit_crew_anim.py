@@ -48,10 +48,31 @@ def _norm(deg):
     return (deg + 180.0) % 360.0 - 180.0
 
 
+FOOT_IDLES = ('stand idle', 'combat idle')   # round 7 (realdata): a foot table's idles a crewman can play standing
+
+
+def _foot_rows(tables, table):
+    """Round 7 (separate AI, builder "realdata"): the rows of a FOOT soldier's table that a crewman standing on the
+    chariot plays: the stand (slot 1), the standing and combat idles, and the standing attacks (not moving, jumping or
+    charging). Measured: the oxen chariot's three swordsmen are crew on hu1_basic_sword_and_shield (the editor's
+    read-out of the real tables, 8 Dec 2026); its actions in CA's sample tables: stand 1, stand idles 32-41, combat
+    idles 482-496, attacks 505-514."""
+    keep = set()
+    for a in tables.actions(table):
+        if a['slot'] == 1 or (a['slot'] < 1000 and a['label'] in FOOT_IDLES) or \
+                (a['category'] == 'attack' and a['label'] == 'attack'):
+            keep.add(a['slot'])
+    return [r for r in tables.frg(table)['rows'] if r['slot'] in keep]
+
+
 def crew_actions(tables, files, table):
     """The crewman's own actions of a CA crew table: [{slot, kind, clips, bearing}], kind one of stand, idle,
-    shield_up, fire, attack; bearing (degrees, fire and attack only) from CA's timing file, None if unreadable."""
-    rows = [r for r in tables.frg(table)['rows'] if CREW_DIR in r['anim'].replace('\\', '/').lower()]
+    shield_up, fire, attack; bearing (degrees, fire and attack only) from CA's timing file, None if unreadable.
+    A crewman on a foot soldier's table (round 7): its stand, idles and standing attacks."""
+    if uchar.foot_table(table):
+        rows = _foot_rows(tables, table)
+    else:
+        rows = [r for r in tables.frg(table)['rows'] if CREW_DIR in r['anim'].replace('\\', '/').lower()]
     by = {}
     for r in rows:
         by.setdefault(r['slot'], []).append(r)
@@ -142,8 +163,9 @@ def autofill(tables, files, table, clips):
     if not put('idle', idles, 'Idles') and plain and any(a['kind'] == 'idle' for a in acts):
         lines.append("Idles: CA's kept (a stand clip with idle in its name would go there)")
     put('shield_up', shield, 'Shield up')
+    attacks = 'Attacks' if uchar.foot_table(table) else 'Spear attacks'   # round 7 (realdata): a foot table's blows
     for kind, role, title, what in (('fire', 'fire', 'Shooting', 'where CA\'s shot leaves'),
-                                    ('attack', 'attack', 'Spear attacks', 'where CA\'s blow lands')):
+                                    ('attack', 'attack', attacks, 'where CA\'s blow lands')):
         mine = by_role.get(role, [])
         hit = [a for a in acts if a['kind'] == kind]
         if not mine or not hit:
