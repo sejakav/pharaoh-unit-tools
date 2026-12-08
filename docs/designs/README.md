@@ -1,0 +1,16 @@
+# Designs, round one (8 Dec 2026)
+
+Designs for the roadmap items, written before anything is built. Each was investigated and measured by a separate
+Claude agent (the Phase 1 design by the coordinating session) against CA's own clips and the Leopard Guard test unit.
+Paths inside them refer to the working folders they were made in; the prototypes are not in this repository yet.
+
+| Design | Roadmap | Size |
+| --- | --- | --- |
+| [Built-in skeleton and animations that fill themselves](phase1-a1-a2-skeleton-and-auto-fill.md) | A1, A2 | S + M |
+| [Grips for more weapons](d1-weapon-grips.md) | D1 | M |
+| [Charge, jumping and multi-blow attacks](d2-d3-charge-and-multi-blow-attacks.md) | D2, D3 | S-M + M |
+| [Kilt and skirt motion](d4-kilt-and-skirt-motion.md) | D4 | S |
+| [Capes and shoulder pads](d5-capes.md) | D5 | M |
+| [Bows, slings and javelins](d6-missile-units.md) | D6 | L, in four parts |
+| [Other animation sources](d7-other-animation-sources.md) | D7 | M |
+| [Detail-level quality](d11-detail-levels.md) | D11 | M |
