@@ -2018,7 +2018,11 @@ class Data:
         """Your clips to the copied unit's actions by role (separate AI, roadmap A1): {slots, lines}."""
         base = self.anim_unit(key)
         with self.lock:
-            slots, lines = uanim.autofill(self._anim_tables(), base['table'], uanim.own_clips(folder)['clips'])
+            own = uanim.own_clips(folder)
+            slots, lines = uanim.autofill(self._anim_tables(), base['table'], own['clips'])
+            fit = uanim.preset_fit(own.get('unit_preset'), base['table'])   # A8 (presets, separate AI)
+            if fit:
+                lines = [fit] + lines
         return {'slots': slots, 'lines': lines}
 
     def anim_clips(self, folder):

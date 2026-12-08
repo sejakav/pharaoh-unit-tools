@@ -475,9 +475,15 @@ def safe(name: str) -> str:
 JUMP_WORDS = ("jump", "leap", "lunge")   # D2 (separate AI): with an attack word, a jumping (charge) attack
 
 
+# A8 (presets, separate AI): the weapon type chosen in the add-on ("What does this unit fight with?"), set by
+# core/presets via one_button.use_preset: 'roles' adds (role, words) pairs checked after ROLES, 'clips' is what
+# clips.json says the clips were made for (weapon type, weapon set, the CA unit and table to copy).
+PRESET = {"roles": (), "clips": None}
+
+
 def role_of(name: str) -> str:
     n = name.lower()
-    role = next((role for role, words in ROLES if any(w in n for w in words)), "")
+    role = next((role for role, words in ROLES + tuple(PRESET["roles"]) if any(w in n for w in words)), "")
     spaced = n.replace("_", " ")
     if ("lunge" in n or "charge attack" in spaced
             or (role == "attack" and any(w in n for w in JUMP_WORDS))):   # D2: 'charge attack' would read as attack
@@ -499,10 +505,13 @@ def write_clips_list(folder, infos: list) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "clips.json"
     old = {}
+    made_for = PRESET["clips"]   # A8 (presets, separate AI)
     if path.is_file():
         try:
-            old = {c["file"]: c for c in json.loads(path.read_text(encoding="utf-8")).get("clips", [])}
-        except (ValueError, KeyError):
+            prev = json.loads(path.read_text(encoding="utf-8"))
+            old = {c["file"]: c for c in prev.get("clips", [])}
+            made_for = made_for or prev.get("unit_preset")
+        except (ValueError, KeyError, AttributeError):
             old = {}
     infos = [x for info in infos for x in ([info] + ([info["jump"]] if info.get("jump") else []))]   # D2: _jump copies
     for info in infos:
@@ -530,5 +539,7 @@ def write_clips_list(folder, infos: list) -> Path:
             old[f]["weapon"] = info["weapon"]
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
+    if made_for:   # A8 (presets, separate AI): the weapon type and the CA unit to copy, for the unit editor
+        data["unit_preset"] = made_for
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path

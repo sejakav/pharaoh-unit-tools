@@ -225,7 +225,32 @@ def own_clips(folder):
     except ValueError as exc:
         raise uc.Problem(f'animations: {path} is not readable ({exc})')
     clips = [c for c in data.get('clips', []) if os.path.isfile(os.path.join(folder, c.get('file', '')))]
-    return {'folder': folder, 'skeleton': data.get('skeleton', ''), 'fps': data.get('fps', 20), 'clips': clips}
+    return {'folder': folder, 'skeleton': data.get('skeleton', ''), 'fps': data.get('fps', 20), 'clips': clips,
+            'unit_preset': made_for(data)}   # A8 (presets, separate AI)
+
+
+def made_for(data):
+    """A8 (presets, separate AI): what the Unit Bridge add-on says the clips were made for ("What does this unit fight
+    with?" in Blender): {key, label, weapon_set, copy_from: {unit, table, name}, alternatives: [...]}, or None for
+    clips.json files from before it."""
+    up = data.get('unit_preset') if isinstance(data, dict) else None
+    if not isinstance(up, dict) or not isinstance(up.get('copy_from'), dict):
+        return None
+    return up
+
+
+def preset_fit(unit_preset, table):
+    """A8 (presets, separate AI): does the copied unit's animation table suit the weapon the clips were made for?
+    '' if it does (or nothing is known), else a plain line proposing the CA unit to copy instead."""
+    if not unit_preset or not table:
+        return ''
+    c = unit_preset['copy_from']
+    tables = {c.get('table', '')} | {a.get('table', '') for a in unit_preset.get('alternatives', [])}
+    if table.lower() in tables:
+        return ''
+    return (f"Your clips were made for {unit_preset.get('label', 'another weapon')}, but this unit plays {table}: the "
+            f"actions your clips don't replace hold another weapon. Copy {c.get('name', c.get('unit'))} "
+            f"({c.get('unit')}) instead, or take those actions from {c.get('table')}.")
 
 
 def anim_head(b):

@@ -3,6 +3,31 @@
 Get Mixamo characters and animations onto Total War (Pharaoh / Dynasties and Warhammer III `humanoid01`) rigs in Blender, then into
 TheAssetEditor through its glTF importer.
 
+## Quick start for beginners (added by a separate AI)
+
+Everything starts in the **Start Here** panel (sidebar, tab **TW Bridge**, at the top).
+
+1. **What does this unit fight with?** Pick sword or khopesh and shield, spear and shield, axe or mace, two-handed
+   spear, or two-handed axe or hammer. That one choice sets the weapon grips, how your clip names are read, and which CA
+   unit the unit editor should copy.
+2. **Mixamo shopping list.** The panel lists the Mixamo clips to download for that weapon and the settings to choose on
+   Mixamo (FBX Binary, Without Skin for clips and With Skin for the character, 30 frames per second, no keyframe
+   reduction, In Place off for walks and runs). Put the clips in one folder (unzip packs) and set it as **Clips**. A tick
+   appears next to each clip you already have. **Check Downloads** tells you which files to download again, and with
+   which setting.
+3. **Make Animations from Folder.** One press: it adds Pharaoh's skeleton if there is none, turns every clip into the
+   game's animation file, finds where each blow lands, writes `clips.json` for the unit editor, and sums up what you
+   have and what's still missing. It asks (one small window) only for what it can't work out: the clips folder, or the
+   weapon type if you never picked one.
+4. **Make Unit from Model.** Select your character (its armature or its meshes) and press it: it puts the model on the
+   game's skeleton and fits it to the game's proportions (or copies weights from CA's body if you imported one), keeps it
+   within CA's triangle budget, compares the look with CA's soldiers, exports it, and checks the detail levels. It asks
+   only whether your model is the whole soldier or armour over CA's body, and only when CA's parts are in the scene.
+5. The summary under the buttons (and in the Text Editor, "TW Summary") says what to do next in the unit editor:
+   which CA unit to copy, and which folder to give section 10.
+
+The numbered panels below hold every step on its own, for when you want to do one by hand.
+
 ## Workflow
 
 1. In AssetEditor, export a unit to glTF and import that glTF into Blender. It brings the TW rig, the meshes
@@ -398,6 +423,59 @@ Mixamo's Y Bot is 55,320.
   4 bones, summing to 1) and left-right symmetry are kept, and pieces under 5% of the total are left alone. On
   the Y Bot: 55,320 -> 22,998 in under a second, the surface within 1.2 mm of the original. Ctrl+Z undoes it.
 - AssetEditor's farther LODs are made from this (Default strategy: 65%, 30%, 10%), so they come out near CA's.
+
+## Start Here: weapon types, Mixamo shopping lists, one button per job (added by a separate AI, roadmap A8, A9, A6)
+
+**What does this unit fight with?** One choice sets four things:
+
+| Weapon type | Panel 1's Weapon | Unit editor: copy (its animation table) | Mixamo clips |
+| --- | --- | --- | --- |
+| Sword or Khopesh and Shield | Sword or Khopesh + Shield | Royal Khopesh Guards (`hu1_basic_sword_and_shield`) | Sword And Shield pack |
+| Spear and Shield | Spear + Shield | Upper Egyptian spearmen (`hu1_basic_spear_and_shield`) | Sword And Shield pack |
+| Axe or Mace (with or without shield) | Axe, Mace or Club | Egyptian axemen, Tausret (`hu1_basic_axe_and_shield`) | Sword And Shield pack |
+| Two-Handed Spear | Two-Handed Spear | Sabunagib spearmen (`hu1_basic_2handed_spear`) | clips holding one weapon in both hands, e.g. great sword clips |
+| Two-Handed Axe or Hammer | Two-Handed Axe, Hammer or Mace | Levy axemen, Seti (`hu1_basic_2handed_axe`) | the same |
+
+- The CA unit and table were chosen from CA's own animation tables: the table's attack actions play clips from that
+  weapon's own folder (the spear table's attacks are spear-and-shield clips, the two-handed spear table's are two-handed
+  spear clips, and so on), and the unit is an ordinary Pharaoh foot unit that uses it. CA's own axe-and-shield units
+  play mostly sword-and-shield clips, which is why the Sword And Shield pack serves axemen too. Other units with the same
+  table are listed as alternatives (big shields, clubs).
+- Clip names are also read with the weapon's own words (a spear's "thrust" or "jab", an axe's "chop" or "smash" are
+  attacks).
+- `clips.json` gets `unit_preset`: the weapon type, the weapon set, and the CA unit and table to copy. The unit editor's
+  section 10 shows it, and warns when the copied unit's table is made for another weapon (its other actions would
+  hold that weapon).
+- Panel 1's **Weapon** can still be changed by hand. The clips are then made for that weapon's type (or for none, with
+  the older choices).
+- Bows, slings and javelins are added to the same list later (roadmap D6).
+
+**The Mixamo shopping list** names each clip to download, where it is (which pack), whether it must keep its travel,
+and whether it's needed or nice to have. Exact Mixamo names are given only where real downloads show them (the Sword
+And Shield pack); elsewhere the list says "e.g." and describes the motion. A clip in the **Clips** folder ticks its
+line, by name or, failing that, by what the clip is (a walk ticks "walking").
+
+**Wrong download settings are caught** when a clip is imported (Make Animations from Folder, Batch Retarget, Check
+Downloads), each with what to choose on Mixamo instead:
+- not 30 frames per second (60 doubles the file for nothing);
+- Keyframe Reduction: a walk, run, attack or death keyed on under half of its frames (idles are not judged: the
+  user's own pack idles are keyed on 31-52% of frames and work);
+- In Place: a walk, run or charge whose hips travel under 25 cm (the unit editor matches the pace from the travel);
+- a character without skin (an armature with no mesh), both in the clips folder and in Make Unit from Model;
+- Collada (.dae), a text (ASCII) FBX, a zip not unzipped.
+The character itself (a file whose skeleton doesn't move, like the pack's Y Bot) is left out of the clips instead of
+becoming a frozen T-pose clip. Clips downloaded With Skin get a note only (fine, just bigger).
+
+**Make Animations from Folder** runs Batch Retarget with **Write Pharaoh .anim Files** on, after adding Pharaoh's rig if
+there is none and setting the Output Folder to `<clips folder>/tw_unit` if it is empty. **Make Unit from Model** runs Auto-Align and
+Move Mesh Skin to TW Rig (or Weights from CA Body for meshes without a skeleton when CA's parts are imported), Reduce
+to Budget when over, Looks Like CA?, and Export Pharaoh Unit (whole, armour or parts: parts when every mesh has a TW
+Slot), which runs the detail-level check. Each summary goes under the buttons and into the Text Editor ("TW Summary").
+
+Checked by check 28 of the check script: each weapon type sets its weapon set and role words; the shopping list ticks
+your clips; six downloads with wrong settings, made from good ones, are each caught with their fix while the good ones
+pass; Make Animations from Folder works from an empty scene and leaves the character out; Make Unit from Model makes
+the unit from the Mixamo character; the popup asks only when it should. Not yet seen in game.
 
 ## Weapons: spears, axes and two-handed weapons (added by a separate AI, v0.7)
 

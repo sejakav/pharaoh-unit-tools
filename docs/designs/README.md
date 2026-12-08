@@ -14,3 +14,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Bows, slings and javelins](d6-missile-units.md) | D6 | L, in four parts |
 | [Other animation sources](d7-other-animation-sources.md) | D7 | M |
 | [Detail-level quality](d11-detail-levels.md) | D11 | M |
+| [Weapon types, Mixamo shopping lists, one button per job](presets.md) (round 2) | A8, A9, A6 | S + S + M |

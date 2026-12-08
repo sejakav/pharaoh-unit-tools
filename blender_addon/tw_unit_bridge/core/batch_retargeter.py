@@ -3,7 +3,7 @@ from pathlib import Path
 
 import bpy
 
-from . import anim_export, bone_matcher, gltf_exporter, profile_loader, retargeter, rig_aligner, weapon_sets
+from . import anim_export, bone_matcher, gltf_exporter, mixamo_check, profile_loader, retargeter, rig_aligner, weapon_sets
 
 SUPPORTED_EXTS = {".fbx", ".glb", ".gltf", ".bvh"}   # .bvh: D7, added by a separate AI
 _TRACKED = ("objects", "meshes", "armatures", "materials", "images", "textures", "node_groups",
@@ -86,8 +86,12 @@ def batch_retarget_folder(
                 imported = _import_clip(clip)
                 source_fps = scene.render.fps / scene.render.fps_base  # the FBX importer switches to the file's rate
                 src = next((o for o in imported if o.type == "ARMATURE" and o.animation_data and o.animation_data.action), None)
-                if src is None:
-                    results.append({"clip": clip.name, "status": "SKIPPED", "reason": "no animated armature in file"})
+                # A9 (presets, separate AI): wrong Mixamo download settings, with a plain fix; the character is left out
+                dl = mixamo_check.check_clip(context, src or next((o for o in imported if o.type == "ARMATURE"), None),
+                                             imported, source_fps, clip.stem)
+                if src is None or dl["character"]:
+                    results.append({"clip": clip.name, "status": "SKIPPED", "download_notes": dl["notes"],
+                                    "reason": dl["notes"][0] if dl["notes"] else "no animated armature in file"})
                     continue
                 clip_profile = bone_matcher.profile_for_source(src, profile)   # D7: each clip's own rig
                 rig_aligner.auto_align_source_to_target(src, target_arm, clip_profile)
@@ -110,7 +114,8 @@ def batch_retarget_folder(
                        "source_fps": source_fps, "fps": tw_fps, "source_range": stats["source_range"], "in_place": in_place,
                        "skeleton_marker": marker, "prop_notes": stats["prop_notes"],
                        "bones": bone_matcher.describe(src, clip_profile)[0],
-                       "hold_notes": stats.get("hold_notes", [])}   # v0.7 (D1, separate AI): what the hold checks changed
+                       "hold_notes": stats.get("hold_notes", []),   # v0.7 (D1, separate AI): what the hold checks changed
+                       "download_notes": dl["notes"], "download_fix": dl["fix"]}   # A9 (presets, separate AI)
                 if getattr(clip_profile, "match", None) is not None and clip_profile.match.ask_user:
                     res["bones_note"] = f"{clip.name}: bones matched by shape - check the result"
                 if write_anims:   # v0.6.0: the game's own clip format, no AssetEditor step
