@@ -24,6 +24,7 @@ import anim_meta
 import tw_anim
 import unit_anim
 import unit_missile   # D6 round 3 (separate AI, missile2)
+import unit_rider     # D10 P2b (separate AI, builder "cavalry"): seated rider clips
 
 # thresholds (see docs/designs/preview.md; measured on our Mixamo clips and CA's sword-and-shield clips)
 IN_PLACE_MPS = 0.2         # a walk or run slower than this was made in place
@@ -195,7 +196,7 @@ def anim_warnings(gdb, files, tables, u, art_files):
             row = next((r for r in mine if os.path.basename(r['anim']) in (f'{stem}.anim', f'{stem}_slot{slot}.anim')), None)
             data = art_files.get(row['anim']) if row else None
             # feet sliding
-            if role in ('walk', 'run', 'charge') and data:
+            if role in ('walk', 'run', 'charge') and data and row['anim'] not in unit_rider.SEATED:   # cavalry (separate AI): seated clips ride
                 made = info.get('speed') or 0.0
                 ca_v = travel_speed(files.read(ca['anim'])) if ca and files.exists(ca['anim']) else 0.0
                 if made < IN_PLACE_MPS:
