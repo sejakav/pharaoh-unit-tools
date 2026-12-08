@@ -43,7 +43,7 @@ copies the look's models and textures, `<skeleton>.anim` (oxen01.anim / camel01.
 out\ca_parts\<unit>_<noun>). Spec field stays `horse: {folder}`. Riders: camel rider labels and notes say "camel"
 ("the camel's path"); Use my clips fills the camel rider slots as a horse rider's.
 
-**Add-on.** No built-in oxen/camel rig (not measurable here). **Add Rig from Skeleton File** also takes the copied
+**Add-on.** (Planned before the real files came: see the build notes.) No built-in oxen/camel rig (not measurable here). **Add Rig from Skeleton File** also takes the copied
 folder's **parts.json** (reads its skeleton and the .anim beside it; for horse01 the built-in rig), so a layperson
 picks one file the editor wrote. A model on oxen01/camel01 exports with CA's mount distances (horse's 15/30/45/1000 m,
 until CA's camel/ox models are read); Import CA Model takes a camel/ox slot as the body for Weights from CA Body.
@@ -60,3 +60,30 @@ riders at walk, gallop and charge; a camel rider's own clip at the camel's heigh
 ## 4. Risks
 CA's oxen/camel slot names, attach blocks and LOD distances are unread (the next PC check reads them); one ox mount row
 may pull with 2 oxen per chariot as horses do (num_mounts); a camel model much unlike CA's will stretch on CA's clips.
+
+## Build notes (same builder, after the code; the user's real oxen and camel files arrived mid-round)
+The coordinator unpacked CA's mount samples from the user's game (/home/claude/ca_real2, never committed), so the
+add-on **does ship built-in rigs** (numbers only), and the plan's "read the copied skeleton file" fallback was dropped:
+- **Skeletons.** oxen01.anim 110 bones (animroot, root, legs leg_*_0..2 / foot_*, spine_0..3, tail_0..3, neck_0..1,
+  head, harness/cage/saddle/plate bones, and an unused winged set); camel01.anim 53 bones (left_/right_leg_0..4, hump,
+  stomach, spine_0..2, neck_0..4, head, jaw_0, ears, brows, eyelids, tail_0..3, toes). Both agree with their
+  .bone_inv_trans_mats counts. `profiles/skeletons/oxen01_rig.json` / `camel01_rig.json` were made exactly as
+  horse01_rig.json (regenerating horse01 the same way gives the shipped file bit for bit). **Add Pharaoh Ox Rig** /
+  **Add Pharaoh Camel Rig** (one operator, `tw_bridge.add_pharaoh_mount_rig`, in horse_rig_ui.py; no __init__ edit).
+- **CA's models.** Ox phar_sea_oxen_01 (wsmodels 01-03 share it): 1 part, 3,576 / 1,818 / 860 / 394 triangles,
+  15 / 30 / 45 / 1000 m, LOD0-1 weighted4 and LOD2-3 weighted2, 38 bones used (1-56), attach block = the horse's six.
+  Camel phar_uga_camel_01..03: 2 parts (body weighted4, teeth weighted2), 6,504 / 3,321 / 1,625 / 774 triangles, the
+  same distances, 51 of 53 bones used, **no attach points**. So oxen01/camel01 take the horse's distances
+  (rmv2_export.SKELETON_KINDS) and the built-in files' attach lists; game_skeleton.builtin_attachments() now returns
+  None for "unknown" so the camel's empty list is kept (it used to fall back to the soldier's list).
+- **Looks.** phar_sea_pel_oxen [body (3 coats, audio_entity_type:oxen_normal), Skin, trappings (both empty)];
+  phar_uga_camel [body (3 coats, camel_normal)]. The animal goes in "body" (as horses); the one-slot guess was dropped.
+- **Camel rider clips (148 real ones).** Seated at 2.0-2.3 m (horse 1.5-1.7 m), hips 0.14-0.24 m ahead of the animroot
+  in locomotion, and the animroot starts at 0 (a horse rider's 0.58 m ahead). Walk 1.32 m/s, trot 5.79, canter 11.89,
+  gallop 19.78 m/s (9.9 m in 0.5 s, as CA's clip has it). **Seating need not differ in the editor:** seat() copies
+  CA's animroot, hips and legs per slot. Only the add-on's "Clip is for: Rider" preview seat is a horse's.
+- **Correction to section 2:** camel rider tables DO have rider attacks (2127-2134 hu1s_camel_rider_atk_* /
+  sync_atk_*), defends 2137-2140, idles 2180-2184, deaths 2190-2220; an early dump was cut short. Use my clips fills
+  them as for horses (checked on the real table).
+- Tests: phar_scan/test_beasts.py (46 checks: fakes shaped like the read-outs and real look slots; real-file checks
+  skip without /home/claude/ca_real2); test_horse.py's oxen refusals now refuse an unknown mount skeleton. Kit check 45.

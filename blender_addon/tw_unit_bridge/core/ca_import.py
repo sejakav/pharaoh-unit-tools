@@ -161,7 +161,8 @@ def import_model(context, path, arm, textures=None, slot="", name=None, editable
     skel = model.skeleton or "humanoid01s"
     if skel not in tables and not skel.startswith("humanoid"):   # D10 P3 (separate AI, builder "horse")
         raise ValueError(f"{path.name} is bound to the {skel} skeleton: add its rig first ("
-                         + ("Add Pharaoh Horse Rig, or " if skel == "horse01" else "")   # round 7 (separate AI, realdata)
+                         + ({"horse01": "Add Pharaoh Horse Rig, or ", "oxen01": "Add Pharaoh Ox Rig, or ",   # round 7 (realdata),
+                             "camel01": "Add Pharaoh Camel Rig, or "}.get(skel, ""))                      # round 8 (beasts)
                          + f"Add Rig from Skeleton File with {skel}.anim), so its bones are known")
     table = tables.get(skel) or tables["humanoid01s"]
     have = set(arm.data.bones.keys())

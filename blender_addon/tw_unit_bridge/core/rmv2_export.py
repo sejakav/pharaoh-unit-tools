@@ -35,6 +35,9 @@ PART_LOD_DISTANCES = {"body": (10.0, 20.0, 30.0, 500.0), "hair": (3.0, 6.0, 14.0
                       "shield": (4.0, 10.0, 15.0, 500.0), "weapon": (3.0, 5.0, 10.0, 300.0),
                       "horse": (15.0, 30.0, 45.0, 1000.0)}   # round 7 (separate AI, realdata): all 12 CA horse models read
 SKELETON_KINDS = {"horse01": "horse"}   # round 7: a model on this skeleton takes this kind's distances (CA's horses)
+# round 8 (separate AI, builder "beasts"): CA's ox (phar_sea_oxen_01) and camels (phar_uga_camel_01..03) switch at the
+# horse's 15/30/45/1000 m too (read from the user's game, 8 Dec 2026)
+SKELETON_KINDS.update({"oxen01": "horse", "camel01": "horse"})
 SLOT_KINDS = {"Helm": "hair"}          # TW Slot -> kind; every other slot is "body"
 _WEAPON_WORDS = ("sword", "khopesh", "spear", "axe", "mace", "club", "dagger", "knife", "weapon", "javelin", "bow",
                  "hammer", "sickle", "staff", "pike")
@@ -302,7 +305,7 @@ def _attachment_names(skeleton: str, tables: dict) -> list:
     if not skeleton.startswith("humanoid"):
         from .game_skeleton import builtin_attachments
         names = builtin_attachments(skeleton)
-        if names:
+        if names is not None:   # round 8 (beasts): [] is CA's camel (no attach points), not "unknown"
             return names
     return tables["ca_attachments"]
 
