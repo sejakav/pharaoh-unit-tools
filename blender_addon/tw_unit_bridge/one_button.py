@@ -53,6 +53,8 @@ def preset_changed(self, _context):
     self.unit_preset_chosen = True
     if self.game == "PHARAOH":
         self.weapon_set = presets.get(self.unit_preset)["weapon_set"]
+    if presets.get(self.unit_preset).get("body") and hasattr(self, "clip_body"):   # round 8 (separate AI "horsearcher"):
+        self.clip_body = presets.get(self.unit_preset)["body"]                     # Horse archer / Javelin rider ride
     use_preset(self)
 
 
@@ -613,7 +615,7 @@ class TWBRIDGE_PT_start(bpy.types.Panel):
             _wrapped(box, line, "ERROR")
         c = p["copy_from"]
         if body in presets.NEXT_STEP:   # round 6 (separate AI "polish")
-            _wrapped(box, presets.NEXT_STEP[body], "COPYDOWN")
+            _wrapped(box, presets.next_step(key or props.unit_preset, body), "COPYDOWN")   # next_step: round 8 ("horsearcher")
         else:
             _wrapped(box, f"Unit editor: copy {c['name']} ({c['table']})", "COPYDOWN")
 

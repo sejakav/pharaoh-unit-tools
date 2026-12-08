@@ -327,9 +327,10 @@ NEXT_STEP = {
 
 def body_note(key: str, body: str) -> str:
     """What the list is for, in plain words, when Who moves is not a foot soldier ('' for a foot soldier)."""
+    body = body_of(key, body)   # round 8 (separate AI "horsearcher")
     note = BODY_NOTES.get(body, "")
-    if body == "RIDER" and key in MISSILE_SOURCES:
-        note += " The unit editor's rider tables take no shooting clips yet: fire and aim clips are left out there."
+    if body == "RIDER" and (key in MISSILE_SOURCES or key in RIDER_MISSILE):   # round 8 ("horsearcher"): riders shoot now
+        note += " " + RIDER_SHOOT_NOTE.get(RIDER_MISSILE.get(key, ""), RIDER_SHOOT_NOTE[""])
     return note
 
 
@@ -369,11 +370,14 @@ def _rider_list(key):
     out.append(_item("jump attack", "a charge attack (the horse leaps)",
                      example="e.g. a jumping or lunging attack", pack=GREAT_SWORD if key.startswith("TWO_") else SWORD_PACK,
                      travel="either", needed=False))
+    if key in RIDER_MISSILE:   # round 8 (separate AI "horsearcher"): a horse archer's or javelin rider's shot
+        out += _rider_fire_lines(RIDER_MISSILE[key])
     return out
 
 
 def shopping(key: str, body: str = "FOOT") -> list:
     """The shopping list for a weapon type and Who moves (FOOT, CHARIOT or RIDER)."""
+    body = body_of(key, body)   # round 8 (separate AI "horsearcher"): Horse archer and Javelin rider are riders
     if body == "CHARIOT":
         return _crew_list(key)
     if body == "RIDER":
@@ -387,7 +391,8 @@ def enum_items():
     """For the add-on's EnumProperty: (key, label, description, icon, number). Numbers are fixed per key so saved
     .blend files keep their choice when entries are added."""
     numbers = {"SWORD_SHIELD": 0, "SPEAR_SHIELD": 1, "AXE": 2, "TWO_HANDED_SPEAR": 3, "TWO_HANDED_AXE": 4,
-               "BOW": 5, "JAVELIN_SHIELD": 6, "SLING": 7}   # D6 (separate AI, missile2)
+               "BOW": 5, "JAVELIN_SHIELD": 6, "SLING": 7,   # D6 (separate AI, missile2)
+               "HORSE_ARCHER": 8, "JAVELIN_RIDER": 9}   # round 8 (separate AI "horsearcher")
     nxt = 100
     out = []
     for k, p in PRESETS.items():
@@ -441,6 +446,12 @@ def checklist(folder, key: str, role_of=None, body: str = "FOOT") -> list[dict]:
     for the chariot crew's and the rider's lists; a line with 'words' ticks only clips named with one of them, and
     those lines are ticked first (shield up before idle, as the unit editor's crew autofill sorts them)."""
     files = folder_clips(folder)
+    if role_of is not None and body_of(key, body) == "RIDER":   # round 8 (separate AI "horsearcher"): a rider's draw
+        plain_role = role_of                                    # clip is his whole shot (core/horse_archer.rider_role)
+
+        def role_of(name, _f=plain_role):
+            r = _f(name)
+            return "fire" if r == "aim" else r
     have_keys = {clip_key(f.name): f.name for f in files}
     used: set[str] = set()
     idles: set[str] = set()
@@ -504,6 +515,7 @@ def guess_from_names(names) -> tuple[list[str], str]:
 def plain_list(key: str, rows=None, body: str = "FOOT") -> str:
     """The shopping list as plain text (for the Text Editor and the README). body: Who moves (round 6, "polish")."""
     p = get(key)
+    body = body_of(key, body)   # round 8 (separate AI "horsearcher")
     who = BODY_LABEL.get(body, "")
     lines = [f"Mixamo shopping list: {p['label']}{who}", "", p["note"]] + ([body_note(key, body)] if body in BODY_NOTES else [])
     lines += ["", "Download settings on Mixamo:"]
@@ -520,8 +532,99 @@ def plain_list(key: str, rows=None, body: str = "FOOT") -> str:
                      + (f"  -> {', '.join(it['have'])}" if it.get("have") else ""))
     c = p["copy_from"]
     if body in NEXT_STEP:   # round 6 (separate AI, "polish")
-        lines += ["", NEXT_STEP[body]]
+        lines += ["", next_step(key, body)]   # next_step: round 8 (separate AI "horsearcher")
         return "\n".join(lines)
     lines += ["", f"In the unit editor, copy {c['name']} ({c['unit']}): its animation table {c['table']} holds this "
                   "weapon in the actions your clips don't replace."]
     return "\n".join(lines)
+
+
+# ---- Round 8 (separate AI, builder "horsearcher", 8 Dec 2026): riders that shoot. Design: docs/designs/horsearcher.md.
+# The unit editor seats a rider's fire clip on CA's rider fire clips (slots 2311 / 2314 / 2317 / 2320: forward, left,
+# right, back) and turns it at the waist to each direction (phar_scan/unit_horsearcher.py). CA's units, from the
+# Assembly Kit's land_units (mounted, no engine, class cav_mis) and CA's animation tables:
+#   hu1_centa_hr1_warhorse_sword_and_bow_elders  Assyrian horse archers, Cimmerian horse archers (Pharaoh's own)
+#   hu1_warcamel_spear_and_bow                   Ahlamu heavy camelry (a camel; the rider sits 2.16 m up)
+#   hu1_centa_hr1_warhorse_sword_and_javelin     no Pharaoh unit: Troy's mounted skirmishers and huntresses, still in the
+#                                                game's data (whether their art is in Pharaoh's packs is for the PC check)
+# CA's rider fire clips (read from the game, 8 Dec): a whole shot from the shoot-ready pose, seated, in place; bows 2.4-3.8 s
+# released at 56-63%, javelins 2.3 s released at 40-45%.
+RIDER_MISSILE = {"BOW": "bow", "JAVELIN_SHIELD": "javelin", "HORSE_ARCHER": "bow", "JAVELIN_RIDER": "javelin"}
+RIDER_SHOOT_NOTE = {
+    "bow": "Horse archers: your shot from the saddle goes into CA's rider's four shooting directions, seated and turned "
+           "at the waist (forward, left, right; back only for a clip named 'fire back').",
+    "javelin": "Javelin riders: your throw from the saddle goes into CA's rider's four throwing directions, seated and "
+               "turned at the waist (forward, left, right; back only for a clip named 'fire back').",
+    "": "No CA rider shoots this weapon: your fire clips are left out of a rider's actions.",
+}
+
+PRESETS["HORSE_ARCHER"] = {
+    "label": "Horse archer (bow, on a horse)",
+    "description": "A rider with a bow (Who moves: Rider); CA's horse archers shoot forward, left, right and back",
+    "weapon_set": "pharaoh_bow",
+    "body": "RIDER",
+    "roles": PRESETS["BOW"]["roles"],
+    "copy_from": {"unit": "phar_map_fac_ash_assur_horse_archers", "table": "hu1_centa_hr1_warhorse_sword_and_bow_elders",
+                  "name": "Assyrian horse archers"},
+    "alternatives": [{"unit": "phar_map_nat_zag_cimmerian_horse_archers",
+                      "table": "hu1_centa_hr1_warhorse_sword_and_bow_elders", "name": "Cimmerian horse archers"},
+                     {"unit": "phar_map_nat_aber_ahlamu_heavy_camelry", "table": "hu1_warcamel_spear_and_bow",
+                      "name": "Ahlamu heavy camelry (on camels)"}],
+    "shopping": PRESETS["BOW"]["shopping"],   # the foot list the rider list is made from (shopping() gives the rider's)
+    "note": "Search Mixamo for \"bow\" or \"arrow\". The shot matters most: one whole shot (take an arrow, draw, "
+            "loose), made facing forward; the unit editor sits it on CA's horse and turns it to shoot left and right too.",
+}
+PRESETS["JAVELIN_RIDER"] = {
+    "label": "Javelin rider (javelins, on a horse)",
+    "description": "A rider throwing javelins (Who moves: Rider); no Pharaoh unit does, Troy's mounted skirmishers do",
+    "weapon_set": "pharaoh_javelin_shield",
+    "body": "RIDER",
+    "roles": PRESETS["JAVELIN_SHIELD"]["roles"],
+    "copy_from": {"unit": "troy_dlc1_ama_pen_mounted_skirmishers", "table": "hu1_centa_hr1_warhorse_sword_and_javelin",
+                  "name": "Mounted skirmishers (a Troy unit kept in Pharaoh's data)"},
+    "alternatives": [{"unit": "troy_dlc1_ama_gen_mounted_huntress", "table": "hu1_centa_hr1_warhorse_sword_and_javelin",
+                      "name": "Mounted huntresses (Troy)"}],
+    "shopping": PRESETS["JAVELIN_SHIELD"]["shopping"],
+    "note": "Pharaoh has no javelin cavalry of its own: copy Troy's mounted skirmishers, which are still in the game's "
+            "data, or copy a Pharaoh horseman and take the four throws from hu1_centa_hr1_warhorse_sword_and_javelin. "
+            "Search Mixamo for \"throw\"; one overhand throw made facing forward is enough.",
+}
+
+
+def body_of(key: str, body: str = "FOOT") -> str:
+    """Who moves for a weapon type's lists: Horse archer and Javelin rider are always riders."""
+    return get(key).get("body", body) if body == "FOOT" else body
+
+
+def next_step(key: str, body: str) -> str:
+    """The unit editor's next step for a list (NEXT_STEP), naming the CA unit for a horse archer or javelin rider."""
+    p = get(key)
+    if body == "RIDER" and key in RIDER_MISSILE:   # Bow or Javelins with Who moves = Rider: the same CA unit
+        p = get("HORSE_ARCHER" if RIDER_MISSILE[key] == "bow" else "JAVELIN_RIDER")
+        c = p["copy_from"]
+        return (f"In the unit editor, copy one of CA's horsemen units that shoot, {c['name']} ({c['unit']}); put your "
+                "clips folder under Your clips and press "
+                "Use my clips: each clip is seated on the CA rider clip it replaces, and your shot is turned to each "
+                "of the rider's shooting directions.")
+    return NEXT_STEP.get(body, "")
+
+
+def _rider_fire_lines(kind: str) -> list:
+    """A rider's shot for the shopping list: one whole shot made facing forward (needed), a back shot (nice to have)."""
+    if kind == "bow":
+        return [
+            _item("fire", "a whole shot from the saddle (take an arrow, draw and loose), facing forward",
+                  example="e.g. a 'Standing Draw Arrow' style clip: nock, draw, loose and back; the unit editor turns it "
+                          "left and right for CA's other directions", pack=BOW_PACK, travel="in place"),
+            _item("fire", "a shot back over the shoulder (the Parthian shot)",
+                  example="e.g. a bow shot turned backward; name it 'fire back'", pack=BOW_PACK, travel="in place",
+                  needed=False, words=("back", "behind", "parthian")),
+        ]
+    return [
+        _item("fire", "a javelin throw from the saddle (overhand, one hand), facing forward",
+              example="e.g. a standing overhand throw; the unit editor turns it left and right for CA's other directions",
+              pack=THROW_PACK, travel="in place"),
+        _item("fire", "a throw back over the shoulder",
+              example="e.g. a throw turned backward; name it 'fire back'", pack=THROW_PACK, travel="in place",
+              needed=False, words=("back", "behind")),
+    ]

@@ -695,6 +695,18 @@ Make Animations from Folder and Check Downloads use the same list: the "Missing 
 what that kind of soldier needs, and the summary's last line names the next step for a rider (copy one of CA's
 horsemen). Checked by check 39. Not yet seen in game.
 
+**Horse archers and javelin riders** (added by a separate AI, builder "horsearcher", round 8). Two more weapon types,
+**Horse archer (bow, on a horse)** and **Javelin rider (javelins, on a horse)**, set the bow or javelin weapon set and
+Who moves = Rider. Their list (and Bow or Javelins with Who moves = Rider) asks for **one whole shot from the saddle
+made facing forward** (e.g. a "Standing Draw Arrow" style clip: take an arrow, draw, loose) and, nice to have, a shot
+back over the shoulder named "fire back". With Who moves = Rider:
+- a draw or aim clip is a whole shot, so it gets the role *fire* (CA's rider has no aim loop of his own);
+- the release (a RELEASE marker, or the guess) and Face the Shot Forward are worked out on the clip as you made it,
+  before it is seated, so the marker keeps its time and a sideways shot is turned without turning the saddle seat.
+In the unit editor copy the Assyrian (or Cimmerian) horse archers; Use my clips seats your shot on CA's rider and turns
+it at the waist to his forward, left and right shots. Pharaoh has no javelin cavalry of its own: the Javelin rider
+copies Troy's mounted skirmishers, which are still in the game's data. Checked by check 43. Not yet seen in game.
+
 ## Weapons: spears, axes and two-handed weapons (added by a separate AI, v0.7)
 
 Panel **1**'s **Weapon** (it was "Weapon Set") says what the soldier holds. Each choice is measured from CA's own clips

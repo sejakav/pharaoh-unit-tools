@@ -3368,7 +3368,7 @@ def c_polish_lists(name):
             or "death" not in pre.missing_roles("SWORD_SHIELD", ["stand"]):
         problems.append("the foot list changed")
     txt = pre.plain_list("BOW", body="RIDER")
-    if "(rider)" not in txt or "horsemen" not in txt or "no shooting" not in txt:
+    if "(rider)" not in txt or "horsemen" not in txt or "horse archers" not in txt.lower():   # round 8 ("horsearcher"): riders shoot now
         problems.append("the rider's plain list doesn't say what it is for")
     notes.append(f"crew list {len(pre.shopping('BOW', 'CHARIOT'))} lines, ticks {sum(1 for v in got.values() if v)} of 3 "
                  f"stand lines; crew misses {miss_crew}, rider misses {miss_rider}")
@@ -3625,6 +3625,131 @@ def c_real_data(name):
                          f"{src[0].get(ci.SLOT)} only")
     if not chariots and not horses:
         notes.append(f"no chariot.json or horse parts.json under {real}")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+# ----------------------------------------------------------------------------- check 43 (added by a separate AI, horsearcher)
+@check("43 horse archers and javelin riders (a rider's shot)")
+def c_horse_archer(name):
+    """Added by a separate AI (builder "horsearcher", round 8; docs/designs/horsearcher.md). (a) The weapon types Horse
+    archer and Javelin rider set their weapon set and Who moves = Rider, name the CA unit to copy, and ask for a whole
+    shot from the saddle; Bow with Who moves = Rider asks for it too and no longer says riders take no shooting; a
+    'Standing Draw Arrow' ticks the shot on a rider's list. (b) A fire clip with a RELEASE marker exported with Who moves
+    = Rider keeps the marker's release (the same as the Foot export) and is seated (hips at the saddle, legs in CA's
+    seat, the animroot still); clips.json has role fire, seat rider, release marked. (c) Without the marker, a sideways
+    bow shot (the Mixamo walk) with Face the Shot Forward on is turned BEFORE seating: turned_deg as on foot, the seat
+    still square (legs in the seat pose), the release the same as the Foot export's guess, the shot forward. (d) A draw
+    clip (aim) exported as Rider is a fire clip with a release; as Foot it stays aim. (The editor's part, seating and
+    turning the shot to CA's four directions, is tested in phar_scan/test_horsearcher.py.)"""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Quaternion
+    pre = importlib.import_module(ADDON + ".core.presets")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    rd = importlib.import_module(ADDON + ".core.rider")
+    cc = importlib.import_module(ADDON + ".core.clip_checks")
+    problems, notes = [], []
+    t0 = time.time()
+    # (a) the weapon types
+    p = fresh()
+    for key, kind in (("HORSE_ARCHER", "bow"), ("JAVELIN_RIDER", "javelin")):
+        entry = pre.PRESETS[key]
+        p.clip_body = "FOOT"
+        p.unit_preset = key
+        fire = [it for it in pre.shopping(key) if it["role"] == "fire" and it["needed"]]
+        txt = pre.plain_list(key)
+        if p.weapon_set != entry["weapon_set"] or p.clip_body != "RIDER" or not fire \
+                or entry["copy_from"]["unit"] not in txt or "(rider)" not in txt:
+            problems.append(f"{key}: Weapon {p.weapon_set}, Who moves {p.clip_body}, fire lines {len(fire)}")
+        notes.append(f"{key} -> {entry['copy_from']['name']} ({entry['copy_from']['table']})")
+    bow_rider = pre.plain_list("BOW", body="RIDER")
+    if "take no shooting" in bow_rider or "whole shot from the saddle" not in bow_rider:
+        problems.append("Bow + Rider list still refuses shooting")
+    folder_dl = OUT / "horsearcher_clips"
+    folder_dl.mkdir(parents=True, exist_ok=True)
+    (folder_dl / "Standing Draw Arrow.fbx").write_bytes(b"")
+    ticks = [it["have"] for it in pre.checklist(folder_dl, "HORSE_ARCHER", ae.role_of) if it["role"] == "fire" and it["needed"]]
+    if ticks != [["Standing Draw Arrow.fbx"]]:
+        problems.append(f"'Standing Draw Arrow' doesn't tick the rider's shot: {ticks}")
+    p.unit_preset = "SWORD_SHIELD"
+    p.clip_body = "FOOT"
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        notes.append("TW_RIG_GLTF / MIXAMO_FBX not set: exports not run")
+        return log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+                   + (f"; problems: {problems}" if problems else ""))
+    # (b)-(d) exports
+    p.unit_preset = "BOW"
+    p.clip_body = "FOOT"
+    p.in_place_anim = True
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+    f0 = int(round(act.frame_range[0]))
+
+    def export(stem, body):
+        p.clip_body = body
+        act.name = stem + "_TW"
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        return r, listed.get(stem + ".anim") or {}, ae.read_anim((folder / (stem + ".anim")).read_bytes())
+
+    def q(v):
+        return Quaternion((v[3], v[0], v[1], v[2]))
+
+    def seated(clip):
+        names = [n for n, _p in clip["bones"]]
+        legs = max(1 - abs(q(fr[names.index(b)][1]).dot(q(rd.SEAT_ROT[b]))) for fr in clip["frames"]
+                   for b in ("upperleg_left", "upperleg_right", "lowerleg_left", "lowerleg_right"))
+        hips = [fr[names.index("root")][0][1] for fr in clip["frames"]]
+        root = max(Vector(fr[0][0]).length + (1 - abs(q(fr[0][1]).w)) for fr in clip["frames"])
+        return legs < 1e-4 and all(abs(h - rd.SEAT_HIPS[0][1]) < 0.02 for h in hips) and root < 1e-4, \
+            f"legs {legs:.1e}, hips {min(hips):.2f}-{max(hips):.2f} m, animroot {root:.1e}"
+    # (b) a marked release
+    p.missile_face_forward = False
+    act.pose_markers.new("RELEASE").frame = f0 + 12
+    rb1, foot, _fa = export("check_ha_fire_marked", "FOOT")
+    rb2, ride, ra = export("check_ha_fire_marked", "RIDER")
+    ok, how = seated(ra)
+    if rb1 != {"FINISHED"} or rb2 != {"FINISHED"} or not ok or ride.get("release_how") != "marked" \
+            or abs((ride.get("release") or -1) - (foot.get("release") or -2)) > 1e-3 or ride.get("role") != "fire" \
+            or ride.get("seat") != "rider":
+        problems.append(f"marked: foot {foot.get('release')} rider {ride.get('release')} ({ride.get('release_how')}), role "
+                        f"{ride.get('role')}, seat {ride.get('seat')}; {how}")
+    notes.append(f"RELEASE marker kept through seating ({ride.get('release')} s, foot {foot.get('release')} s); {how}")
+    for m in list(act.pose_markers):
+        act.pose_markers.remove(m)
+    # (c) a guessed release and Face the Shot Forward, before seating
+    p.missile_face_forward = True
+    rc1, foot, _fa = export("check_ha_fire_guess", "FOOT")
+    rc2, ride, ra = export("check_ha_fire_guess", "RIDER")
+    ok, how = seated(ra)
+    shot = ((ride.get("checks") or {}).get("missile") or {}).get("shot") or {}
+    again = cc.missile(ra["bones"], ra["frames"], "fire", "bow", ride.get("release"))
+    if rc1 != {"FINISHED"} or rc2 != {"FINISHED"} or not ok or ride.get("release_how") != "guessed" \
+            or abs((ride.get("release") or -1) - (foot.get("release") or -2)) > 1e-3 \
+            or abs((ride.get("turned_deg") or 0) - (foot.get("turned_deg") or 0)) > 0.2 or not foot.get("turned_deg") \
+            or abs(shot.get("deg", 99)) > cc.SHOT_DEG or abs((again.get("shot") or {}).get("deg", 99)) > cc.SHOT_DEG:
+        problems.append(f"guessed: foot {foot.get('release')} turned {foot.get('turned_deg')}; rider {ride.get('release')} "
+                        f"turned {ride.get('turned_deg')}, shot {shot}, written clip {again.get('shot')}; {how}")
+    notes.append(f"sideways shot turned {ride.get('turned_deg')} deg before seating (foot {foot.get('turned_deg')}), seat "
+                 f"square, shot {shot.get('deg')} deg, release {ride.get('release')} s as on foot")
+    # (d) a draw clip on a rider is a whole shot
+    p.missile_face_forward = False
+    rd1, foot, _fa = export("check_ha_draw_arrow", "FOOT")
+    rd2, ride, _ra = export("check_ha_draw_arrow", "RIDER")
+    if rd1 != {"FINISHED"} or rd2 != {"FINISHED"} or foot.get("role") != "aim" or ride.get("role") != "fire" \
+            or "release" not in ride:
+        problems.append(f"draw clip: foot role {foot.get('role')}, rider role {ride.get('role')} release {ride.get('release')}")
+    notes.append(f"a draw clip: foot '{foot.get('role')}', rider '{ride.get('role')}' out at {ride.get('release')} s")
+    p.clip_body = "FOOT"
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
         + (f"; problems: {problems}" if problems else ""))
 

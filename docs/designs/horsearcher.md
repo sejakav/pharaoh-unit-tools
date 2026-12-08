@@ -97,3 +97,20 @@ The fire clips' being in place is measured on the camel and inferred for the hor
 build time and falls back to CA's length and path if it travels). A rigid twist at the waist of ~90 degrees for side
 shots may look stiff next to CA's (which also lean). The javelin rider copies a Troy unit whose art may be missing in
 Pharaoh; if the editor can't read it, copy a Pharaoh horseman and take 2311-2320 from the javelin table instead.
+
+## Build notes (same builder, after the code; CA's real rider clips arrived mid-build in ca_real2)
+- **Measured on CA's real clips** (931 rider files read from the game, not committed): every horse and camel rider fire
+  clip **sits** (horse hips 1.54-1.64 m, 0.58 m ahead of the origin; camel 2.16 m) with the **animroot fixed** in all
+  frames; bow 3.70 / 2.40 / 3.00 / 3.80 s released at 63 / 60 / 56 / 60%, javelin 2.30 s at 40-45%. So the "in place"
+  branch is the real one: your shot keeps its own length and CA's seat is resampled to it (no slow motion).
+- **Where a shot goes.** Bows: the bow hand seen from the hips (on CA's clips within 6 degrees of FIRE_POS seen from
+  the hips: 3 / -85 / 105 / -167). Throws: the way the throwing hand moves over the release (the hand itself is out to
+  the side of a forward throw, 81 degrees on CA's forward javelin rider). The seat moves the hand against the hips, so
+  the turn is corrected after seating (up to 4 passes, to within 1 degree).
+- **Twist limit 135 degrees**, not 100: against a standing CA archer's shot the real side shots need 108 (left) and 121
+  (right); the back shots (about 160-180) are refused, as designed.
+- **Fix found on the real files:** 15 of CA's rider clips (e.g. the horse archer's fire left) are .anim **version 5**,
+  whose length unit_anim.anim_head misread (no string list before the length); a fire clip on one was "not marked"
+  and stretched evenly. anim_head now reads it (checked on all 562 clips here).
+- A draw / aim clip exported as Rider gets the role fire (CA's rider has no aim loop); the shoot-ready and stance
+  transitions (2304-2307, 1999/2000) are labelled Shooting but keep CA's clips (not filled by Use my clips).
