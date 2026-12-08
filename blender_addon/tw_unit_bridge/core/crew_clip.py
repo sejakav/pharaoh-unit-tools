@@ -22,7 +22,11 @@ BODIES = (("FOOT", "Foot soldier", "Clips for a soldier on foot: walks and runs 
           # coordinator (separate AI), merging chariot2 + cavalry: one "Who moves" choice for both
           ("RIDER", "Rider (sits on a horse)",
            "For a horsemen unit: written seated (hips in the saddle, legs in the stirrups, no travel), your upper body "
-           "as made. The unit editor then puts it on the horse's path of the CA rider clip it replaces"))
+           "as made. The unit editor then puts it on the horse's path of the CA rider clip it replaces"),
+          # D10 P3 P1 (separate AI, builder "horseanim"): the horse's own clip, on the horse rig (core/horse_clip.py)
+          ("HORSE", "Horse (on the horse rig)",
+           "The horse's own clip, on Add Pharaoh Horse Rig's rig: an imported CA horse clip keeps CA's length and path "
+           "(riders and chariots stay in step); the unit editor's Horse clips put it in the horse's actions"))
 
 
 def rider_on(props) -> bool:

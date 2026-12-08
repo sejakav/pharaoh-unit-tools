@@ -3629,6 +3629,301 @@ def c_real_data(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+
+# ----------------------------------------------------------------------------- check 41 (added by a separate AI, horseanim)
+def _horse_gait(sk, n, speed, swing_deg=20.0, start=None):
+    """Added by a separate AI (builder "horseanim"). A synthetic horse01 clip standing in for CA's (none was read yet):
+    every bone at its bind pose, the animroot travelling forward (+z) at `speed`, the legs swinging in a walk's
+    pattern, the hips bobbing, the neck nodding. (bones, frames) as anim_export.write_anim takes them."""
+    import math as _m
+    bones = [tuple(b) for b in sk["bones"]]
+    names = [b[0] for b in bones]
+    phase = {"upperarm_left": 0.0, "lowerarm_left": 0.0, "leg_right_0": 0.25, "leg_right_1": 0.25,
+             "upperarm_right": 0.5, "lowerarm_right": 0.5, "leg_left_0": 0.75, "leg_left_1": 0.75,
+             "neck_0": 0.0, "tail_0": 0.3}
+    frames = []
+    t0 = start if start is not None else sk["bind"]["animroot"][0]
+    for k in range(n):
+        u = k / (n - 1)
+        fr = []
+        for nm in names:
+            t, q = sk["bind"][nm]
+            t, q = list(t), list(q)
+            if nm == "animroot":
+                t = [t0[0], t0[1], t0[2] + speed * u * (n - 1) / 20.0]
+            elif nm == "root":
+                t[1] += 0.03 * _m.sin(4 * _m.pi * u)
+            elif nm in phase:
+                a = _m.radians(swing_deg if nm != "neck_0" else 6.0) * _m.sin(2 * _m.pi * (u + phase[nm])) / 2
+                rx = (_m.sin(a), 0.0, 0.0, _m.cos(a))   # a turn about the bone's own x, times its bind rotation
+                x1, y1, z1, w1 = q
+                x2, y2, z2, w2 = rx
+                q = [w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2]
+            fr.append((tuple(t), tuple(q)))
+        frames.append(fr)
+    return bones, frames
+
+
+def _quadruped_rig(name="check_quad_src"):
+    """Added by a separate AI (builder "horseanim"). A small four-legged rig as another animation pack names it
+    (pelvis, spine, neck, head, tail, thigh/shin/hoof, upper_arm/forearm/hoof, .L/.R), facing -y, z up, with a walk:
+    the hips travel 1.5 m along -y, the legs swing."""
+    arm = bpy.data.armatures.new(name)
+    obj = bpy.data.objects.new(name, arm)
+    bpy.context.scene.collection.objects.link(obj)
+    select_only([obj], obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    E = {}
+
+    def b(n, h, t, par=None):
+        e = arm.edit_bones.new(n)
+        e.head, e.tail = h, t
+        if par:
+            e.parent = E[par]
+        E[n] = e
+    b("pelvis", (0, 0.6, 1.3), (0, 0.3, 1.32))
+    b("spine.001", (0, 0.3, 1.32), (0, -0.1, 1.35), "pelvis")
+    b("spine.002", (0, -0.1, 1.35), (0, -0.5, 1.4), "spine.001")
+    b("neck", (0, -0.5, 1.4), (0, -0.8, 1.75), "spine.002")
+    b("head", (0, -0.8, 1.75), (0, -1.2, 1.6), "neck")
+    b("tail.001", (0, 0.65, 1.3), (0, 0.8, 1.0), "pelvis")
+    b("tail.002", (0, 0.8, 1.0), (0, 0.85, 0.7), "tail.001")
+    for s, x in (("L", 0.18), ("R", -0.18)):
+        b(f"thigh.{s}", (x, 0.55, 1.2), (x, 0.5, 0.75), "pelvis")
+        b(f"shin.{s}", (x, 0.5, 0.75), (x, 0.6, 0.3), f"thigh.{s}")
+        b(f"hind_hoof.{s}", (x, 0.6, 0.3), (x, 0.58, 0.0), f"shin.{s}")
+        b(f"shoulder.{s}", (x * 0.6, -0.45, 1.35), (x, -0.5, 1.1), "spine.002")
+        b(f"upper_arm.{s}", (x, -0.5, 1.1), (x, -0.45, 0.7), f"shoulder.{s}")
+        b(f"forearm.{s}", (x, -0.45, 0.7), (x, -0.47, 0.3), f"upper_arm.{s}")
+        b(f"front_hoof.{s}", (x, -0.47, 0.3), (x, -0.5, 0.0), f"forearm.{s}")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    act = bpy.data.actions.new("check_quad_walk")
+    obj.animation_data_create()
+    obj.animation_data.action = act
+    from mathutils import Quaternion as _Q
+    for f in range(1, 31):
+        u = (f - 1) / 29
+        pb = obj.pose.bones["pelvis"]
+        pb.rotation_mode = "QUATERNION"
+        pb.location = (0, 0, 0)
+        pb.keyframe_insert("location", frame=f)
+        # the hips travel 1.5 m forward (-y in the world; the bone's local axes: y along the bone, which points +y-ish)
+        pb.matrix = obj.matrix_world.inverted() @ (__import__("mathutils").Matrix.Translation((0, -1.5 * u, 0.02 * math.sin(4 * math.pi * u)))
+                                                   @ (obj.matrix_world @ obj.data.bones["pelvis"].matrix_local))
+        pb.keyframe_insert("location", frame=f)
+        pb.keyframe_insert("rotation_quaternion", frame=f)
+        for nm, ph in (("thigh.L", 0.75), ("thigh.R", 0.25), ("upper_arm.L", 0.0), ("upper_arm.R", 0.5)):
+            q = obj.pose.bones[nm]
+            q.rotation_mode = "QUATERNION"
+            q.rotation_quaternion = _Q((1, 0, 0), math.radians(25) * math.sin(2 * math.pi * (u + ph)))
+            q.keyframe_insert("rotation_quaternion", frame=f)
+    return obj, act
+
+
+@check("41 horse clips of your own (Who moves: Horse)")
+def c_horse_anim(name):
+    """Added by a separate AI (builder "horseanim", roadmap D10 P3 part P1, docs/designs/horseanim.md). No CA horse clip
+    was on the build machine, so a synthetic one is written on the real horse01 skeleton the add-on carries (a walk:
+    the animroot travels 1.3 m/s, the legs swing). On Add Pharaoh Horse Rig's rig: Import CA Horse Clip makes it an
+    action; Export Pharaoh Animation with Who moves: Horse writes it back unchanged (16-bit rounding); with the neck and
+    hips edited it keeps CA's length and animroot on every frame exactly, the edit in the clip; a changed frame range is
+    refused, and so are Horse on the soldier rig, Foot on the horse rig and Batch Retarget with Horse. clips.json marks
+    horse01 and the role. A small quadruped rig from another pack is matched (4 legs and their sides, hips, neck, head,
+    tail) and Retarget Quadruped Clip brings its walk onto the horse rig, exported as Horse without a CA source.
+    CA_REAL_DIR with horse clips copied by the editor (clips/*.anim next to parts.json): each round-trips too.
+    The editor's part (the horse table, fitting to CA's slots) is tested in phar_scan/test_horse_anim.py."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Quaternion
+    t0 = time.time()
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    gs = importlib.import_module(ADDON + ".core.game_skeleton")
+    hc = importlib.import_module(ADDON + ".core.horse_clip")
+    p = fresh()
+    problems, notes = [], []
+    r = bpy.ops.tw_bridge.add_pharaoh_horse_rig()
+    rig = p.target_armature
+    sk = gs.builtin_skeleton("horse01")
+    ca_dir = OUT / "check_horse_anim_ca"
+    ca_dir.mkdir(parents=True, exist_ok=True)
+    bones, frames = _horse_gait(sk, 27, 1.3)
+    ca_path = ca_dir / "hr1_walk_01.anim"
+    ae.write_anim(ca_path, "horse01", bones, frames)
+    ca = ae.read_anim(ca_path.read_bytes())
+    folder = OUT / "anims" / "pharaoh"
+
+    def q(v):
+        return Quaternion((v[3], v[0], v[1], v[2]))
+
+    def diff(a, b):   # worst translation (m) and rotation (deg) between two clips, frame by frame, bone by bone
+        dt = dr = 0.0
+        for fa, fb in zip(a["frames"], b["frames"]):
+            for (ta, qa), (tb, qb) in zip(fa, fb):
+                dt = max(dt, (Vector(ta) - Vector(tb)).length)
+                dr = max(dr, math.degrees(q(qa).rotation_difference(q(qb)).angle) % 360)
+        return dt, dr if dr <= 180 else 360 - dr
+
+    def op(fn, **kw):   # an operator that refuses reports an error, which bpy.ops raises
+        try:
+            return fn(**kw)
+        except RuntimeError:
+            return {"CANCELLED"}
+
+    def export_horse():
+        select_only([rig], rig)
+        res = op(bpy.ops.tw_bridge.export_pharaoh_anim)
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]} \
+            if (folder / "clips.json").is_file() else {}
+        return res, listed
+    # (a) import
+    r1 = bpy.ops.tw_bridge.import_ca_horse_clip(filepath=str(ca_path))
+    act = rig.animation_data.action if rig.animation_data else None
+    src = hc.source_of(act)
+    if r != {"FINISHED"} or r1 != {"FINISHED"} or act is None or p.clip_body != "HORSE" or not src or src["frames"] != 27:
+        problems.append(f"import: rig {r}, import {r1}, action {act}, who moves {p.clip_body}, source {bool(src)}")
+        return log("FAIL", name, "; ".join(problems))
+    # (b) unchanged round trip
+    act.name = "check_horse_walk_same"
+    r2, listed = export_horse()
+    same = ae.read_anim((folder / "check_horse_walk_same.anim").read_bytes())
+    dt, dr = diff(ca, same)
+    entry = listed.get("check_horse_walk_same.anim") or {}
+    if r2 != {"FINISHED"} or same["skeleton"] != "horse01" or same["bones"] != ca["bones"] or len(same["frames"]) != 27 \
+            or dt > 1e-4 or dr > 0.05:
+        problems.append(f"unchanged export: {r2}, {same['skeleton']}, {len(same['frames'])} frames, worst {dt * 1000:.3f} mm "
+                        f"{dr:.3f} deg")
+    if entry.get("role") != "walk" or entry.get("skeleton") != "horse01" or not (entry.get("horse") or {}).get("kept_path"):
+        problems.append(f"clips.json entry {({k: entry.get(k) for k in ('role', 'skeleton', 'horse')})}")
+    notes.append(f"CA walk round trip: {len(same['frames'])} frames, within {dt * 1000:.3f} mm / {dr:.3f} deg")
+    # (c) edited: a prouder neck, the hips raised a little (a rear); animroot moved too, to see it put back
+    for f in range(1, 28):
+        bpy.context.scene.frame_set(f)
+        for bn, ang, lift in (("neck_0", -15.0, 0.0), ("root", 0.0, 0.05), ("animroot", 0.0, 0.3)):
+            pb = rig.pose.bones[bn]
+            pb.rotation_quaternion = pb.rotation_quaternion @ Quaternion((1, 0, 0), math.radians(ang))
+            pb.location = pb.location + Vector((0, lift, 0))
+            pb.keyframe_insert("rotation_quaternion", frame=f)
+            pb.keyframe_insert("location", frame=f)
+    act.name = "check_horse_walk_proud"
+    r3, listed = export_horse()
+    ed = ae.read_anim((folder / "check_horse_walk_proud.anim").read_bytes())
+    root_err = max((Vector(a[0][0]) - Vector(b[0][0])).length + (1 - abs(q(a[0][1]).dot(q(b[0][1]))))
+                   for a, b in zip(ca["frames"], ed["frames"]))
+    ni = [n for n, _ in ca["bones"]].index("neck_0")
+    neck = max(math.degrees(q(a[ni][1]).rotation_difference(q(b[ni][1])).angle) for a, b in zip(ca["frames"], ed["frames"]))
+    neck = 360 - neck if neck > 180 else neck
+    if r3 != {"FINISHED"} or len(ed["frames"]) != 27 or root_err > 1e-4 or not 10 < neck < 20:
+        problems.append(f"edited export: {r3}, {len(ed['frames'])} frames, animroot off CA's by {root_err:.5f}, neck "
+                        f"turned {neck:.1f} deg (want about 15)")
+    notes.append(f"edited walk: 27 frames, animroot = CA's (worst {root_err:.1e}), neck {neck:.1f} deg prouder")
+    # (d) a longer action is refused
+    pb = rig.pose.bones["neck_0"]
+    pb.keyframe_insert("rotation_quaternion", frame=31)
+    before = (folder / "check_horse_walk_proud.anim").read_bytes()
+    r4, _l = export_horse()
+    if r4 != {"CANCELLED"} or (folder / "check_horse_walk_proud.anim").read_bytes() != before:
+        problems.append(f"a 31-frame edit of a 27-frame CA clip was not refused ({r4})")
+    for fc in [fc for fc in hc_fcurves(act) if fc.data_path.startswith('pose.bones["neck_0"]')]:
+        for kp in [k for k in fc.keyframe_points if k.co.x > 27.5]:
+            fc.keyframe_points.remove(kp)
+    # (e) wrong pairings refused
+    p.clip_body = "FOOT"
+    r5, _l = export_horse()
+    p.clip_body = "HORSE"
+    p.batch_input_dir = str(ca_dir)
+    r6 = op(bpy.ops.tw_bridge.batch_retarget)
+    soldier = bpy.ops.tw_bridge.add_pharaoh_rig() and p.target_armature
+    if soldier is not None and soldier.animation_data is None:
+        soldier.animation_data_create()
+    if soldier is not None:
+        soldier.animation_data.action = bpy.data.actions.new("check_horse_on_soldier")
+        soldier.pose.bones["root"].keyframe_insert("location", frame=1)
+        soldier.pose.bones["root"].keyframe_insert("location", frame=5)
+    select_only([soldier], soldier)
+    r7 = op(bpy.ops.tw_bridge.export_pharaoh_anim)
+    p.clip_body = "FOOT"
+    r8 = op(bpy.ops.tw_bridge.export_pharaoh_anim)
+    foot = ae.read_anim((folder / "check_horse_on_soldier.anim").read_bytes()) if r8 == {"FINISHED"} else {}
+    if r5 != {"CANCELLED"} or r6 != {"CANCELLED"} or r7 != {"CANCELLED"} or foot.get("skeleton") != "humanoid01" \
+            or len(foot.get("bones", [])) != 72:
+        problems.append(f"refusals: Foot on the horse rig {r5}, batch with Horse {r6}, Horse on the soldier rig {r7}; "
+                        f"Foot on the soldier rig {r8} {foot.get('skeleton')}")
+    notes.append("refused: a longer action, Foot on the horse rig, Horse on the soldier rig, Batch with Horse; a soldier "
+                 "clip still exports as humanoid01")
+    # (f) another quadruped: matched and retargeted, exported without a CA source
+    p.target_armature = rig
+    p.clip_body = "HORSE"
+    quad, qact = _quadruped_rig()
+    bones_q = [{"name": b.name, "parent": b.parent.name if b.parent else "", "head": tuple(quad.matrix_world @ b.head_local),
+                "tail": tuple(quad.matrix_world @ b.tail_local)} for b in quad.data.bones]
+    m = hc.match_quadruped(bones_q)
+    want = {"upperarm_left": "upper_arm.L", "upperarm_right": "upper_arm.R", "leg_left_0": "thigh.L",
+            "leg_right_0": "thigh.R", "root": "pelvis", "head": "head", "tail_0": "tail.001",
+            "toe_left_0": "hind_hoof.L", "finger_middle_right_0": "front_hoof.R"}
+    wrong = {k: (m["map"].get(k), v) for k, v in want.items() if m["map"].get(k) != v}
+    if wrong or m["missing"]:
+        problems.append(f"quadruped match: wrong {wrong}, missing {m['missing']}, notes {m['notes']}")
+    p.source_armature = quad
+    select_only([rig], rig)
+    r9 = op(bpy.ops.tw_bridge.retarget_quadruped)
+    ract = rig.animation_data.action if rig.animation_data else None
+    ract.name = "check_horse_from_quad"
+    r10, listed = export_horse()
+    rq = ae.read_anim((folder / "check_horse_from_quad.anim").read_bytes()) if r10 == {"FINISHED"} else {"frames": []}
+    e2 = listed.get("check_horse_from_quad.anim") or {}
+    travel = (Vector(rq["frames"][-1][0][0]) - Vector(rq["frames"][0][0][0])) if rq["frames"] else Vector()
+    li = [n for n, _ in sk["bones"]].index("leg_left_0")
+    swing = max((math.degrees(q(a[li][1]).rotation_difference(q(rq["frames"][0][li][1])).angle) for a in rq["frames"]),
+                default=0)
+    swing = 360 - swing if swing > 180 else swing
+    if r9 != {"FINISHED"} or r10 != {"FINISHED"} or len(rq["frames"]) != 30 or travel.z < 1.0 or abs(travel.x) > 0.2 \
+            or swing < 20 or (e2.get("horse") or {}).get("kept_path") is not False \
+            or not -0.1 < ((e2.get("horse") or {}).get("hoof_low_m") or -9) < 0.25:
+        problems.append(f"retarget: {r9}, export {r10}, {len(rq['frames'])} frames, travel {tuple(round(x, 2) for x in travel)}"
+                        f", left hind leg swings {swing:.0f} deg, clips.json horse {e2.get('horse')}")
+    notes.append(f"quadruped rig matched ({len(m['map'])} horse bones), retargeted walk travels {travel.z:.2f} m forward "
+                 f"(the source's 1.5 m by hip height), hind leg swings {swing:.0f} deg, lowest hoof "
+                 f"{(e2.get('horse') or {}).get('hoof_low_m')} m")
+    # (g) CA's own horse clips, when the editor copied some (CA_REAL_DIR)
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    got = sorted(real.rglob("clips/*.anim")) if real and real.is_dir() else []
+    worst = (0.0, 0.0)
+    for f in got[:12]:
+        p.target_armature = rig
+        rr = op(bpy.ops.tw_bridge.import_ca_horse_clip, filepath=str(f))
+        a = rig.animation_data.action
+        a.name = "check_real_" + f.stem
+        rx, _l = export_horse()
+        if rr != {"FINISHED"} or rx != {"FINISHED"}:
+            problems.append(f"CA's {f.name}: import {rr}, export {rx}")
+            continue
+        mine = ae.read_anim((folder / (ae.safe(a.name) + ".anim")).read_bytes())
+        caf = ae.read_anim(f.read_bytes())
+        full = {"frames": [[(t if t is not None else sk["bind"][n][0], qq if qq is not None else sk["bind"][n][1])
+                            for (n, _p), (t, qq) in zip(caf["bones"], fr)] for fr in caf["frames"]]}
+        order = [n for n, _ in caf["bones"]]
+        mine_sub = {"frames": [[fr[[n for n, _ in mine["bones"]].index(n)] for n in order] for fr in mine["frames"]]}
+        d = diff(full, mine_sub)
+        worst = (max(worst[0], d[0]), max(worst[1], d[1]))
+        if len(mine["frames"]) != len(caf["frames"]) or d[0] > 1e-3 or d[1] > 0.1:
+            problems.append(f"CA's {f.name}: {len(mine['frames'])}/{len(caf['frames'])} frames, {d[0] * 1000:.2f} mm {d[1]:.2f} deg")
+    notes.append(f"CA's own horse clips: {len(got[:12])} round-tripped (worst {worst[0] * 1000:.2f} mm, {worst[1]:.3f} deg)"
+                 if got else "no CA horse clips under CA_REAL_DIR (clips/*.anim): synthetic CA walk only")
+    p.clip_body = "FOOT"
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+def hc_fcurves(action):
+    """Added by a separate AI (builder "horseanim"): an action's F-curves (Blender 4.4+ layered actions and older)."""
+    out = list(getattr(action, "fcurves", None) or [])
+    for layer in getattr(action, "layers", []):
+        for strip in layer.strips:
+            for bag in getattr(strip, "channelbags", []):
+                out += list(bag.fcurves)
+    return out
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
