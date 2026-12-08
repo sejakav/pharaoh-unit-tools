@@ -32,6 +32,7 @@ CA_ANIMS_DIR = r""
 # "Copy chariot for Blender" (folders with chariot.json) and "Copy CA's horse for Blender" (folders with parts.json),
 # e.g. ...\phar_scan\out\ca_chariots or a folder holding ca_chariots and ca_parts. Read only; nothing is written there.
 # Check 45 (separate AI, beasts) also looks there for CA's oxen01.anim / camel01.anim and ox / camel models.
+# Check 47 (separate AI, beastclips) round-trips CA's ox and camel clips found there (animations/battle/oxen01, camel01).
 CA_REAL_DIR = r""
 # ----------------------------------------------------------------------------------------
 
@@ -3755,6 +3756,9 @@ def c_beasts(name):
                  if models else f"no CA ox or camel model under {real}")
     if not files:
         notes.append(f"no oxen01.anim / camel01.anim under {real}")
+    # round 9 (separate AI, beastclips): the report line, lost when round 8 was merged (check 45 ran but never reported)
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
 # ----------------------------------------------------------------------------- check 42 (added by a separate AI, chariottex)
 def _static_wreck(path, rmv2):
     """A bone-less wreck made here in the layout measured on CA's 49 chariot wrecks (header skeleton "building",
@@ -4438,6 +4442,233 @@ def c_horse_archer(name):
             or "release" not in ride:
         problems.append(f"draw clip: foot role {foot.get('role')}, rider role {ride.get('role')} release {ride.get('release')}")
     notes.append(f"a draw clip: foot '{foot.get('role')}', rider '{ride.get('role')}' out at {ride.get('release')} s")
+    p.clip_body = "FOOT"
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
+# ----------------------------------------------------------------------------- check 47 (added by a separate AI, beastclips)
+def _beast_gait(sk, n, speed, phase, start=None):
+    """Added by a separate AI (builder "beastclips", round 9). A synthetic CA-like clip on any mount skeleton: every bone
+    at its bind pose, the animroot travelling forward (+z) at `speed`, the bones in `phase` swinging about their own x."""
+    import math as _m
+    bones = [tuple(b) for b in sk["bones"]]
+    t0 = start if start is not None else (0.0, 0.0, 0.0)
+    frames = []
+    for k in range(n):
+        u = k / (n - 1)
+        fr = []
+        for nm, _p in bones:
+            t, q = (list(x) for x in sk["bind"][nm])
+            if nm == "animroot":
+                t = [t0[0], t0[1], t0[2] + speed * k / 20.0]
+            elif nm == "root":
+                t[1] += 0.03 * _m.sin(4 * _m.pi * u)
+            elif nm in phase:
+                a = _m.radians(20.0) * _m.sin(2 * _m.pi * (u + phase[nm])) / 2
+                x1, y1, z1, w1 = q
+                x2, y2, z2, w2 = _m.sin(a), 0.0, 0.0, _m.cos(a)
+                q = [w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2]
+            fr.append((tuple(t), tuple(q)))
+        frames.append(fr)
+    return bones, frames
+
+
+@check("47 ox and camel clips of your own (Who moves: Horse, ox or camel)")
+def c_beast_clips(name):
+    """Added by a separate AI (builder "beastclips", round 9; docs/designs/beastclips.md). Check 41's horse steps on Add
+    Pharaoh Ox Rig (oxen01) and Add Pharaoh Camel Rig (camel01), with a synthetic CA walk on each real skeleton the
+    add-on carries (CA's ox walk is 17 frames, 1.20 m; the camel's 33 frames, 2.12 m: measured on CA's real files):
+    Import CA Mount Clip makes it an action, Export Pharaoh Animation with Who moves: Horse, ox or camel writes it back
+    unchanged (16-bit rounding) as an oxen01 / camel01 clip of every bone; an edited neck keeps CA's length and animroot
+    exactly; a longer action, Foot on the ox rig and a horse clip on the camel rig are refused; clips.json says oxen01 /
+    camel01, the role and the "mount" facts. A small quadruped from another pack retargets onto the camel rig (legs
+    matched to left_upperarm, left_leg_0 ...). With CA_REAL_DIR (CA's animations/battle/oxen01 and camel01 folders, or the
+    editor's copied clips/ next to a parts.json naming oxen01/camel01), up to 6 of CA's own clips of each round-trip.
+    The editor's part (the <key>_oxen / <key>_camel tables) is tested in phar_scan/test_beastclips.py."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    from mathutils import Quaternion
+    t0 = time.time()
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    gs = importlib.import_module(ADDON + ".core.game_skeleton")
+    hc = importlib.import_module(ADDON + ".core.horse_clip")
+    p = fresh()
+    problems, notes = [], []
+    folder = OUT / "anims" / "pharaoh"
+    ca_dir = OUT / "check_beast_clips_ca"
+    ca_dir.mkdir(parents=True, exist_ok=True)
+
+    def q(v):
+        return Quaternion((v[3], v[0], v[1], v[2]))
+
+    def diff(a, b):
+        dt = dr = 0.0
+        for fa, fb in zip(a["frames"], b["frames"]):
+            for (ta, qa), (tb, qb) in zip(fa, fb):
+                dt = max(dt, (Vector(ta) - Vector(tb)).length)
+                d = math.degrees(q(qa).rotation_difference(q(qb)).angle) % 360
+                dr = max(dr, d if d <= 180 else 360 - d)
+        return dt, dr
+
+    def op(fn, **kw):
+        try:
+            return fn(**kw)
+        except RuntimeError:
+            return {"CANCELLED"}
+
+    def export(rig):
+        select_only([rig], rig)
+        res = op(bpy.ops.tw_bridge.export_pharaoh_anim)
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]} \
+            if (folder / "clips.json").is_file() else {}
+        return res, listed
+    beasts = {"oxen01": ("ox", 110, "ox_cathay_walk_1_01", 17, 1.5,
+                         {"upperarm_left": 0.0, "upperarm_right": 0.5, "leg_left_0": 0.75, "leg_right_0": 0.25}),
+              "camel01": ("camel", 53, "camel01_walk", 33, 1.325,
+                          {"left_upperarm": 0.0, "right_upperarm": 0.5, "left_leg_0": 0.75, "right_leg_0": 0.25})}
+    rigs = {}
+    for skn, (word, nb, ca_name, nf, speed, phase) in beasts.items():
+        p.clip_body = "FOOT"
+        r = bpy.ops.tw_bridge.add_pharaoh_mount_rig(skeleton=skn)
+        rig = rigs[skn] = p.target_armature
+        sk = gs.builtin_skeleton(skn)
+        bones, frames = _beast_gait(sk, nf, speed, phase)
+        ca_path = ca_dir / f"{ca_name}.anim"
+        ae.write_anim(ca_path, skn, bones, frames)
+        ca = ae.read_anim(ca_path.read_bytes())
+        # (a) import
+        r1 = bpy.ops.tw_bridge.import_ca_horse_clip(filepath=str(ca_path))
+        act = rig.animation_data.action if rig.animation_data else None
+        src = hc.source_of(act)
+        if r != {"FINISHED"} or r1 != {"FINISHED"} or act is None or p.clip_body != "HORSE" or not src \
+                or src["frames"] != nf or len(rig.data.bones) != nb:
+            problems.append(f"{word}: rig {r} ({len(rig.data.bones)} bones), import {r1}, who moves {p.clip_body}")
+            continue
+        # (b) unchanged round trip
+        act.name = f"check_{word}_walk_same"
+        r2, listed = export(rig)
+        same = ae.read_anim((folder / f"check_{word}_walk_same.anim").read_bytes())
+        dt, dr = diff(ca, same)
+        e = listed.get(f"check_{word}_walk_same.anim") or {}
+        if r2 != {"FINISHED"} or same["skeleton"] != skn or same["bones"] != ca["bones"] or len(same["frames"]) != nf \
+                or dt > 1e-4 or dr > 0.05:
+            problems.append(f"{word} unchanged export: {r2}, {same['skeleton']}, {len(same['bones'])} bones, "
+                            f"{len(same['frames'])} frames, worst {dt * 1000:.3f} mm {dr:.3f} deg")
+        if e.get("role") != "walk" or e.get("skeleton") != skn or not (e.get("mount") or {}).get("kept_path") \
+                or "horse" in e or (e.get("mount") or {}).get("animal") != word:
+            problems.append(f"{word} clips.json entry {({k: e.get(k) for k in ('role', 'skeleton', 'mount', 'horse')})}")
+        # (c) an edited neck and hips, the animroot moved too (put back)
+        for f in range(1, nf + 1):
+            bpy.context.scene.frame_set(f)
+            for bn, ang, lift in (("neck_0", -15.0, 0.0), ("root", 0.0, 0.05), ("animroot", 0.0, 0.3)):
+                pb = rig.pose.bones[bn]
+                pb.rotation_quaternion = pb.rotation_quaternion @ Quaternion((1, 0, 0), math.radians(ang))
+                pb.location = pb.location + Vector((0, lift, 0))
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+                pb.keyframe_insert("location", frame=f)
+        act.name = f"check_{word}_walk_proud"
+        r3, listed = export(rig)
+        ed = ae.read_anim((folder / f"check_{word}_walk_proud.anim").read_bytes())
+        root_err = max((Vector(a[0][0]) - Vector(b[0][0])).length + (1 - abs(q(a[0][1]).dot(q(b[0][1]))))
+                       for a, b in zip(ca["frames"], ed["frames"]))
+        ni = [n for n, _ in ca["bones"]].index("neck_0")
+        neck = max(math.degrees(q(a[ni][1]).rotation_difference(q(b[ni][1])).angle) for a, b in zip(ca["frames"], ed["frames"]))
+        neck = 360 - neck if neck > 180 else neck
+        if r3 != {"FINISHED"} or len(ed["frames"]) != nf or root_err > 1e-4 or not 10 < neck < 20:
+            problems.append(f"{word} edited export: {r3}, {len(ed['frames'])} frames, animroot off by {root_err:.5f}, "
+                            f"neck {neck:.1f} deg")
+        # (d) a longer action is refused; (e) Foot on the animal's rig is refused
+        pb = rig.pose.bones["neck_0"]
+        pb.keyframe_insert("rotation_quaternion", frame=nf + 4)
+        before = (folder / f"check_{word}_walk_proud.anim").read_bytes()
+        r4, _l = export(rig)
+        for fc in [fc for fc in hc_fcurves(act) if fc.data_path.startswith('pose.bones["neck_0"]')]:
+            for kp in [k for k in fc.keyframe_points if k.co.x > nf + 0.5]:
+                fc.keyframe_points.remove(kp)
+        p.clip_body = "FOOT"
+        r5, _l = export(rig)
+        p.clip_body = "HORSE"
+        if r4 != {"CANCELLED"} or (folder / f"check_{word}_walk_proud.anim").read_bytes() != before or r5 != {"CANCELLED"}:
+            problems.append(f"{word} refusals: a longer action {r4}, Foot on the {word} rig {r5}")
+        notes.append(f"{word} ({skn}, {nb} bones): CA-like walk round trip within {dt * 1000:.3f} mm / {dr:.3f} deg, "
+                     f"edited neck {neck:.1f} deg with CA's {nf} frames and animroot (worst {root_err:.1e})")
+    # (f) a horse clip on the camel rig is refused; the horse rig still reads Horse
+    hb, hf = _horse_gait(gs.builtin_skeleton("horse01"), 27, 1.3)
+    hpath = ca_dir / "hr1_walk_01.anim"
+    ae.write_anim(hpath, "horse01", hb, hf)
+    if "camel01" in rigs:
+        p.target_armature = rigs["camel01"]
+        r6 = op(bpy.ops.tw_bridge.import_ca_horse_clip, filepath=str(hpath))
+        if r6 != {"CANCELLED"}:
+            problems.append(f"a horse clip on the camel rig was not refused ({r6})")
+    # (g) another quadruped retargeted onto the camel rig
+    if "camel01" in rigs:
+        rig = rigs["camel01"]
+        p.target_armature = rig
+        quad, qact = _quadruped_rig(name="check_quad_src47")
+        p.source_armature = quad
+        select_only([rig], rig)
+        r7 = op(bpy.ops.tw_bridge.retarget_quadruped)
+        bones_q = [{"name": b.name, "parent": b.parent.name if b.parent else "", "head": tuple(quad.matrix_world @ b.head_local),
+                    "tail": tuple(quad.matrix_world @ b.tail_local)} for b in quad.data.bones]
+        m = hc.match_quadruped(bones_q, hc.MOUNT_CHAINS["camel01"])
+        want = {"left_upperarm": "upper_arm.L", "right_upperarm": "upper_arm.R", "left_leg_0": "thigh.L",
+                "root": "pelvis", "head": "head", "tail_0": "tail.001", "left_foot_index_0": "hind_hoof.L"}
+        wrong = {k: (m["map"].get(k), v) for k, v in want.items() if m["map"].get(k) != v}
+        ract = rig.animation_data.action if rig.animation_data else None
+        if ract is not None:
+            ract.name = "check_camel_from_quad"
+        r8, listed = export(rig)
+        rq = ae.read_anim((folder / "check_camel_from_quad.anim").read_bytes()) if r8 == {"FINISHED"} else {"frames": []}
+        travel = (Vector(rq["frames"][-1][0][0]) - Vector(rq["frames"][0][0][0])) if rq["frames"] else Vector()
+        e2 = listed.get("check_camel_from_quad.anim") or {}
+        if r7 != {"FINISHED"} or r8 != {"FINISHED"} or wrong or len(rq["frames"]) != 30 or travel.z < 1.0 \
+                or (e2.get("mount") or {}).get("kept_path") is not False or e2.get("skeleton") != "camel01":
+            problems.append(f"camel retarget: {r7}, export {r8}, wrong {wrong}, {len(rq['frames'])} frames, travel "
+                            f"{tuple(round(x, 2) for x in travel)}, clips.json {e2.get('mount')}")
+        notes.append(f"a quadruped retargeted onto the camel ({len(m['map'])} camel bones matched), travels {travel.z:.2f} m")
+    # (h) CA's own ox and camel clips (CA_REAL_DIR)
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    done = []
+    worst = (0.0, 0.0)
+    for skn, rig in rigs.items():
+        if not (real and real.is_dir()):
+            break
+        got = sorted(x for x in real.rglob("*.anim") if skn in x.parts and "battle" in x.parts)
+        for pj in real.rglob("parts.json"):
+            try:
+                if json.loads(pj.read_text(encoding="utf-8")).get("skeleton") == skn:
+                    got += sorted((pj.parent / "clips").glob("*.anim"))
+            except (ValueError, OSError):
+                pass
+        pick = [x for x in got if any(w in x.stem for w in ("walk", "gallop", "run", "charge", "stand_01", "attack_01"))]
+        sk = gs.builtin_skeleton(skn)
+        for f in (pick + [x for x in got if x not in pick])[:6]:
+            p.target_armature = rig
+            p.clip_body = "HORSE"
+            rr = op(bpy.ops.tw_bridge.import_ca_horse_clip, filepath=str(f))
+            a = rig.animation_data.action
+            a.name = "check_real_" + f.stem
+            rx, _l = export(rig)
+            if rr != {"FINISHED"} or rx != {"FINISHED"}:
+                problems.append(f"CA's {f.name}: import {rr}, export {rx}")
+                continue
+            mine = ae.read_anim((folder / (ae.safe(a.name) + ".anim")).read_bytes())
+            caf = hc.read_clip(f.read_bytes())
+            full = {"frames": [[(t if t is not None else sk["bind"][n][0], qq if qq is not None else sk["bind"][n][1])
+                                for (n, _p), (t, qq) in zip(caf["bones"], fr)] for fr in caf["frames"]]}
+            order = [n for n, _ in caf["bones"]]
+            idx = [n for n, _ in mine["bones"]]
+            d = diff(full, {"frames": [[fr[idx.index(n)] for n in order] for fr in mine["frames"]]})
+            worst = (max(worst[0], d[0]), max(worst[1], d[1]))
+            done.append(f.stem)
+            if len(mine["frames"]) != len(caf["frames"]) or d[0] > 1e-3 or d[1] > 0.1:
+                problems.append(f"CA's {f.name}: {len(mine['frames'])}/{len(caf['frames'])} frames, {d[0] * 1000:.2f} mm "
+                                f"{d[1]:.2f} deg")
+    notes.append(f"CA's own ox/camel clips: {len(done)} round-tripped ({', '.join(done[:4])}; worst {worst[0] * 1000:.2f} mm, "
+                 f"{worst[1]:.3f} deg)" if done else "no CA ox/camel clips under CA_REAL_DIR: synthetic CA walks only")
     p.clip_body = "FOOT"
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
         + (f"; problems: {problems}" if problems else ""))

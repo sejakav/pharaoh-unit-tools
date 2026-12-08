@@ -521,6 +521,24 @@ Ahlamu camel riders and pack camels ride camels (camel01). They now work like "Y
 Check 45 builds both rigs and exports and reads back a box on each; with `CA_REAL_DIR` it compares the built-in rigs
 with CA's oxen01.anim / camel01.anim and round-trips CA's ox and camel models found there. Not yet tested in game.
 
+## Ox and camel clips of your own (added by a separate AI, builder "beastclips", round 9)
+
+Design and facts: docs/designs/beastclips.md. Horse clips of your own (above) now work on the ox and camel rigs too:
+
+- **Who moves** reads **Horse, ox or camel (on its rig)** (the same choice as before; horse files are written exactly
+  as before). On **Add Pharaoh Ox Rig** / **Add Pharaoh Camel Rig** the import button reads **Import CA Ox Clip** /
+  **Import CA Camel Clip** (the unit editor's **Copy CA's mount for Blender** now copies one CA clip per role into the
+  `clips` folder for oxen and camels too).
+- **Export Pharaoh Animation** writes an oxen01 (110 bones) or camel01 (53 bones) clip, 20 fps, every bone, CA's length
+  and root path kept, and lists it in `clips.json` with `"skeleton": "oxen01"` / `"camel01"` and its facts under
+  `"mount"`. A changed frame range, another choice on the animal's rig, and a horse clip on the camel rig are refused.
+  Measured on CA's real files: every ox and camel clip is version 7, 20 fps; the camel riders' clips pair with the
+  camel's frame for frame (28 of 30 pairs, the others a death and a combat idle), and the oxen pull the chariot.
+- **Retarget Quadruped** maps onto the ox's and camel's own legs, spine, neck and tail.
+
+Check 47 tests both animals (with `CA_REAL_DIR` it round-trips up to 6 of CA's own ox and camel clips each). The
+editor's side: `py test_beastclips.py` in phar_scan. Not yet tested in game.
+
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 
 A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks

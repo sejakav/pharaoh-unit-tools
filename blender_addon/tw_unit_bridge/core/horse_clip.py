@@ -18,6 +18,13 @@ carries the horse's path and length frame for frame (cavalry.md), and a chariot 
     then each matched bone's rotation change from its rest pose, the hips' travel scaled by hip height).
 
 Game axes: y up, +z forward; armature space from game by anim_export.C (game (x, y, z) -> (-x, -z, y)).
+
+Round 9 (a separate AI, Claude, builder "beastclips"; docs/designs/beastclips.md): the same for the ox (oxen01, 110
+bones) and the camel (camel01, 53 bones) on Add Pharaoh Ox / Camel Rig's rigs. CA's real ox and camel clips (read 8 Dec
+2026) are all version 7, 20 fps, every bone; the camel riders pair with the camel frame for frame as horse riders do,
+and the oxen pull the chariot as draught horses. MOUNT_SKELETONS / MOUNT_CHAINS / MOUNT_HOOVES hold each skeleton's
+words and bones; an ox or camel clip's facts go in clips.json under "mount" (a horse clip's stay under "horse").
+Horse clips are written exactly as before.
 """
 from __future__ import annotations
 
@@ -31,6 +38,12 @@ from .anim_export import C, C_INV, FPS, read_anim, write_anim, write_clips_list
 SOURCE_PROP = "tw_horse_source"   # action: JSON {name, frames, fps, root: [[tx, ty, tz, qx, qy, qz, qw] per frame]}
 HORSE_SKELETONS = ("horse01",)
 HOOVES = ("toe_left_0", "toe_right_0", "finger_middle_left_0", "finger_middle_right_0")   # footsteps (battle_skeletons)
+# round 9 (beastclips): every mount skeleton with a built-in rig (horse_rig_ui): its word, and the bones that touch the
+# ground (the ends of the leg chains in oxen01_rig.json / camel01_rig.json)
+MOUNT_SKELETONS = {"horse01": "horse", "oxen01": "ox", "camel01": "camel"}
+MOUNT_HOOVES = {"horse01": HOOVES,
+                "oxen01": ("foot_left", "foot_right", "finger_base_left", "finger_base_right"),
+                "camel01": ("left_foot_index_0", "right_foot_index_0", "left_hand_index_0", "right_hand_index_0")}
 BELOW_GROUND_M = 0.05           # a hoof lower than this under the animroot is mentioned
 ROLES = (("death", ("death", "die", "dying")),
          ("jump attack", ("jumping", "jump", "leap")),
@@ -68,6 +81,22 @@ def rig_skeleton(arm) -> dict | None:
 def is_horse_rig(arm) -> bool:
     sk = rig_skeleton(arm) if arm is not None else None
     return bool(sk and sk["skeleton"] in HORSE_SKELETONS)
+
+
+def mount_of(arm) -> str:
+    """Round 9 (beastclips): the rig's mount skeleton (horse01, oxen01, camel01), or '' (the soldier's, another)."""
+    sk = rig_skeleton(arm) if arm is not None else None
+    return sk["skeleton"] if sk and sk["skeleton"] in MOUNT_SKELETONS else ""
+
+
+def is_mount_rig(arm) -> bool:
+    """Round 9 (beastclips): the Target Rig is a horse, ox or camel (Add Pharaoh Horse / Ox / Camel Rig)."""
+    return bool(mount_of(arm))
+
+
+def word(skeleton) -> str:
+    """'horse', 'ox' or 'camel'."""
+    return MOUNT_SKELETONS.get(skeleton, "horse")
 
 
 def _offsets(arm, sk):
@@ -238,17 +267,21 @@ def sample(context, arm, action, sk=None):
     return bones, frames
 
 
-def role_of(name: str) -> str:
+def role_of(name: str, skeleton: str = "horse01") -> str:
     """A horse clip's role from its name: walk, trot, canter, gallop, charge, attack, jump attack, stand, idle,
-    combat idle, death, or '' (walk idles, steps, turns, refusals: no role)."""
+    combat idle, death, or '' (walk idles, steps, turns, refusals: no role). Round 9: an ox's or camel's clip also
+    reads atk as attack (CA's camel01_sync_atk_*) and a run as the gallop (CA's oxen_run_02)."""
     n = (name or "").lower()
-    return next((role for role, words in ROLES if any(w in n for w in words)), "")
+    role = next((role for role, words in ROLES if any(w in n for w in words)), "")
+    if skeleton != "horse01" and not role and not any(w in n for w in dict(ROLES)[""] + ("impact", "knockback")):
+        role = "attack" if "atk" in n else "gallop" if "run" in n else ""
+    return role
 
 
-def _hoof_low(bones, frames):
+def _hoof_low(bones, frames, hooves_of=HOOVES):
     """The lowest any hoof gets, in metres above the animroot (game y), over the clip."""
     names = [n for n, _p in bones]
-    hooves = [names.index(h) for h in HOOVES if h in names]
+    hooves = [names.index(h) for h in hooves_of if h in names]
     if not hooves:
         return None
     low = None
@@ -267,9 +300,11 @@ def _hoof_low(bones, frames):
 def export(context, arm, action, out_path, role=None) -> dict:
     """Write the action as a horse clip. Returns the info dict for clips.json (role, horse: {...})."""
     sk = rig_skeleton(arm)
-    if sk is None or sk["skeleton"] not in HORSE_SKELETONS:
+    if sk is None or sk["skeleton"] not in MOUNT_SKELETONS:   # round 9 (beastclips): the ox and the camel too
         raise HorseClipError("Who moves is Horse, but the Target Rig is not the horse's: use Add Pharaoh Horse Rig "
                              "(and Import CA Horse Clip), or set Who moves back to Foot soldier")
+    skel = sk["skeleton"]
+    beast = word(skel)
     src = source_of(action)
     bones, frames = sample(context, arm, action, sk)
     if len(frames) < 2:
@@ -288,7 +323,8 @@ def export(context, arm, action, out_path, role=None) -> dict:
             fr[0] = (tuple(r[:3]), tuple(r[3:7]))
         kept = True
     name = Path(out_path).stem
-    role = role_of(name) or role_of(action.name) or role_of((src or {}).get("name", "")) if role is None else role
+    role = (role_of(name, skel) or role_of(action.name, skel) or role_of((src or {}).get("name", ""), skel)
+            if role is None else role)
     size = write_anim(out_path, sk["skeleton"], bones, frames, FPS)
     secs = (len(frames) - 1) / FPS
     r0, r1 = frames[0][0][0], frames[-1][0][0]
@@ -296,19 +332,22 @@ def export(context, arm, action, out_path, role=None) -> dict:
     fwd = r1[2] - r0[2]
     direction = ("still" if travel < 0.15 else "forward" if fwd > 0.7 * travel else
                  "backward" if -fwd > 0.7 * travel else "sideways")
-    low = _hoof_low(bones, frames)
+    low = _hoof_low(bones, frames, MOUNT_HOOVES[skel])
     info = {"path": str(out_path), "bytes": size, "frames": len(frames), "seconds": secs, "speed": travel / secs,
             "direction": direction, "role": role, "skeleton": sk["skeleton"], "missing": [],
             "horse": {"source": (src or {}).get("name", ""), "frames": len(frames), "seconds": round(secs, 3),
                       "kept_path": kept, "travel_m": round(travel, 3),
                       "hoof_low_m": None if low is None else round(low, 3)}}
+    if skel != "horse01":   # round 9 (beastclips): an ox's or camel's facts under "mount" (the editor's Ox/Camel clips)
+        info["mount"] = dict(info.pop("horse"), animal=beast)
     return info
 
 
 def describe(info: dict) -> str:
     """One line for the export's report."""
-    h = info.get("horse") or {}
-    bits = [f"horse clip, {info['frames']} frames, {info['seconds']:.2f} s, role {info.get('role') or 'none guessed'}"]
+    h = info.get("horse") or info.get("mount") or {}   # round 9: an ox's or camel's under "mount"
+    bits = [f"{h.get('animal', 'horse')} clip, {info['frames']} frames, {info['seconds']:.2f} s, role "
+            f"{info.get('role') or 'none guessed'}"]
     if h.get("kept_path"):
         bits.append(f"CA's length and path kept from {h['source']} ({h['travel_m']:.2f} m)")
     else:
@@ -324,16 +363,23 @@ def write_clips(folder, infos) -> Path:
     clip's entry gets its horse facts and role, and the list says horse01 when every clip in it is a horse's."""
     path = write_clips_list(folder, infos)
     data = json.loads(path.read_text(encoding="utf-8"))
-    by = {Path(i["path"]).name: i for i in infos if i.get("horse")}
+    by = {Path(i["path"]).name: i for i in infos if i.get("horse") or i.get("mount")}
     for c in data.get("clips", []):
         i = by.get(c.get("file"))
-        if i:
+        if i and i.get("horse"):
             c.update(role=i.get("role", ""), skeleton=i["skeleton"], horse=i["horse"])
             for k in ("seat", "attached"):
+                c.pop(k, None)
+        elif i:   # round 9 (beastclips): an ox or camel clip
+            c.update(role=i.get("role", ""), skeleton=i["skeleton"], mount=i["mount"])
+            for k in ("seat", "attached", "horse"):
                 c.pop(k, None)
     clips = data.get("clips", [])
     if clips and all(c.get("skeleton") in HORSE_SKELETONS for c in clips):
         data["skeleton"] = clips[0]["skeleton"]
+    elif clips and clips[0].get("skeleton") in MOUNT_SKELETONS and all(c.get("skeleton") == clips[0]["skeleton"]
+                                                                      for c in clips):
+        data["skeleton"] = clips[0]["skeleton"]   # round 9: oxen01 / camel01
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path
 
@@ -348,6 +394,25 @@ HORSE_CHAINS = {
     "front_right": ["clav_right", "upperarm_right", "lowerarm_right", "hand_right", "finger_middle_right_0"],
     "hind_left": ["leg_left_0", "leg_left_1", "leg_left_2", "foot_left", "toe_left_0"],
     "hind_right": ["leg_right_0", "leg_right_1", "leg_right_2", "foot_right", "toe_right_0"]}
+# round 9 (beastclips): the ox's and camel's chains, as oxen01_rig.json / camel01_rig.json name them
+MOUNT_CHAINS = {
+    "horse01": HORSE_CHAINS,
+    "oxen01": {"hips": ["root"], "spine": ["spine_0", "spine_1", "spine_2", "spine_3"], "neck": ["neck_0", "neck_1"],
+               "head": ["head"], "tail": ["tail_0", "tail_1", "tail_2", "tail_3"],
+               "front_left": ["clav_left", "upperarm_left", "lowerarm_left", "hand_left", "finger_base_left"],
+               "front_right": ["clav_right", "upperarm_right", "lowerarm_right", "hand_right", "finger_base_right"],
+               "hind_left": ["leg_left_0", "leg_left_1", "leg_left_2", "foot_left"],
+               "hind_right": ["leg_right_0", "leg_right_1", "leg_right_2", "foot_right"]},
+    "camel01": {"hips": ["root"], "spine": ["spine_0", "spine_1", "spine_2"],
+                "neck": ["neck_0", "neck_1", "neck_2", "neck_3", "neck_4"], "head": ["head"],
+                "tail": ["tail_0", "tail_1", "tail_2", "tail_3"],
+                "front_left": ["left_shoulder_0", "left_shoulder_1", "left_upperarm", "left_lowerarm", "left_hand",
+                               "left_hand_index_0"],
+                "front_right": ["right_shoulder_0", "right_shoulder_1", "right_upperarm", "right_lowerarm", "right_hand",
+                                "right_hand_index_0"],
+                "hind_left": ["left_leg_0", "left_leg_1", "left_leg_2", "left_leg_3", "left_leg_4", "left_foot_index_0"],
+                "hind_right": ["right_leg_0", "right_leg_1", "right_leg_2", "right_leg_3", "right_leg_4",
+                               "right_foot_index_0"]}}
 _SKIP = re.compile(r"(^|[_.\-\s])(ik|fk|ctrl|ctl|mch|pole|target|helper|twist|roll|end|nub|null|ref)([_.\-\s]|$|\d)",
                    re.I)
 _WORDS = {"tail": ("tail",), "head": ("head", "skull"), "neck": ("neck",),
@@ -363,12 +428,14 @@ def _side(name, x):
     return "left" if x > 1e-3 else "right" if x < -1e-3 else ""
 
 
-def match_quadruped(bones) -> dict:
+def match_quadruped(bones, chains=None) -> dict:
     """Which bone of another quadruped's rig plays each part of the horse. bones: [{name, parent, head, tail}] in a
     z-up world, the animal facing either way along y or x. Returns {'map': {horse01 bone: source bone}, 'chains':
     {chain: [source bones]}, 'forward': (x, y, z), 'missing': [chain], 'notes': [...]}.
     Shape first (the four legs are the chains that end lowest, front/hind by where they sit along the body, sides
-    by x across it), names second (tail, neck, head, spine words); helper and control bones are skipped."""
+    by x across it), names second (tail, neck, head, spine words); helper and control bones are skipped.
+    chains (round 9, beastclips): the target's chains (MOUNT_CHAINS[skeleton]); the horse's by default."""
+    chains = chains or HORSE_CHAINS
     by = {b["name"]: b for b in bones if not _SKIP.search(b["name"])}
     kids = {n: [] for n in by}
     for b in by.values():
@@ -403,7 +470,7 @@ def match_quadruped(bones) -> dict:
             legs.append(list(reversed(ch)))
     notes, out_chains = [], {}
     if len(legs) < 4:
-        return {"map": {}, "chains": {}, "forward": (0, 1, 0), "missing": list(HORSE_CHAINS),
+        return {"map": {}, "chains": {}, "forward": (0, 1, 0), "missing": list(chains),
                 "notes": [f"found {len(legs)} legs reaching the ground, not 4: is this a four-legged animal standing "
                           "in its rest pose?"]}
     legs = sorted(legs, key=lambda c: -len(c))[:4]
@@ -457,7 +524,7 @@ def match_quadruped(bones) -> dict:
             root_tail = by[root_tail]["parent"]
         out_chains["tail"] = chain_from(root_tail)
     mp = {}
-    for chain, horse in HORSE_CHAINS.items():
+    for chain, horse in chains.items():
         src = out_chains.get(chain) or []
         n, m = len(src), len(horse)
         if not n:
@@ -468,7 +535,7 @@ def match_quadruped(bones) -> dict:
         else:   # fewer source bones: one each, the rest follow their parents
             for j in range(n):
                 mp[horse[j]] = src[j]
-    missing = [c for c in HORSE_CHAINS if not out_chains.get(c)]
+    missing = [c for c in chains if not out_chains.get(c)]
     if missing:
         notes.append("not found (they keep CA's horse's pose): " + ", ".join(missing))
     return {"map": mp, "chains": out_chains, "forward": forward, "missing": missing, "notes": notes}
@@ -486,9 +553,10 @@ def retarget(context, src_arm, dst_arm, action, name=None, mapping=None):
     bones = [{"name": b.name, "parent": b.parent.name if b.parent else "",
               "head": tuple(src_arm.matrix_world @ b.head_local), "tail": tuple(src_arm.matrix_world @ b.tail_local)}
              for b in src_arm.data.bones]
-    match = mapping or match_quadruped(bones)
+    chains = MOUNT_CHAINS.get(sk["skeleton"], HORSE_CHAINS)   # round 9 (beastclips): the ox's and camel's bones
+    match = mapping or match_quadruped(bones, chains)
     mp = match["map"]
-    if "root" not in mp or not any(k.startswith("upperarm") for k in mp):
+    if "root" not in mp or not any(k in mp for k in chains["front_left"] + chains["front_right"]):
         raise HorseClipError("could not find the other rig's hips and legs: " + "; ".join(match.get("notes") or []))
     fx, fy, _fz = match["forward"]
     # turn the source's world so its forward is the horse rig's forward (-y in armature space, the game's +z)
