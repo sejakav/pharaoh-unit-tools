@@ -553,7 +553,19 @@ async function loadOwnClips(folder) {
 const ownOf = u => { const f = u.anim && u.anim.clips; const d = f && OWNCLIPS[f]; return d && !d.error ? d : null; };
 let animLoading = false;
 const ANIM_CATS = [['stand', 'Standing'], ['idle', 'Idles'], ['walk', 'Walking'], ['run', 'Running'], ['charge', 'Charging'],
-  ['jump attack', 'Charge attacks (jumping)'], ['attack', 'Attacks'], ['death', 'Deaths'], ['celebrat', 'Celebrating'], ['', 'Everything else']];
+  ['jump attack', 'Charge attacks (jumping)'], ['attack', 'Attacks'], ['shoot', 'Shooting'], ['death', 'Deaths'], ['celebrat', 'Celebrating'], ['', 'Everything else']];
+// D6 missile units (separate AI, builder "missile"): the Shooting actions (aim, fire, the shooting stance) and your
+// clips' roles there; a hint on making a unit that shoots
+const roleFits = (role, a) => !!role && (a.category.startsWith(role) || (a.category === 'shoot' && (role === 'fire' || role === 'aim')));
+function animShootHint(u, base) {
+  const shoots = base.actions.some(a => a.category === 'shoot' && (a.slot === 1889 || a.slot === 1880));
+  if (!shoots) return '<div class="hint" style="margin-top:6px">This unit does not shoot. To make archers, slingers or javelin men, copy one of the game\'s missile units in step 1: its animations already have the aim and fire actions (Shooting), so your walks, runs and melee clips can go in and CA\'s shooting stays.</div>';
+  return `<div class="hint" style="margin-top:6px">Shooting: CA's aim and fire clips are kept unless you give an action your own. A fire clip of yours gets
+      CA's timing fitted around its release (the moment the arrow, stone or javelin leaves, marked in Blender with Mark Release Here or
+      guessed from the fastest move of the right hand): the projectile leaves then, from your bow hand or throwing hand, and the one in the
+      hand vanishes at the same moment. Name Blender clips fire, shoot or throw, and aim, so Use my clips puts them in the fire and aim actions.
+      The bow string and sling cords still move on CA's timing.</div>`;
+}
 const animSlots = u => (u.anim && u.anim.slots) || {};
 // D2 (separate AI): your clip in the wrong kind of attack action: a leap where CA's stays in place, or the reverse
 function animKindNote(u, a, x) {
@@ -603,7 +615,7 @@ function animHtml(u) {
       <button id="aclipsload">Load</button></div>
     ${!folder ? '' : !od ? '<div class="hint">Reading your clips…</div>' : od.error ? `<div class="hint">${esc(od.error)}</div>`
       : `<div class="hint">${od.clips.length} clip${od.clips.length === 1 ? '' : 's'} (${esc(od.skeleton || '?')}, ${od.fps} FPS): ${od.clips.map(c => esc(c.name) + (c.role ? ` <i>${esc(c.role)}</i>` : '')).join(', ')}</div>
-        <div class="row"><label></label><button id="aautofill" title="Puts each of your clips in every action of its kind: standing, walking, running, attacking, leaping (charge) attacks, and deaths on the side they fall from. Walks and runs are played at CA's pace.">Use my clips</button>
+        <div class="row"><label></label><button id="aautofill" title="Puts each of your clips in every action of its kind: standing, walking, running, attacking, leaping (charge) attacks, deaths on the side they fall from, and (for a unit that shoots) fire and aim. Walks and runs are played at CA's pace.">Use my clips</button>
           <span class="hint" style="flex:1">${u._afill ? u._afill.map(esc).join('<br>') : 'fills the actions below by what each clip is'}</span></div>`}`;
   return head + `<div class="hint">Plays ${esc(base.table)}'s animations (on ${esc(base.skeleton)}). Change an action to play your
       own clips, or another of the game's tables' clips, instead or as extra choices. The unit then gets an animation table of
@@ -611,7 +623,7 @@ function animHtml(u) {
     <div class="hint" style="margin-top:6px">Your own clip keeps the settings of the CA clip it replaces: hand poses, the weapon in the
       hand, sounds, blending. Their timing is fitted to your clip: for an attack the blow (where damage is dealt) moves to your
       clip's impact moment, marked in Blender with Mark Impact Here or guessed from the fastest swing; a clip with several blows (markers IMPACT, IMPACT.001…) gets one for each. An attack that travels forward comes as two clips: its _jump copy (the leap kept) for the Charge attacks (jumping), and an in-place one for the other attacks. Clips from a table made for another weapon hold that weapon their way. A walk or run that travels
-      at another speed than CA's slides its feet a little.</div></section>`;
+      at another speed than CA's slides its feet a little.</div>${animShootHint(u, base)}</section>`;
 }
 function animPicker(u, base, a) {
   const k = base.table + '|' + a.slot, src = ASRC[k];
@@ -619,9 +631,9 @@ function animPicker(u, base, a) {
   if (src.error) return `<div class="hint" style="margin-left:24px">${esc(src.error)}</div>`;
   if (!src.length && !ownOf(u)) return '<div class="hint" style="margin-left:24px">No other table on this skeleton has this action; load your own clips above to use one.</div>';
   const cur = animSlots(u)[a.slot] || {}, od = ownOf(u), curOwn = cur.own ? [].concat(cur.own)[0] : '';
-  const mine = od ? od.clips.slice().sort((p, q) => ((q.role && a.category.startsWith(q.role)) - (p.role && a.category.startsWith(p.role))) || p.name.localeCompare(q.name)) : [];
+  const mine = od ? od.clips.slice().sort((p, q) => (roleFits(q.role, a) - roleFits(p.role, a)) || p.name.localeCompare(q.name)) : [];   // D6: roleFits
   const ownOpts = !mine.length ? '' : `<optgroup label="Your clips">${mine.map(c =>
-      `<option value="own:${esc(c.file)}" ${curOwn === c.file ? 'selected' : ''}>${esc(c.name)} — ${c.seconds} s${c.speed ? `, travels ${c.speed} m/s ${esc(c.direction || '')}` : ''}${c.impact != null ? `, ${c.impacts && c.impacts.length > 1 ? `${c.impacts.length} blows at ${c.impacts.join(', ')}` : `blow at ${c.impact}`} s${c.impact_how === 'guessed' ? ' (guessed)' : ''}` : ''}${c.role ? ` (${esc(c.role)})` : ''}</option>`).join('')}</optgroup>`;
+      `<option value="own:${esc(c.file)}" ${curOwn === c.file ? 'selected' : ''}>${esc(c.name)} — ${c.seconds} s${c.speed ? `, travels ${c.speed} m/s ${esc(c.direction || '')}` : ''}${c.impact != null ? `, ${c.impacts && c.impacts.length > 1 ? `${c.impacts.length} blows at ${c.impacts.join(', ')}` : `blow at ${c.impact}`} s${c.impact_how === 'guessed' ? ' (guessed)' : ''}` : ''}${c.release != null ? `, shoots at ${c.release} s${c.release_how === 'guessed' ? ' (guessed)' : ''}` : ''}${c.role ? ` (${esc(c.role)})` : ''}</option>`).join('')}</optgroup>`;
   return `<div class="row" style="margin-left:24px"><select id="asrc" style="flex:1">${ownOpts}<optgroup label="The game's tables">${src.map(x =>
       `<option value="${esc(x.table)}" data-n="${x.count}" ${cur.from === x.table ? 'selected' : ''}>${esc(x.units.length ? x.units.join(', ') + (x.more ? ` and ${x.more} more` : '') : '(no foot unit)')} — ${esc(x.table)}: ${x.count} clip${x.count === 1 ? '' : 's'}, e.g. ${esc(x.clip)}</option>`).join('')}</optgroup></select>
     <select id="amode"><option value="replace" ${cur.mode !== 'add' ? 'selected' : ''}>instead of CA's</option>
