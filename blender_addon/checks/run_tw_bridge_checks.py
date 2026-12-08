@@ -942,6 +942,155 @@ def c_attack_timing(name):
         f"off, root ends {gap * 100:.1f} cm from its start" + (f"; problems: {problems}" if problems else ""))
 
 
+@check("21 detail levels (per-part switch distances, Check Detail Levels, Smooth Flat Parts)")
+def c_detail_levels(name):
+    """Added by a separate AI (D11). Your unit's mesh with a helmet (a sphere on the head) and its own weapon (a thin
+    rod on be_prop_1), exported as a whole soldier: the model keeps 10/20/30/500 m, the helmet and weapon are cut
+    down harder at 10 m (CA's hair and weapons switch at 3/6/14 and 3/5/10 m); the detail check that runs after the
+    export passes the whole soldier and writes its picture. Then as parts: the helmet's own model switches at
+    CA's hair distances 3/6/14/200 m. Then the unit's mesh shaded flat: the check names it, Smooth Flat Parts (with
+    nothing selected) smooths it, and the next export no longer does."""
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    unit = [o for o in tobjs if o.type == "MESH" and o.vertex_groups]
+    if not unit:
+        return log("SKIP", name, "the glTF has no skinned mesh")
+    for o in [o for o in tobjs if o.type == "MESH" and o not in unit]:
+        bpy.data.objects.remove(o)
+    p.target_armature = tgt
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    lc = importlib.import_module(ADDON + ".core.lod_check")
+    mat = unit[0].active_material
+
+    def bound(obj, bone):
+        if mat is not None:
+            obj.data.materials.append(mat)
+        if not obj.data.uv_layers:           # a planar projection: one UV per vertex, smooth tangents
+            uv = obj.data.uv_layers.new(name="UVMap")
+            for lp in obj.data.loops:
+                co = obj.data.vertices[lp.vertex_index].co
+                uv.data[lp.index].uv = (co.x + 0.5 * co.z, co.y + 0.5 * co.z)
+        vg = obj.vertex_groups.new(name=bone)
+        vg.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+        obj.parent = tgt
+        obj.matrix_parent_inverse = tgt.matrix_world.inverted()
+        md = obj.modifiers.new("Armature", "ARMATURE")
+        md.object = tgt
+        obj.data.shade_smooth()
+        return obj
+    head = tgt.matrix_world @ tgt.data.bones["head"].head_local
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.13, location=tuple(head + Vector((0, 0, 0.08))))
+    helm = bound(bpy.context.active_object, "head")
+    helm.name = "check_helm"
+    prop_at = tgt.matrix_world @ tgt.data.bones["be_prop_1"].head_local
+    seg, rings = 24, 8                         # a rod 0.9 m long, 3 cm thick: 384 triangles
+    verts = [(0.015 * math.cos(2 * math.pi * i / seg), 0.015 * math.sin(2 * math.pi * i / seg), 0.9 * k / (rings - 1) - 0.45)
+             for k in range(rings) for i in range(seg)]
+    faces = [(k * seg + i, k * seg + (i + 1) % seg, (k + 1) * seg + (i + 1) % seg, (k + 1) * seg + i)
+             for k in range(rings - 1) for i in range(seg)]
+    verts += [(0.0, 0.0, -0.45), (0.0, 0.0, 0.45)]
+    bot, top = rings * seg, rings * seg + 1
+    faces += [(bot, (i + 1) % seg, i) for i in range(seg)]
+    faces += [(top, (rings - 1) * seg + i, (rings - 1) * seg + (i + 1) % seg) for i in range(seg)]
+    me = bpy.data.meshes.new("check_weapon_rod")
+    me.from_pydata(verts, [], faces)
+    weapon = bpy.data.objects.new("check_weapon_rod", me)
+    bpy.context.scene.collection.objects.link(weapon)
+    weapon.location = tuple(prop_at)
+    weapon = bound(weapon, "be_prop_1")
+    bpy.context.view_layer.update()
+    folder = OUT / "check_detail"
+    p.output_dir, p.texture_size, p.standin_kind = str(folder), "512", "CUT"
+    tex = folder / "textures"
+    problems = []
+
+    def export(stem, mode, objs):
+        p.export_name, p.export_part = stem, mode
+        select_only(objs, objs[0])
+        t = time.time()
+        r = bpy.ops.tw_bridge.export_pharaoh_unit()
+        if r != {"FINISHED"}:
+            problems.append(f"{stem}: export {r}")
+        return time.time() - t
+
+    # 1. whole soldier with helmet and weapon
+    secs = export("check_lod", "WHOLE", unit + [helm, weapon])
+    line = p.detail_check_line
+    share = {}
+    dists = []
+    if (tex / "check_lod.rigid_model_v2").exists():
+        m = rm.read((tex / "check_lod.rigid_model_v2").read_bytes())
+        dists = [l.distance for l in m.lods]
+        for nm in (unit[0].name, helm.name, weapon.name):
+            t = [sum(len(x.indices) // 3 for x in l.parts if x.material.name.startswith(nm[:31])) for l in m.lods]
+            share[nm] = round(t[1] / max(t[0], 1), 2)
+    if dists != [10.0, 20.0, 30.0, 500.0]:
+        problems.append(f"whole model distances {dists}")
+    if not (share.get(unit[0].name, 0) > 0.45 and share.get(helm.name, 1) < 0.4 and share.get(weapon.name, 1) < 0.25):
+        problems.append(f"LOD1 shares {share} (body about 0.55, helmet 0.27, weapon 0.12)")
+    kinds = {o.name: importlib.import_module(ADDON + ".core.rmv2_export").part_kind(o) for o in unit + [helm, weapon]}
+    if kinds.get(helm.name) != "hair" or kinds.get(weapon.name) != "weapon":
+        problems.append(f"kinds {kinds}")
+    t = time.time()
+    res = lc.run_for_export(bpy.context, tex, "check_lod", "WHOLE", kinds)
+    check_secs = time.time() - t
+    soldier = next((r for r in res["rows"] if r["whole"]), None)
+    keep = [round(x["iou"], 3) for x in soldier["measures"]] if soldier else []
+    if res["status"] == "SKIPPED" or soldier is None:
+        problems.append(f"check did not run: {res['line']}")
+    elif len(keep) != 3 or any(k < w for k, w in zip(keep, lc.WHOLE_MIN)):
+        problems.append(f"whole soldier keeps {keep}, wants {lc.WHOLE_MIN}")
+    for r in res["rows"]:
+        if not r["whole"] and r["kind"] == "body" and not r["flat"] and not r["ok"]:
+            problems.append(f"{r['label']}: {[round(x['iou'], 3) for x in r['measures']]}")
+    pic = tex / "check_lod_detail_check.png"
+    if not pic.exists() or pic.stat().st_size < 10000:
+        problems.append("no detail-check picture")
+    if not line.startswith("Detail levels:"):
+        problems.append(f"report line {line!r}")
+    if check_secs > 60:
+        problems.append(f"the check took {check_secs:.0f} s")
+    # 2. as parts: the helmet's own model at CA's hair distances
+    unit[0].tw_part.slot, helm.tw_part.slot = "Body", "Helm"
+    export("check_lod_parts", "PARTS", unit + [helm])
+    helm_file = tex / "check_lod_parts_helm_1.rigid_model_v2"
+    hd = [l.distance for l in rm.read(helm_file.read_bytes()).lods] if helm_file.exists() else []
+    if hd != [3.0, 6.0, 14.0, 200.0]:
+        problems.append(f"helmet part distances {hd}")
+    if "Detail levels:" not in p.detail_check_line or "not checked" in p.detail_check_line:
+        problems.append(f"parts check: {p.detail_check_line}")
+    unit[0].tw_part.slot = helm.tw_part.slot = "NONE"
+    # 3. flat shading named, Smooth Flat Parts, gone
+    for o in unit:
+        if o.data.has_custom_normals:
+            with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o],
+                                           selected_editable_objects=[o]):
+                bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        o.data.shade_flat()
+        o.data.update()
+    export("check_lod_flat", "WHOLE", unit)
+    flat1 = p.detail_check_flat
+    if unit[0].name[:31] not in flat1 or "WARN" not in p.detail_check_line:
+        problems.append(f"flat shading not named: {p.detail_check_line[:160]}")
+    select_only([])
+    r = bpy.ops.tw_bridge.smooth_flat_parts()
+    export("check_lod_flat", "WHOLE", unit)
+    flat2 = p.detail_check_flat
+    if r != {"FINISHED"} or flat2:
+        problems.append(f"after Smooth Flat Parts {r}: still flat {flat2!r}")
+    r2 = bpy.ops.tw_bridge.check_detail_levels()
+    if r2 != {"FINISHED"}:
+        problems.append(f"Check Detail Levels {r2}")
+    log("PASS" if not problems else "FAIL", name,
+        f"export {secs:.1f}s, check {check_secs:.1f}s; LOD1 keeps {share} of LOD0; soldier outline "
+        f"{' / '.join(f'{k:.1%}' for k in keep)} at 10 / 20 / 30 m; helmet part {hd}; flat named "
+        f"{flat1!r}, after Smooth Flat Parts {flat2!r}; {res['status']}"
+        + (f"; problems: {problems[:4]}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

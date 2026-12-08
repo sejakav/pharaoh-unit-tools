@@ -242,6 +242,10 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
     )
     tri_budget_custom: bpy.props.IntProperty(name="Triangles", default=10000, min=100, max=200000)
 
+    # D11 (added by a separate AI): the last detail-level check
+    detail_check_line: StringProperty(name="Detail Levels", description="The last detail-level check's result")
+    detail_check_flat: StringProperty(description="Meshes the last detail-level check found flat-shaded (comma list)")
+
     issues: CollectionProperty(type=TWBridgeIssueItem)
 
 
@@ -700,6 +704,11 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
                  f"{stem}_standin.rigid_model_v2 ({' / '.join(str(t) for t in res.get('standin_lods', []))} triangles, {far_note})")
         msg = (f"Wrote {stem}.rigid_model_v2 ({res['skeleton']}; LODs {' / '.join(f'{t:,}' for t in res['lods'])} "
                f"triangles), {stand} and {sum(len(r.files) for r in results)} textures to {out}")
+        line, warn = _detail_check(context, props, out, stem, props.export_part, res.get("kinds"))   # D11
+        if warn:
+            notes.append(line)
+        else:
+            msg += "; " + line
         self.report({"WARNING"} if notes else {"INFO"}, msg + ("; " + "; ".join(notes) if notes else "."))
         return {"FINISHED"}
 
@@ -736,7 +745,8 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
             for slot, ver in keys:
                 objs = groups[(slot, ver)]
                 fname = f"{stem}_{slot.lower()}_{ver}.rigid_model_v2"
-                res = rmv2_export.export_model(context, objs, arm, out / fname, skel)
+                res = rmv2_export.export_model(context, objs, arm, out / fname, skel,
+                                               kinds=rmv2_export.SLOT_KINDS.get(slot, "body"))   # D11
                 models.append({"file": fname, "slot": slot, "version": ver, "attach": None,
                                "objects": [o.name for o in objs if o.type == "MESH" and o.data.polygons],
                                "textures": [{k: f"{st}_{k}.dds" for k in pharaoh_textures.SUFFIXES}
@@ -772,7 +782,81 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
         msg = (f"Wrote {len(models)} part model(s) ({'; '.join(f'{k}: {len(v)} version(s)' for k, v in per_slot.items())}), "
                f"{stand_name} ({' / '.join(str(t) for t in sres['standin_lods'])} triangles, {far_note}), "
                f"{sum(len(r.files) for r in results)} textures and {Path(manifest).name} to {out}")
+        line, warn = _detail_check(context, props, out, stem, "PARTS")   # D11
+        if warn:
+            notes.append(line)
+        else:
+            msg += "; " + line
         self.report({"WARNING"} if notes else {"INFO"}, msg + ("; " + "; ".join(notes) if notes else "."))
+        return {"FINISHED"}
+
+
+# ---- D11 (added by a separate AI): detail-level check and Smooth Flat Parts ------------------------------------
+def _detail_check(context, props, out, stem, mode, kinds=None):
+    """Run the detail-level check on what Export Pharaoh Unit wrote to out; remember and show the result.
+    Returns (report line, whether it warns). Never fails the export."""
+    from .core import lod_check
+    res = lod_check.run_for_export(context, out, stem, mode, kinds)
+    props.detail_check_line = res["line"]
+    props.detail_check_flat = ", ".join(res["flat"])
+    try:
+        lod_check.show_picture(context, res["picture"])
+    except Exception:
+        pass
+    return res["line"], res["status"] == "WARN"
+
+
+class TWBRIDGE_OT_check_detail_levels(bpy.types.Operator):
+    """Added by a separate AI (D11)."""
+    bl_idname = "tw_bridge.check_detail_levels"
+    bl_label = "Check Detail Levels"
+    bl_description = ("Look at the exported unit's cut-down copies (LOD1-3) at the size and distance the game shows "
+                      "them, against full detail: PASS or WARN, and a picture (<name>_detail_check.png, lost pixels "
+                      "red, added blue) next to the export. Runs by itself after Export Pharaoh Unit")
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        props = context.scene.tw_bridge
+        out = _out_dir(props) / "textures"
+        stem = gltf_exporter.safe_stem(props.export_name)
+        mode = props.export_part
+        wanted = out / (f"{stem}_parts.json" if mode == "PARTS" else f"{stem}.rigid_model_v2")
+        if not props.output_dir or not wanted.exists():
+            self.report({"ERROR"}, f"Nothing exported as {wanted.name} yet: Export Pharaoh Unit first.")
+            return {"CANCELLED"}
+        kinds = {}
+        if mode != "PARTS":
+            kinds = {o.name: rmv2_export.part_kind(o) for o in context.scene.objects
+                     if o.type == "MESH" and o.data.polygons and not o.get(ca_import.REF)}
+        line, warn = _detail_check(context, props, out, stem, mode, kinds)
+        self.report({"WARNING"} if warn else {"INFO"}, line)
+        return {"FINISHED"}
+
+
+class TWBRIDGE_OT_smooth_flat_parts(bpy.types.Operator):
+    """Added by a separate AI (D11)."""
+    bl_idname = "tw_bridge.smooth_flat_parts"
+    bl_label = "Smooth Flat Parts"
+    bl_description = ("Shade the selected meshes smooth, keeping edges sharper than 30 degrees sharp (Shade Smooth by "
+                      "Angle). Flat shading makes every triangle corner its own vertex, about 3 times what CA's parts "
+                      "use. With nothing selected: the meshes the last detail check found flat-shaded. Ctrl+Z undoes it")
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        from .core import lod_check
+        props = context.scene.tw_bridge
+        objs = [o for o in context.selected_objects if o.type == "MESH" and not o.get(ca_import.REF)]
+        if not objs:
+            objs = lod_check.objects_named([n.strip() for n in props.detail_check_flat.split(",") if n.strip()])
+        if not objs:
+            self.report({"ERROR"}, "Select the meshes to smooth (or run Check Detail Levels first).")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        done = lod_check.smooth_flat(objs, 30.0)
+        props.detail_check_flat = ""
+        self.report({"INFO"}, f"Smoothed {len(done)} mesh(es), edges over 30 degrees kept sharp: {', '.join(done[:6])}. "
+                              "Export again to check the detail levels")
         return {"FINISHED"}
 
 
@@ -1203,6 +1287,13 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         col.scale_y = 1.25
         col.operator("tw_bridge.export_pharaoh_unit", icon="EXPORT")
         box.operator("tw_bridge.export_pharaoh_textures", text="Textures Only", icon="IMAGE_DATA")
+        row = box.row(align=True)   # D11 (added by a separate AI)
+        row.operator("tw_bridge.check_detail_levels", icon="MOD_DECIM")
+        sub = row.row(align=True)
+        sub.alert = bool(props.detail_check_flat)
+        sub.operator("tw_bridge.smooth_flat_parts", icon="MOD_SMOOTH")
+        if props.detail_check_line:
+            box.label(text=props.detail_check_line, icon="CHECKMARK" if ": PASS" in props.detail_check_line else "INFO")
 
         row = layout.row(align=True)
         row.prop(props, "asset_editor_exe", text="")
@@ -1234,6 +1325,7 @@ CLASSES = (
     TWBRIDGE_OT_faction_preview,
     TWBRIDGE_OT_bake_normals,
     TWBRIDGE_OT_look_report,
+    TWBRIDGE_OT_check_detail_levels, TWBRIDGE_OT_smooth_flat_parts,   # D11
     TWBRIDGE_OT_launch_ae,
     TWBRIDGE_PT_rigging,
     TWBRIDGE_PT_anim,

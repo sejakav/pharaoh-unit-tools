@@ -80,6 +80,33 @@ be_prop_2 along the forearm instead:
 
 The CA grip is still in the list for clips made with CA's hold.
 
+## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
+
+A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks
+how they look where the game shows them, by itself, in about 5 to 20 seconds:
+- each level is drawn (grey, front and three-quarter) at the size the game draws it on a 1080p screen where it
+  switches in, and compared with full detail. The whole soldier must keep 98 / 95 / 92 % of its outline at
+  10 / 20 / 30 m, each part 95 / 85 / 70 %, a weapon also 75 % of its area (a thin blade fades). CA's Royal Khopesh
+  Guards keep 98.9 / 96.9 / 93.2 % as a soldier; only their khopesh is below (it becomes a straight stick);
+- a part with more than 1.2 vertices per triangle is named: it is flat-shaded, so every triangle corner is its own
+  vertex and its detail levels save little (CA's parts stay under 1.14);
+- the report line ends with "Detail levels: PASS (...)" or "WARN: ..." (a warning, never an error), and
+  `<name>_detail_check.png` is written next to the export (each level enlarged with hard pixels, pixels lost
+  against full detail red, added blue; also shown in an open Image Editor as "TW Detail Check").
+
+**Check Detail Levels** reruns it on the last export (same Output Folder, name and "The model is"). **Smooth Flat
+Parts** shades the selected meshes smooth, keeping edges over 30 degrees sharp (with nothing selected: the meshes the
+last check named); Ctrl+Z undoes it. It is never done by itself, since a faceted look may be wanted. If the check
+cannot draw (no graphics), it says "not checked" and the export goes on.
+
+**Switch distances per part**, as CA's own files: body, armour, legs and the like 10 / 20 / 30 / 500 m; helmets and
+hair (TW Slot Helm, or a mesh on the head bone) 3 / 6 / 14 / 200 m; shields 4 / 10 / 15 / 500 m; weapons (meshes on a
+be_prop bone) 3 / 5 / 10 / 300 m. A part model (The model is: Parts) gets its kind's distances. In a whole-soldier
+model, which has one set (10 / 20 / 30 / 500 m), a helmet keeps 27 % and a weapon 12 % of its triangles from 10 m on,
+as CA's would show there. The simplification itself is unchanged (weighting it to spare edges measured worse).
+
+Checked by check 21 of the check script.
+
 ## Armour on CA's bodies (added by a separate AI, v0.5.5)
 
 Make only what the soldier wears, on CA's own body, so it fits, shares the army's skin (blood, mud, faces) and plays every
@@ -181,7 +208,7 @@ Checked by check 13 of the check script.
 `<Output Folder>/textures`, in one click and without AssetEditor:
 - the four textures per material and `<name>_parts.json` (as Textures Only does);
 - `<name>.rigid_model_v2`: the game's model, laid out like CA's Pharaoh soldiers: 4 LODs at 10 / 20 / 30 / 500 m
-  keeping about 100 / 55 / 27 / 12 % of the triangles (each made by simplifying the mesh, symmetry and weights kept),
+  (helmets, shields and weapons switch earlier, see "Detail levels") keeping about 100 / 55 / 27 / 12 % of the triangles (each made by simplifying the mesh, symmetry and weights kept),
   4 bone weights per vertex, one part per material named as AssetEditor names them, CA's attachment points;
 - `<name>_standin.rigid_model_v2`: the far-away stand-in, about 300 and 150 triangles, which the game draws past
   500 m (the variant's `low_poly_filename`). Its texture paths are filled in by the unit editor when it packs it.
