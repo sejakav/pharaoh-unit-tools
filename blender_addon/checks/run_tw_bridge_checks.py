@@ -2444,7 +2444,9 @@ def c_missile(name):
     act2 = tgt.animation_data.action
     act2.name = "check_missile_walking_fire_TW"
     r, e2 = export("check_missile_walking_fire")
-    walk_ok = e2 is not None and (e2.get("speed", 0) <= ms.STILL_MPS or e2.get("role") == "")
+    # D6 round 5 (separate AI, missile3): a fire clip walking forward now fires while moving (role 'moving fire')
+    walk_ok = e2 is not None and (e2.get("speed", 0) <= ms.STILL_MPS or e2.get("role") == (
+        getattr(ms, "MOVING_FIRE", "") if e2.get("direction") == "forward" else ""))
     if not aim_ok or not walk_ok:
         problems.append(f"roles: aim clip {e and e.get('role')}, walking fire clip {e2 and e2.get('role')} at "
                         f"{e2 and e2.get('speed')} m/s")
@@ -2629,6 +2631,151 @@ def c_missile2(name):
     log("PASS" if not problems else "FAIL", name,
         f"{time.time() - t0:.1f}s; {'; '.join(notes)}; {turned}; {loops}; Make Animations: {line.strip()}; {ca}"
         + (f"; problems: {problems}" if problems else ""))
+
+
+# ----------------------------------------------------------------------------- check 36 (added by a separate AI, missile3)
+@check("36 fire while moving, shooting-stance transitions, Join Clips")
+def c_missile3(name):
+    """Added by a separate AI (roadmap D6 round 5, builder "missile3"; docs/designs/missile3.md). (a) Clip names give
+    the roles moving fire, aim start and aim end (an aim_start clip is not an aim loop; a bow's aim recoil stays a fire
+    clip). (b) A fire clip walking forward gets the role 'moving fire' in clips.json with its release and the missile
+    checks; an aim clip that walks still gets no role. (c) Join Clips on three pieces cut from a clip (draw, aim,
+    release; the release piece marked): the joined action's length (4-frame cross-fades), the RELEASE marker carried
+    to the right frame, frames away from the seams equal to their source, the seams smoother than a hard cut, only
+    the source actions' bones keyed; Start at Full Draw puts the release first; the operator; the joined clip exports
+    as a fire clip released at the marker. (d) With CA_ANIMS_DIR: CA's own moving fire clip exported under a moving
+    fire name gets that role and a release within 0.05 s of CA's FIRE_POS."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    ms = importlib.import_module(ADDON + ".core.missile")
+    jc = importlib.import_module(ADDON + ".core.join_clips")
+    ju = importlib.import_module(ADDON + ".join_ui")
+    problems, notes = [], []
+    t0 = time.time()
+    # (a) names
+    want = {"standing aim start": "aim start", "Standing_Aim_End": "aim end", "bow moving fire": "moving fire",
+            "stand_to_shoot_stand": "aim start", "shoot_stand_to_combat_idle": "aim end", "aim_to_idle": "aim end",
+            "standing aim recoil": "fire", "standing aim overdraw": "aim", "javelin throw moving": "moving fire"}
+    got = {n: ae.role_of(n) for n in want}
+    if got != want:
+        problems.append(f"names: {got}")
+    # (b) a fire clip that walks forward
+    p = fresh()
+    p.weapon_set = "pharaoh_bow"
+    p.in_place_anim = False
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    walk = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+
+    def export(act, clip_name):
+        tgt.animation_data.action = act
+        act.name = clip_name + "_TW"
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        return r, listed.get(clip_name + ".anim") or {}
+    r, e = export(walk, "check_m3_fire")
+    mv_ok = (r == {"FINISHED"} and e.get("direction") == "forward" and e.get("speed", 0) > ms.STILL_MPS
+             and e.get("role") == "moving fire" and e.get("release") is not None
+             and "loop" in ((e.get("checks") or {}).get("missile") or {}))
+    r2, e2 = export(walk, "check_m3_aim_hold")
+    if not mv_ok or e2.get("role") != "":
+        problems.append(f"walking fire: role '{e.get('role')}' at {e.get('speed')} m/s {e.get('direction')}, release "
+                        f"{e.get('release')}, checks {(e.get('checks') or {}).get('missile')}; walking aim role '{e2.get('role')}'")
+    notes.append(f"a fire clip walking {e.get('speed', 0):.2f} m/s forward: role '{e.get('role')}', release "
+                 f"{e.get('release')} s ({e.get('release_how')}); a walking aim clip: role '{e2.get('role')}'")
+    # (c) Join Clips on three pieces of the in-place walk
+    p.in_place_anim = True
+    p.source_armature = src
+    bpy.ops.tw_bridge.retarget_anim()
+    base = tgt.animation_data.action
+    f0 = int(round(base.frame_range[0]))
+
+    def hands(act):
+        bones, frames, _i = ae.sample_action(bpy.context, tgt, act)
+        out = []
+        for fr in frames:
+            W = ae._worlds(bones, fr)
+            out.append([W[h].to_translation() for h in ("hand_left", "hand_right")])
+        return out
+    whole = hands(base)   # the draw piece ends where the hands are furthest from the first frame: a real seam
+    e_ = max(range(9, len(whole)), key=lambda i: max((whole[i][j] - whole[0][j]).length for j in range(2)))
+    pieces = {}
+    for key, a, b in (("draw", e_ - 9, e_), ("aim", 0, 5), ("release", 6, 19)):
+        act = base.copy()
+        act.name = f"check_m3_{key}_TW"
+        act.use_frame_range = True
+        act.frame_start, act.frame_end = f0 + a, f0 + b
+        for m in list(act.pose_markers):
+            act.pose_markers.remove(m)
+        pieces[key] = act
+    pieces["release"].pose_markers.new(ms.RELEASE_MARKER).frame = f0 + 10
+    src_h = {k: hands(a) for k, a in pieces.items()}
+    joined, rep = ju.join_actions(bpy.context, tgt, pieces["draw"], pieces["aim"], pieces["release"], full_draw=False)
+    k_ = jc.BLEND_FRAMES
+    n_want = 10 + 6 + 14 - 2 * k_
+    rel_want = (10 - k_) + (6 - k_) + 4
+    jh = hands(joined)
+    mk = [(int(round(m.frame)) - rep["start"], m.name) for m in joined.pose_markers]
+    same = max(max((jh[i][j] - src_h["draw"][i][j]).length for j in range(2)) for i in range(10 - k_))
+    same = max(same, max(max((jh[rep["starts"][2] + k_ + i][j] - src_h["release"][k_ + i][j]).length for j in range(2))
+                         for i in range(14 - k_)))
+
+    def step(seq, i):
+        return max((seq[i + 1][j] - seq[i][j]).length for j in range(2))
+    cut = max((src_h["aim"][0][j] - src_h["draw"][-1][j]).length for j in range(2))   # the draw -> aim seam, cut hard
+    s1 = rep["starts"][1]
+    smooth = max(step(jh, i) for i in range(s1 - 1, s1 + k_))                       # ... and cross-faded
+    keyed_ok = ae.keyed_bones(joined) == set().union(*(ae.keyed_bones(a) for a in pieces.values()))
+    if (len(jh) != n_want or mk != [(rel_want, ms.RELEASE_MARKER)] or same > 0.001 or not keyed_ok
+            or cut < 0.1 or smooth > 0.6 * cut):
+        problems.append(f"join: {len(jh)} frames (want {n_want}), marker {mk} (want {rel_want}), {same * 100:.2f} cm from "
+                        f"the source away from the seams, seam step {smooth * 100:.1f} cm (hard cut {cut * 100:.1f} cm), "
+                        f"keyed bones the same {keyed_ok}")
+    notes.append(f"joined draw 10 + aim 6 + release 14 frames into {len(jh)} (marker at frame {mk[0][0] if mk else None}, "
+                 f"release {rep['release']:.2f} s {rep['release_how']}); the draw-to-aim seam moves a hand {smooth * 100:.1f} cm a "
+                 f"frame at most, where a hard cut jumps {cut * 100:.1f} cm; away from the seams within {same * 100:.3f} cm of the source; hands end "
+                 f"{rep['loop_gap_cm']} cm from the start")
+    joined2, rep2 = ju.join_actions(bpy.context, tgt, pieces["draw"], pieces["aim"], pieces["release"], full_draw=True)
+    if [w for w, _n in rep2["parts"]] != ["release", "draw", "aim"] or abs(rep2["release"] - 4 / 20) > 1e-6:
+        problems.append(f"full draw: parts {rep2['parts']}, release {rep2['release']}")
+    p.join_draw, p.join_aim, p.join_release, p.join_full_draw = None, pieces["aim"], pieces["release"], True
+    select_only([tgt], tgt)
+    r3 = bpy.ops.tw_bridge.join_fire_clip()
+    made = tgt.animation_data.action
+    r4, e4 = export(made, "check_m3_joined_fire")
+    if r3 != {"FINISHED"} or e4.get("role") != "fire" or e4.get("release_how") != "marked" or abs(e4.get("release", -1) - 0.2) > 1e-3:
+        problems.append(f"operator {r3}: {made.name} exported as role '{e4.get('role')}', release {e4.get('release')} "
+                        f"({e4.get('release_how')})")
+    notes.append(f"Start at Full Draw: {' + '.join(w for w, _n in rep2['parts'])}, release at {rep2['release']:.2f} s; the "
+                 f"operator made {made.name}, exported as '{e4.get('role')}' released at {e4.get('release')} s")
+    # (d) CA's own moving fire clip
+    ca = "CA_ANIMS_DIR not set: CA's moving fire clip not checked"
+    if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir():
+        f = next(Path(CA_ANIMS_DIR).rglob("hu1_hippo_bow_moving_fire_fwd_01.anim"), None)
+        meta = f.with_name("hu1_hippo_bow_moving_fire_fwd_01.anm.meta") if f else None
+        if f is not None and meta.is_file():
+            b = meta.read_bytes()
+            i = b.find(b"FIRE_POS")
+            ft = struct.unpack_from("<f", b, i + 8 + 4)[0]
+            a = ae.apply_clip(bpy.context, tgt, ae.read_anim(f.read_bytes()), "check_m3_ca")
+            r5, e5 = export(a, "check_m3_hippo_bow_moving_fire")
+            ca = f"CA's hu1_hippo_bow_moving_fire_fwd_01: role '{e5.get('role')}', release {e5.get('release')} s (CA {ft:.3f})"
+            if e5.get("role") != "moving fire" or abs((e5.get("release") or -9) - ft) > 0.05:
+                problems.append(ca)
+        else:
+            ca = f"hu1_hippo_bow_moving_fire_fwd_01 not found in {CA_ANIMS_DIR}"
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; names {got}; {'; '.join(notes)}; {ca}" + (f"; problems: {problems}" if problems else ""))
 
 
 if __name__ == "__main__":

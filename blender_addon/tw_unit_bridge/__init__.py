@@ -321,6 +321,18 @@ class TWBridgeSettings(bpy.types.PropertyGroup):
         description="A bow's fire or aim clip whose shot points more than 20 degrees away from forward (a Mixamo archer "
                     "standing side-on) is turned at export so the arrow leaves straight ahead, where the game launches it. "
                     "Off: the clip is written as it is and the export warns")
+    # D6 round 5 (separate AI, missile3): Join Clips (join_ui.py): draw + aim + release actions into one fire clip
+    join_draw: PointerProperty(name="Draw", type=bpy.types.Action,
+                               description="Optional: the clip that draws the arrow (or winds up the throw)")
+    join_aim: PointerProperty(name="Aim (hold)", type=bpy.types.Action,
+                              description="Optional: the clip that holds the aim at full draw")
+    join_release: PointerProperty(name="Release", type=bpy.types.Action,
+                                  description="The clip that lets go of the arrow, stone or javelin; its RELEASE "
+                                              "marker is carried over (guessed on it when it has none)")
+    join_full_draw: BoolProperty(
+        name="Start at Full Draw", default=True,
+        description="Join as release, draw, aim so the fire clip starts and ends at full draw, like the game's own fire "
+                    "clips (it then loops after the aim without a jump). Off: draw, aim, release, in that order")
 
     issues: CollectionProperty(type=TWBridgeIssueItem)
 

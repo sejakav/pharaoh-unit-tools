@@ -281,9 +281,41 @@ replaced CA clip's timing file says that (FIRE_POS); the unit editor now moves i
   weapon's own model; it is now fitted to your release the same way as the timing file (written beside your clip as
   `<clip>_slot<N>_prop1.anim`). If the game's files don't have it, CA's is kept with a note. Still not done: the
   sling cords are not moved onto your hand, a custom bow mesh is swapped for CA's while firing, moving fire (P3).
+  (Round 5 below adds the sling cords at your hand and moving fire.)
 - Check 30 tests the three types, the turn and the warning, the loop warning, the batch report and, with
   CA_ANIMS_DIR, that CA's own bow and javelin fire clips pass both checks. The editor's side: tests 12 to 14 of
   `py test_anim_timing.py` in phar_scan.
+
+### Fire while moving, your own shooting-stance moves, Join Clips (added by a separate AI, roadmap D6 round 5, "missile3")
+Design: docs/designs/missile3.md.
+- **Fire while moving.** A fire clip whose root walks forward faster than 0.5 m/s, or one named like "moving fire",
+  "walking shoot" or "throw moving", gets the role `moving fire` (before, a walking fire clip got no role). It gets
+  a release and the fire-clip checks like a standing fire. The unit editor's Use my clips puts it in "fire while
+  moving" (slot 1898) and holds its root in place there (written as `<clip>_slot1898.anim`): CA's own clips for that
+  action stay in place with their legs frozen, because the game lays their upper body over the walk. Its timing file
+  is fitted to your release like the standing fire's.
+- **Into and out of the shooting stance.** Clips named like aim start / start aim / stand to aim / equip bow get the
+  role `aim start`. Clips named like aim end / aim to idle / shoot stand to / disarm bow get the role `aim end`. Use my
+  clips puts aim start into the three "into the shooting stance" actions (1801, 1804, 1808) and aim end into the
+  three "out of it" actions (1802, 1803, 1807). The arrow or javelin in the hand is shown and hidden on CA's timing
+  there, as in the fire and aim clips.
+- **Join Clips** (panel 2, under Mark Release Here). Pick a Draw clip (optional), an Aim (hold) clip (optional) and a
+  Release clip, all actions on the TW rig, then press **Join into Fire Clip**.
+  - It makes one new action, `<release>_fire`: the clips end to end, with a 4-frame cross-fade at each seam.
+  - The release clip's RELEASE marker is carried over. Without one, the release is guessed on the release clip alone.
+  - **Start at Full Draw** (on by default) joins them as release, draw, aim. The clip then starts and ends at full
+    draw, as the game's own fire clips do, so it loops after the aim action without a jump. Turn it off to keep the
+    order draw, aim, release.
+  - Only the bones the chosen clips key are keyed, so the kilt and cape rules still apply.
+  - The report gives the length, the release and how far the hands end from where they start. Export the new action
+    with Export Pharaoh Animation.
+- **Sling cords at your hand** (unit editor). The sling's own clip (its cords) is fitted to your release, as before.
+  It is now also moved, frame by frame, by how far your right hand is from where CA's was, so the cords hang from
+  your soldier's hand. Only the position is moved; the cords keep CA's swing. The stone still leaves from CA's sling
+  point.
+- Check 36 tests the names, the walking fire clip's role and release, Join Clips (length, marker, seams, keyed
+  bones, Start at Full Draw, the operator) and, with CA_ANIMS_DIR, CA's own moving fire clip. The editor's side:
+  tests 15 to 17 of `py test_anim_timing.py` in phar_scan.
 
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
