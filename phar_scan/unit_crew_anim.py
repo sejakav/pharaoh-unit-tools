@@ -124,6 +124,14 @@ def _shot_deg(c):
         return 0.0
 
 
+def _shield_up(name):
+    """A shield-up clip by its name. Coordinator (separate AI), build check of 8 Dec: Mixamo's pack names every clip
+    'sword_and_shield_...', so the bare word shield made every stand clip a shield-up clip and a crewman got none of
+    your stands or idles. The weapon set's name is taken off before the words are looked for."""
+    n = re.sub(r'(sword|spear|axe|mace|club|khopesh|javelin)?_?and_shield', '', (name or '').lower())
+    return any(w in n for w in SHIELD_WORDS)
+
+
 def autofill(tables, files, table, clips):
     """Your clips (clips.json entries) to a crew role's own actions: ({slot: spec}, plain lines). Only the crewman's
     own actions are filled; a fire or attack clip goes into each direction turned to face it."""
@@ -142,7 +150,7 @@ def autofill(tables, files, table, clips):
         if c.get('role'):
             by_role.setdefault(c['role'], []).append(c)
     stands = by_role.get('stand', [])
-    shield = [c for c in stands if any(w in c['name'].lower() for w in SHIELD_WORDS)]
+    shield = [c for c in stands if _shield_up(c['name'])]
     rest = [c for c in stands if c not in shield]
     idles = [c for c in rest if 'idle' in c['name'].lower()]
     plain = [c for c in rest if c not in idles] or idles
