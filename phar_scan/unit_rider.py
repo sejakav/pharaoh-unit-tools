@@ -332,8 +332,10 @@ def seat_for_slot(files, key, name, data, template, slot, info, log):
         import unit_creator as uc
         raise uc.Problem(f"{key}: {name} could not be seated on {template['anim'].rsplit('/', 1)[-1]} ({exc})")
     ca_name = re.sub(r'\.anim$', '', template['anim'].replace('\\', '/').rsplit('/', 1)[-1])
-    note = (f"Animations: {name[:-5] if name.endswith('.anim') else name} in slot {slot} seated on CA's {ca_name} "
-            f"({rep['ca_seconds']:.2f} s, the horse's path; your hips and legs replaced by CA's seat)")
+    # round 6 (separate AI, builder "polish"): the slot in plain words, CA's file name in brackets
+    note = (f"Animations: {name[:-5] if name.endswith('.anim') else name} in the {(label(slot, ca_name) or 'rider').split(' (')[0]} "
+            f"action seated on CA's clip ({ca_name}, {rep['ca_seconds']:.2f} s, the horse's path; your hips and legs "
+            f"replaced by CA's seat)")
     f = rep['factor']
     if f and abs(f - 1) > STRETCH_NOTE:
         note += (f"; it plays {f:.1f} times faster to keep with the horse" if f > 1 else

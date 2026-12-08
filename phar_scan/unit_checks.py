@@ -152,6 +152,21 @@ def _blows(files, row):
     return []
 
 
+def seated_scale(info, row, data):
+    """Round 6 (separate AI, builder "polish"): how much longer (> 1) or shorter the clip plays as built than as made,
+    when the build seated it on CA's rider clip (unit_rider.seat stretches it to CA's length); 1.0 otherwise. Blow
+    times in clips.json are the clip's as made, so they are scaled by this before comparing with CA's. Chariot crew
+    clips are only turned (unit_anim.turned keeps their length), so they need no scaling."""
+    if not row or not data or row.get('anim') not in unit_rider.SEATED:
+        return 1.0
+    try:
+        made = float(info.get('seconds') or 0.0)
+        built = float(unit_anim.anim_head(data)[2])
+    except (ValueError, TypeError, IndexError):
+        return 1.0
+    return built / made if made > 1e-6 and built > 1e-6 else 1.0
+
+
 def _base_table(gdb, u):
     mu = next((r for r in gdb.table('main_units')['rows'] if r.get('unit') == u.get('clone_from')), None)
     if not mu:
@@ -245,6 +260,7 @@ def anim_warnings(gdb, files, tables, u, art_files):
                          "export it again")
                 elif info.get('impact_how') == 'guessed':
                     ours, theirs = float(info['impact']), ca_hits[0]
+                    ours *= seated_scale(info, row, data)   # round 6 (separate AI "polish"): a seated rider clip is stretched
                     if abs(ours - theirs) > BLOW_FAR_S and not (1 / BLOW_FAR_RATIO <= ours / max(theirs, 1e-3) <= BLOW_FAR_RATIO) \
                             or abs(ours - theirs) > 2 * BLOW_FAR_S:
                         warn(clip, 'farblow', f"the blow of {clip} was guessed at {ours:.2f} s; CA's in the '{label}' action lands "
