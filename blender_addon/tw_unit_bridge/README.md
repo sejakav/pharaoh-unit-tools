@@ -102,6 +102,42 @@ generated rig's DEF bones), CMU-style BVH mocap, or a rig with meaningless bone 
   file reads and writes back byte for byte, and blows pair as described. Not yet tested in game: whether a second
   IMPACT_POS deals damage or only plays the hit.
 
+## Bows, slings and javelins (added by a separate AI, roadmap D6, parts P1 and P0)
+
+A soldier who shoots needs the game to know when the arrow, stone or javelin leaves the hand and where from. The
+replaced CA clip's timing file says that (FIRE_POS); the unit editor now moves it onto your clip.
+
+- **Make a missile unit by copying one.** In the unit editor, copy one of the game's archers, slingers or javelin men.
+  Its animations already have every shooting action; section 10 lists them under **Shooting** (aim, aim to stand,
+  stand to aim, fire, fire while moving, and the moves into and out of the shooting stance). Your walks, runs and
+  melee clips go in as before, and CA's shooting clips stay unless you give an action your own.
+- **Mark Release Here** (panel 2, under Mark Impact Here) puts a marker named RELEASE on the action: the moment the
+  projectile leaves. **Guess** beside it puts the marker where the export would guess it. Without a marker, a clip
+  named fire, shoot, throw, recoil or release (role `fire`) gets a guessed release: where the right hand moves fastest,
+  0.05 s earlier for a bow (the string hand flies back after letting go), 0.04 s later for a sling, 0.06 s later for
+  a javelin. On CA's bow and sling fire clips that guess lands within 0.02 s of CA's own moment.
+- Clips named aim, overdraw or draw arrow get the role `aim`. A fire or aim clip that walks (faster than 0.5 m/s) gets
+  no role: moving fire is not built yet.
+- **clips.json** gets `release` (seconds), `release_how` (marked or guessed), `missile` (bow, sling or javelin: from
+  the clip's name, else the Weapon it was baked with, else bow), `release_hand` (the bow hand, or the throwing hand)
+  and `release_point` (that hand against the soldier's root at the release, game axes).
+- **Weapon: Bow** holds the bow in the left hand (be_prop_3) and the arrow at the right-hand nock (be_prop_4), at the
+  grips measured from CA's archers (within 0.04 cm and 0.2 cm). **Weapon: Javelin + Shield** holds the javelin in the
+  right hand (be_prop_5, CA's own grip varies 1.4 cm) and the shield on the forearm. Other choices are unchanged.
+- **In the unit editor** a fire clip of yours replacing a CA fire clip gets CA's timing fitted around its release
+  instead of a blow: the shot, the arrow in the hand vanishing, the hand-overs (also the keys inside CA's newer dock
+  entries) and the sounds all move with it. The shot leaves from your bow hand (bows) or throwing hand (javelins)
+  with CA's offset from that hand, and from CA's point moved with the root for slings (CA uses one fixed point for
+  slings). Predicting one CA bow clip's launch point from the other's this way is 11.5 cm off. A fire clip with no
+  release is stretched evenly, with a note. **Use my clips** puts `fire` clips in the fire actions and `aim` clips in
+  the aim loop.
+- Not yet (parts P2 and P3 of the design): the bow string and sling cords keep CA's timing (they are separate prop
+  clips), moving fire and the stand/aim transitions keep CA's clips, and a custom bow mesh shows only outside the fire
+  clip (CA's fire clip swaps in its own bow model).
+- Check 27 tests Mark Release, the guess, the roles, the bow grips and, with CA_ANIMS_DIR, the guess and grips on
+  CA's own clips. The editor's side: `py test_anim_timing.py` in phar_scan (checks 8 to 11: every missile tag reads,
+  CA's bow, sling and javelin fire files retimed onto other CA clips, the Shooting actions and Use my clips).
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.

@@ -227,6 +227,7 @@
   },
   "weapon_sets_note": "Added by a separate AI (v0.5.2). 'grip' = where the weapon bone sits in the hand bone's frame while held; 'rest' = the same relation in the skeleton's rest pose (used to check the rig's bone axes). Both in the game's own (.anim) axes, measured from CA's clips; the add-on mirrors them to Blender's AssetEditor-glTF axes.",
   "weapon_sets_note_d1": "Added by a separate AI (D1, v0.7): the spear, axe and two-handed sets. Timing-file dock ids are 1-based (DOCK_EQPT_* prop id N docks be_prop_(N-1)); 'docking' lists what CA's clips of that weapon use, for the unit editor's timing files. 'two_hand' (aim the weapon through both fists every frame; 'fist' / 'other_fist' = where the shaft crosses each fist, hand frame; 'tip_beyond' = which fist the tip or head goes past: the one ahead or the higher one; 'other_slide' = CA's left fist's place along the shaft, used when a clip holds it the other way round; 'hold_cm' = the left fist's median distance from the right-hand shaft above which a clip counts as one-handed) and 'tip_flip' (turn a spear held overhand so the tip points at the blow) are applied per clip by core/weapon_sets.place_props.",
+  "weapon_sets_note_d6": "Added by a separate AI (D6, missile units): the bow and javelin sets. 'missile' (bow, javelin) tells the export which projectile a fire clip baked with the set lets go of, for clips.json (core/missile.py); a clip whose name says sling, bow or javelin wins over it.",
   "weapon_sets": {
     "pharaoh_one_hand_shield": {
       "label": "Pharaoh: one-hand weapon + shield",
@@ -750,6 +751,158 @@
         "DOCK_EQPT_BACK": 3,
         "RHAND_POSE": 3,
         "LHAND_POSE": 3
+      }
+    },
+    "pharaoh_bow": {
+      "label": "Pharaoh: bow",
+      "game": "PHARAOH",
+      "missile": "bow",
+      "measured_from": "Measured by a separate AI (d6 design, built by 'missile', 8 Dec 2026): CA bow clips hu1_archer_bow_aim_fire_stand_01, hu1_bow_aim_to_stand_01 and hu1_hippo_bow_moving_fire_fwd_01 hold the bow (be_prop_3) in the left hand, spread 0.04 cm / 0.0 deg over 111 frames; the arrow (be_prop_4) sits at the right-hand nock while drawn (before the release and through the reload), spread 0.2 cm / 0.5 deg. After the release CA's clips fly the arrow bone away while the timing file hides it (WEAPON_ON); here it stays at the nock and the unit editor's copied timing file hides it. Timing files dock be_prop_3 as DOCK_EQPT_LHAND 4 and the arrow as 5. The sword of an archer is docked at the waist by the timing file (DOCK_EQPT_LWAIST 2), not held here.",
+      "slots": {
+        "right_weapon": "be_prop_4",
+        "left_shield": "be_prop_3",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_3": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.0903,
+              -0.0003,
+              -0.0217
+            ],
+            "q_xyzw": [
+              -0.501,
+              -0.499,
+              0.499,
+              0.501
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          }
+        },
+        "be_prop_4": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.1236,
+              0.0291,
+              0.0313
+            ],
+            "q_xyzw": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        }
+      }
+    },
+    "pharaoh_javelin_shield": {
+      "label": "Pharaoh: javelin + shield",
+      "game": "PHARAOH",
+      "missile": "javelin",
+      "measured_from": "Measured by a separate AI (d6 design, built by 'missile', 8 Dec 2026): CA's hu1_jav_missile_aim_to_stand_01 holds the javelin (be_prop_5) in the right hand, spread 1.4 cm / 5 deg over its first 0.3 s; timing files dock it as DOCK_EQPT_RHAND 6 and show it with WEAPON_ON 6. The shield (be_prop_2) has the sword-and-shield grip in CA's javelin clips (0.01 cm apart); here it is laid on the forearm as Mixamo holds it, like the sword-and-shield set.",
+      "slots": {
+        "right_weapon": "be_prop_5",
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_5": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.1201,
+              0.2128,
+              0.001
+            ],
+            "q_xyzw": [
+              -0.6567,
+              0.75,
+              -0.0765,
+              -0.0215
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        },
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          },
+          "forearm_shield": {
+            "face_axis": 2,
+            "face_sign": -1.0,
+            "clearance_cm": 8.0,
+            "slide_cm": -12.0,
+            "knuckles": [
+              "finger_index_left_0",
+              "finger_ring_left_0"
+            ]
+          }
+        }
       }
     }
   },

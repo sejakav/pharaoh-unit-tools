@@ -1701,6 +1701,166 @@ def c_multi_blow(name):
         f"{', '.join(f'{n} at {f / ae.FPS:.2f} s' for f, n in marks)}" + (f"; problems: {problems}" if problems else ""))
 
 
+
+@check("27 bows, slings and javelins")
+def c_missile(name):
+    """Added by a separate AI (roadmap D6, missile units, part P1). (a) Mark Release Here on your clip named as a fire
+    clip, baked with the Bow set: clips.json gets role 'fire', the marked release, missile 'bow', the bow hand and its
+    place against the root, which matches the written .anim and Blender's own pose of the hands; the bow and the arrow
+    sit at their measured grips in the written clip. (b) No marker: the guessed release, and Guess Release puts the
+    marker there. (c) An aim clip gets role 'aim'; a fire clip that walks gets no role. (d) With CA_ANIMS_DIR: the guess
+    on CA's bow and sling fire clips lands within 0.05 s of CA's FIRE_POS, and CA's bow and javelin clips through the
+    Bow and Javelin + Shield grips give back CA's bow, arrow and javelin bones (within 0.5 cm / 1 deg, javelin 2 cm /
+    6 deg: CA's own spread is 1.4 cm / 5 deg)."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    ms = importlib.import_module(ADDON + ".core.missile")
+    ws = importlib.import_module(ADDON + ".core.weapon_sets")
+    prof = importlib.import_module(ADDON + ".core.profile_loader").load_skeleton_profile(BONE_MAP_JSON)
+    p = fresh()
+    p.weapon_set = "pharaoh_bow"
+    p.in_place_anim = True
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    act.name = "check_missile_fire_TW"
+    f0 = int(act.frame_range[0])
+    folder = OUT / "anims" / "pharaoh"
+    problems = []
+    t0 = time.time()
+
+    def export(clip_name):
+        select_only([tgt], tgt)
+        r = bpy.ops.tw_bridge.export_pharaoh_anim()
+        listed = {c["file"]: c for c in json.loads((folder / "clips.json").read_text())["clips"]}
+        return r, listed.get(clip_name + ".anim")
+
+    def game_worlds(clip_name, k):
+        clip = ae.read_anim((folder / (clip_name + ".anim")).read_bytes())
+        return ae._worlds(clip["bones"], clip["frames"][k])
+    # (a) marked
+    bpy.context.scene.frame_set(f0 + 7)
+    select_only([tgt], tgt)
+    bpy.ops.tw_bridge.mark_release()
+    hands_blender = (tgt.pose.bones["hand_left"].head - tgt.pose.bones["hand_right"].head).length
+    r, e = export("check_missile_fire")
+    if r != {"FINISHED"} or e is None:
+        return log("FAIL", name, f"export {r}, in clips.json: {e is not None}")
+    W = game_worlds("check_missile_fire", 7)
+    rel = (W["animroot"].inverted() @ W["hand_left"]).to_translation()
+    pt = Vector(e.get("release_point") or (9, 9, 9))
+    hands_game = (W["hand_left"].to_translation() - W["hand_right"].to_translation()).length
+    if (e.get("role"), e.get("release"), e.get("release_how"), e.get("missile"), e.get("release_hand")) != \
+            ("fire", 0.35, "marked", "bow", "hand_left") or (pt - rel).length > 0.001 or abs(hands_game - hands_blender) > 0.002:
+        problems.append(f"marked: {[e.get(k) for k in ('role', 'release', 'release_how', 'missile', 'release_hand')]}, "
+                        f"hand point {(pt - rel).length * 100:.2f} cm from the .anim's, hands {hands_game:.3f} m apart "
+                        f"in the .anim and {hands_blender:.3f} m in Blender")
+    grips = []
+    for prop, hand in (("be_prop_3", "hand_left"), ("be_prop_4", "hand_right")):
+        g = ws.get_set(prof, "pharaoh_bow")["follow"][prop]["grip"]
+        want = ws._matrix(g)
+        worst = (0.0, 0.0)
+        clip = ae.read_anim((folder / "check_missile_fire.anim").read_bytes())
+        for fr in clip["frames"]:
+            Wk = ae._worlds(clip["bones"], fr)
+            d = ws.difference(Wk[hand].inverted() @ Wk[prop], want)
+            worst = (max(worst[0], d[0]), max(worst[1], d[1]))
+        grips.append(f"{prop} in {hand} within {worst[0]:.2f} cm / {worst[1]:.2f} deg of the grip")
+        if worst[0] > 0.1 or worst[1] > 0.2:
+            problems.append(grips[-1])
+    marked = f"marked at 0.35 s: {e['release']} s ({e['release_how']}, {e['missile']}, {e['release_hand']}); " + "; ".join(grips)
+    # (b) guessed, and Guess Release
+    for m in list(act.pose_markers):
+        act.pose_markers.remove(m)
+    r, e = export("check_missile_fire")
+    bones, frames, _info = ae.sample_action(bpy.context, tgt, act)
+    g = ms.guess_release(bones, frames, "bow")
+    select_only([tgt], tgt)
+    gr = bpy.ops.tw_bridge.guess_release()
+    mk = [(m.frame - f0, m.name) for m in act.pose_markers]
+    if e.get("release_how") != "guessed" or g is None or abs(e.get("release", -1) - round(g, 3)) > 1e-3 \
+            or gr != {"FINISHED"} or mk != [(int(round(g * 20)), "RELEASE")]:
+        problems.append(f"guessed: clips.json {e.get('release')} ({e.get('release_how')}), guess {g}, Guess Release {gr} {mk}")
+    guessed = f"guessed {e.get('release')} s, Guess Release marker at frame {mk[0][0] if mk else None}"
+    # (c) roles
+    act.name = "check_missile_aim_TW"
+    for m in list(act.pose_markers):
+        act.pose_markers.remove(m)
+    r, e = export("check_missile_aim")
+    aim_ok = e is not None and e.get("role") == "aim" and "release" not in e
+    p.in_place_anim = False
+    p.source_armature = src
+    bpy.ops.tw_bridge.retarget_anim()
+    act2 = tgt.animation_data.action
+    act2.name = "check_missile_walking_fire_TW"
+    r, e2 = export("check_missile_walking_fire")
+    walk_ok = e2 is not None and (e2.get("speed", 0) <= ms.STILL_MPS or e2.get("role") == "")
+    if not aim_ok or not walk_ok:
+        problems.append(f"roles: aim clip {e and e.get('role')}, walking fire clip {e2 and e2.get('role')} at "
+                        f"{e2 and e2.get('speed')} m/s")
+    roles = (f"aim clip role '{e.get('role')}'; a fire clip walking {e2.get('speed')} m/s gets role "
+             f"'{e2.get('role')}'")
+    # (d) CA's clips
+    ca = "CA_ANIMS_DIR not set: CA's clips not compared"
+    if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir():
+        files = {}   # stem.anim -> the body clip (a bow's own string clip has the same name in a 'bow' folder)
+        for f in sorted(Path(CA_ANIMS_DIR).rglob("*.anim")):
+            if any(f.with_name(f.stem + ext).is_file() for ext in (".anm.meta", ".meta")):
+                files.setdefault(f.name, f)
+
+        def fire_time(stem):
+            for ext in (".anm.meta", ".meta"):
+                f = files[stem + ".anim"].with_name(stem + ext) if stem + ".anim" in files else None
+                if f is None or not f.is_file():
+                    continue
+                b = f.read_bytes()
+                i = b.find(b"FIRE_POS")
+                if i > 0:
+                    return struct.unpack_from("<f", b, i + 8 + 4)[0]
+            return None
+        rows = []
+        for stem, kind in (("hu1_archer_bow_aim_fire_stand_01", "bow"), ("hu1_hippo_bow_moving_fire_fwd_01", "bow"),
+                           ("hu1_switch_swsl_fire_to_sling_01", "sling"), ("hu1_switch_swsl_fire_to_sling_02", "sling")):
+            if stem + ".anim" not in files or fire_time(stem) is None:
+                continue
+            clip = ae.read_anim(files[stem + ".anim"].read_bytes())
+            a = ae.apply_clip(bpy.context, tgt, clip, "check_ca_" + stem)
+            bones, frames, _info = ae.sample_action(bpy.context, tgt, a)
+            gt, ft = ms.guess_release(bones, frames, ms.kind_of(stem)), fire_time(stem)
+            rows.append(f"{stem} {gt:.3f} s (CA {ft:.3f})")
+            if abs(gt - ft) > 0.05:
+                problems.append(f"guess on {stem}: {gt:.3f} s, CA's FIRE_POS {ft:.3f} s")
+            bpy.data.actions.remove(a)
+        for stem, set_key, prop, t1, lim in (("hu1_archer_bow_aim_fire_stand_01", "pharaoh_bow", "be_prop_3", 2.0, (0.5, 1.0)),
+                                             ("hu1_archer_bow_aim_fire_stand_01", "pharaoh_bow", "be_prop_4", 0.25, (0.5, 1.0)),
+                                             ("hu1_jav_missile_aim_to_stand_01", "pharaoh_javelin_shield", "be_prop_5", 0.3, (2.0, 6.0))):
+            if stem + ".anim" not in files:
+                continue
+            follow, _n = ws.resolve(prof, set_key, tgt)
+            clip = ae.read_anim(files[stem + ".anim"].read_bytes())
+            a = ae.apply_clip(bpy.context, tgt, clip, "check_ca_" + stem)
+            cm = dg = 0.0
+            for f in range(1, min(len(clip["frames"]), int(t1 * 20) + 1) + 1):
+                bpy.context.scene.frame_set(f)
+                hand, local = follow[prop]
+                d = ws.difference(tgt.pose.bones[hand].matrix @ local, tgt.pose.bones[prop].matrix)
+                cm, dg = max(cm, d[0]), max(dg, d[1])
+            rows.append(f"{prop} ({set_key}) on {stem}: {cm:.2f} cm / {dg:.2f} deg from CA's")
+            if cm > lim[0] or dg > lim[1]:
+                problems.append(rows[-1])
+            bpy.data.actions.remove(a)
+        ca = "CA's clips: " + "; ".join(rows) if rows else f"none of CA's missile clips found in {CA_ANIMS_DIR}"
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; {marked}; {guessed}; {roles}; {ca}" + (f"; problems: {problems}" if problems else ""))
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
