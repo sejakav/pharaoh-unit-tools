@@ -47,10 +47,13 @@ def game(anim_skeleton='humanoid01s'):
                        {'unit': 'phar_main_nat_royal_khopesh_guards', 'land_unit': 'phar_main_nat_royal_khopesh_guards',
                         'caste': 'melee_infantry', 'num_men': '120'}],
         'land_units': [{'key': SRC, 'officers': GEN, 'man_entity': 'phar_infantry_heavy_med_shield',
-                        'man_animation': 'hu1_basic_axe_and_shield'}],
+                        'man_animation': 'hu1_basic_axe_and_shield', 'bonus_hit_points': 100}],
+        'battle_entities': [{'key': 'phar_infantry_heavy_med_shield', 'hit_points': 10},
+                            {'key': 'phar_infantry_hero_heavy_med_shield', 'hit_points': 150}],
         'land_units_officers': [{'key': GEN, 'officer_1': GEN, 'officer_2': '', 'standard_bearer_1': '',
                                  'standard_bearer_2': '', 'musician_1': '', 'musician_2': '',
-                                 'personality_location': 'front', 'additional_personalities': ''}],
+                                 'personality_location': 'front', 'additional_personalities': ''},
+                                {'key': 'A_blank_record', 'officer_1': ''}],
         'battle_personalities': [{'key': GEN, 'man_animations_table': 'hu1_gen_axe_and_shield', 'type': 'general',
                                   'variant': GEN, 'battle_entity': 'phar_infantry_hero_heavy_med_shield',
                                   'rider_attachment_point': '', 'battle_entity_stats': GEN, 'autonomous_rider_hero': False}],
@@ -68,7 +71,7 @@ def unit_rows(g, key=KEY):
     land = dict(next(r for r in g.t['land_units'] if r['key'] == SRC), key=key)
     uv = dict(g.t['unit_variants'][0], name=key, unit=key, variant=key)
     own = dict(g.t['variants'][0], variant_name=key, variant_filename=key, low_poly_filename='')
-    return {'main_units': [{'unit': key, 'land_unit': key, 'caste': 'lord'}], 'land_units': [land],
+    return {'main_units': [{'unit': key, 'land_unit': key, 'caste': 'lord', 'num_men': 90}], 'land_units': [land],
             'unit_variants': [uv], 'variants': [own]}
 
 
@@ -191,6 +194,14 @@ def t_measured():
           len(has) == len(foot) and len(foot) > 1000, f'{len(has)} of {len(foot)} ({len(lords) - len(foot)} on chariots or mounts)')
     check('measured: nearly all generic ones wear a variant named after the figure',
           len(same) >= 0.95 * len(foot), f'{len(same)} of {len(foot)} (the rest: legendary characters)')
+    # the one-figure hit point rule against CA's own test hero and Setnakhte's 90-man general unit
+    ents = {r['key']: r for r in rows('battle_entities')} if os.path.isfile(os.path.join(db, 'battle_entities.xml')) else {}
+    mu = {r['unit']: r for r in rows('main_units')}
+    t, g = 'phar_mer_hero_egy_setnakhte_test', 'phar_mer_bodyguard_egy_setn_axe_light_average'
+    if ents and t in mu and g in mu:
+        hp = lambda u: int(mu[u]['num_men']) * (int(ents[land[u]['man_entity']]['hit_points']) + int(land[u]['bonus_hit_points']))
+        check("measured: CA's one-figure test hero has about its 90-man unit's hit points together",
+              abs(hp(t) - hp(g)) <= 0.02 * hp(g), f'{hp(t)} vs {hp(g)}')
 
 
 class Files:
@@ -229,8 +240,56 @@ def t_portraits():
     check('portraits: a regular unit is left alone', warns == [] and not log, str(warns))
 
 
+def single(g, s, rows):
+    log, warns = {}, []
+    if s.get('art'):
+        hc.apply(g, s, rows, log, warns)
+    hc.make_single(g, s, rows, log, warns)
+    return log, warns
+
+
+def t_single():
+    g = game(); before = copy.deepcopy(g.t)
+    s = spec(); s.pop('art'); s['hero'] = {'single': True}
+    rows = unit_rows(g); rows['variants'] = []; rows['unit_variants'][0]['variant'] = SRC
+    log, warns = single(g, s, rows)
+    m, l, uv = rows['main_units'][0], rows['land_units'][0], rows['unit_variants'][0]
+    check('single: one man, no officers, the general\'s figure and animations',
+          m['num_men'] == 1 and l['officers'] == 'A_blank_record' and l['man_entity'] == 'phar_infantry_hero_heavy_med_shield'
+          and l['man_animation'] == 'hu1_gen_axe_and_shield', f'{m} {l}')
+    check('single: hit points = the copied 90 men together (90 x (10 + 100) = 9,900 = 150 + 9,750)',
+          l['bonus_hit_points'] == 9750, str(l['bonus_hit_points']))
+    check('single, no own model: he looks like CA\'s general', uv['variant'] == GEN, uv['variant'])
+    check('single: experimental warning and a note', any('Troy' in w for w in warns)
+          and any('One hero figure' in n for n in log.get('notes', [])), str(warns))
+    check('single: nothing of CA\'s changed', g.t == before)
+
+    s = spec('general'); s['hero'] = {'single': True}; rows = unit_rows(g)
+    log, warns = single(g, s, rows)
+    check('single with own model: wears <key>_general (CA\'s general scale)',
+          rows['unit_variants'][0]['variant'] == KEY + '_general'
+          and KEY + '_general' in {v['variant_name'] for v in rows['variants']}, rows['unit_variants'][0]['variant'])
+    check('single with own model: no leftover officers or personality rows',
+          'land_units_officers' not in rows and 'battle_personalities' not in rows, str(list(rows)))
+
+    s = spec('general'); s['hero'] = {'single': True}; s['set'] = {'land_units.bonus_hit_points': 3000, 'main_units.num_men': 5}
+    rows = unit_rows(g); log, warns = single(g, s, rows)
+    check('single: the user\'s own hit points win; Men other than 1 warns',
+          rows['land_units'][0]['bonus_hit_points'] == 3000 and any('Men is 1' in w for w in warns), str(warns))
+    s = spec(); s['hero'] = {'single': True}; s['bodyguard_for'] = ['phar_main_general_libu']
+    p = None
+    try:
+        single(g, s, unit_rows(g))
+    except uc.Problem as e:
+        p = str(e)
+    check('single as a campaign bodyguard: refused (custom battles only)', p and 'custom battles only' in p, p)
+    s = spec(); s.pop('art')
+    rows = unit_rows(g); ref = copy.deepcopy(rows); single(g, s, rows)
+    check('no hero.single: nothing changes', rows == ref)
+
+
 if __name__ == '__main__':
-    for t in (t_general, t_both, t_bodyguards_and_default, t_problems, t_big_skeleton, t_portraits, t_measured):
+    for t in (t_general, t_both, t_bodyguards_and_default, t_problems, t_big_skeleton, t_portraits, t_single, t_measured):
         t()
     print(f'{sum(RESULTS)} of {len(RESULTS)} passed')
     sys.exit(0 if all(RESULTS) else 1)

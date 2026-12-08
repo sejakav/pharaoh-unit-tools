@@ -1561,6 +1561,7 @@ class Data:
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
+                    hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)

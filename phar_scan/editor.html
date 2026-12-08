@@ -207,6 +207,7 @@ function spec() {
     for (const f of ['attributes', 'abilities', 'bullet_points']) if (u[f] != null) o[f] = u[f];
     const cs = costSpec(u); if (cs) o.costs = cs;
     if ((u.bodyguard_for || []).length && u.kind !== 'change') o.bodyguard_for = u.bodyguard_for;
+    if (u.kind !== 'change' && u.hero && u.hero.single) o.hero = { single: true };   // one hero figure (separate AI "d8", hero_creator.py)
     if (u.kind !== 'change' && u.art && (u.art.folder || '').trim()) { o.art = { folder: u.art.folder.trim(), mode: u.art.mode || 'whole' };
       if ((u.art.skin || []).length || (u.art.mode === 'parts' && Array.isArray(u.art.skin))) o.art.skin = [...u.art.skin];   // parts: an empty list means no skin (else the parts list's)
       if (u.art.mode === 'parts' && u.art.keep_others) o.art.keep_others = true;
@@ -426,7 +427,7 @@ async function renderEditor() {
       ${u.cb_same ? '' : `<div class="checks" style="margin-top:8px">${cbFactions.map(f =>
         `<label><input type="checkbox" data-cb="${esc(f.key)}" ${u.custom_battle_factions.includes(f.key) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('')}</div>`}
     </section>
-    ${s.caste === 'lord' ? bodyguardHtml(u, s) : `<section><h3>6. Campaign recruitment</h3><div id="recruit">${recruitHtml(u, s)}</div></section>`}
+    ${s.caste === 'lord' ? bodyguardHtml(u, s) + heroSingleHtml(u) : `<section><h3>6. Campaign recruitment</h3><div id="recruit">${recruitHtml(u, s)}</div></section>`}
     ${u.kind === 'change' ? '' : artHtml(u)}
     ${u.kind === 'change' ? '' : lookHtml(u)}
     ${u.kind === 'change' ? '' : cardHtml(u, s)}
@@ -469,6 +470,7 @@ function wire(u) {
   document.querySelectorAll('[data-bgf]').forEach(c => c.onchange = e => { const t = c.dataset.bgf;
     u.bodyguard_for = (u.bodyguard_for || []).filter(x => x !== t); if (e.target.checked) u.bodyguard_for.push(t); scheduleCheck(); });
   wireArt(u);
+  if ($('#herosingle')) $('#herosingle').onchange = e => { u.hero = e.target.checked ? { single: true } : null; scheduleCheck(); };   // separate AI "d8"
   wireLook(u);   // look from the game's parts (separate AI)
   wireCard(u);   // unit card (separate AI)
   wireAnim(u);   // its own animation table (separate AI)
@@ -536,6 +538,14 @@ function wearerHtml(u) {
     <div class="hint">A general's unit is the general and his bodyguards. "The general": only the figure under the banner
       wears your model (the unit card shows him); the bodyguards keep ${esc((srcInfo[u.clone_from] || {}).name || 'the copied unit')}'s look.
       Generals on chariots or horses can't wear it yet.</div>`;
+}
+function heroSingleHtml(u) {   // one hero figure, no bodyguards (separate AI "d8", D8 P2)
+  if (u.kind === 'change') return '';
+  return `<section><h3>One hero figure</h3>
+    <label><input type="checkbox" id="herosingle" ${u.hero && u.hero.single ? 'checked' : ''}> The general alone, without bodyguards (custom battles)</label>
+    <div class="hint">One figure with the hit points of the whole copied unit together, the general's own figure, animations
+      and look (or your model, section 7). Troy made its heroes this way; Pharaoh has only a test one of CA's, so this is
+      experimental: try it in a custom battle first. Not for the campaign yet.</div></section>`;
 }
 function wireArt(u) {
   if (!$('#arton')) return;
@@ -3640,6 +3650,7 @@ const openSaved = async e => { if (!e.target.value) return;
       card: x.card ? Object.assign({}, x.card) : null, look: x.look ? JSON.parse(JSON.stringify(x.look)) : null,
       anim: x.anim ? JSON.parse(JSON.stringify(x.anim)) : null };
     delete u.set['main_units.weight'];
+    u.hero = x.hero ? Object.assign({}, x.hero) : null;   // one hero figure (separate AI "d8")
     await loadSource(u);
     u.costs = {};   // keep only what differs from the game unit
     for (const [kind, all] of Object.entries(x.costs || {})) { const src = ((srcInfo[u.clone_from] || {}).costs || {})[kind] || {};

@@ -1,4 +1,5 @@
-"""Heroes and generals (roadmap D8), part P0: the general himself wears the unit's own model.
+"""Heroes and generals (roadmap D8): P0 the general himself wears the unit's own model; P1 groundwork (portrait
+check); P2 one hero figure without bodyguards (custom battles, experimental; make_single at the end).
 
 Written 8 Dec 2026 by a separate AI (Claude, builder "d8"), not by this toolkit's author. Design: docs/designs/d8.md.
 Untested in game.
@@ -169,3 +170,87 @@ def portrait_check(gdb, files, u, rows, log, warns):
         warns.append(f"{u['key']}: its card {card} has no general's portrait (ui/units/portholes/{card}.png); every "
                      "general card of the game has one, so the general's portrait may show empty. Portraits for "
                      "own cards come in a later part; a card picked from the game's general cards has them.")
+
+
+# ---------------------------------------------------------------- one figure (D8 P2, experimental)
+# Pharaoh ships no playable one-figure unit. Troy's 204 heroes still in its database are one figure (main_units.num_men
+# 1, land_units.officers 'A_blank_record'), and so is CA's own Pharaoh test unit phar_mer_hero_egy_setnakhte_test:
+# one figure with 15 + 9,940 hit points, where Setnakhte's 90-man general unit has 90 x (10 + 100) = 9,900. So the
+# rule here: the one figure gets the copied unit's hit points all together.
+BLANK_OFFICERS = 'A_blank_record'
+
+
+def _int(v, default=0):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return default
+
+
+def single_wanted(u):
+    return bool((u.get('hero') or {}).get('single'))
+
+
+def make_single(gdb, u, rows, log, warns):
+    """The copied general as one figure: the general alone, no bodyguards (custom battles). After apply()."""
+    if not single_wanted(u):
+        return
+    key = u['key']
+    mu = {r['unit']: r for r in gdb.table('main_units')['rows']}
+    src = mu.get(u.get('clone_from')) or {}
+    if src.get('caste') != 'lord':
+        raise uc.Problem(f"{key}: only a copied general can become one hero figure; {u.get('clone_from')} is not a general's unit")
+    if u.get('bodyguard_for'):
+        raise uc.Problem(f"{key}: a one-figure hero is for custom battles only for now; untick it as a campaign bodyguard")
+    lands = {r['key']: r for r in gdb.table('land_units')['rows']}
+    src_land = lands.get(src.get('land_unit')) or {}
+    if any(src_land.get(f) for f in ('mount', 'engine', 'articulated_record')):
+        raise uc.Problem(f"{key}: {u['clone_from']} is a general on a chariot or a mount; only a general on foot can "
+                         "become one hero figure for now")
+    off, pers = officer_chain(gdb, src_land)
+    if BLANK_OFFICERS not in gdb.keys_of('land_units_officers', 'key'):
+        raise uc.Problem(f"{key}: the game has no '{BLANK_OFFICERS}' officers record to leave the hero without officers")
+    ents = {r['key']: r for r in gdb.table('battle_entities')['rows']}
+    entity = pers.get('battle_entity') or ''
+    if entity not in ents:
+        raise uc.Problem(f"{key}: the general's figure entity '{entity}' is not in the game's battle_entities table")
+    main = _one(rows, 'main_units', 'unit', key)
+    land = _one(rows, 'land_units', 'key', key)
+    if main is None or land is None:
+        raise uc.Problem(f"{key}: the copied unit's rows are missing")
+    if land.get('man_entity') != src_land.get('man_entity'):
+        warns.append(f"{key}: the soldiers' own stat changes (speed, mass...) don't carry over to the one hero figure, "
+                     "who uses the general's own figure")
+    men = _int(src.get('num_men'))
+    total = men * (_int((ents.get(src_land.get('man_entity')) or {}).get('hit_points')) + _int(src_land.get('bonus_hit_points')))
+    own_hp = _int(ents[entity].get('hit_points'))
+    bonus = max(0, total - own_hp)
+    asked = _int((u.get('set') or {}).get('land_units.bonus_hit_points'), None)
+    if asked is not None:
+        bonus = asked   # the user's own number wins
+
+    own_general = _one(rows, 'variants', 'variant_name', f'{key}_general')
+    variant = own_general['variant_name'] if own_general else pers.get('variant')
+    main['num_men'] = '1' if isinstance(main.get('num_men'), str) else 1
+    land['officers'] = BLANK_OFFICERS
+    land['man_entity'] = entity
+    if pers.get('man_animations_table'):
+        land['man_animation'] = pers['man_animations_table']
+    land['bonus_hit_points'] = str(bonus) if isinstance(land.get('bonus_hit_points'), str) else bonus
+    for r in rows.get('unit_variants', []):
+        if r.get('unit') == key:
+            r['variant'] = variant
+    # the general's own copied officer chain (apply()) is not needed by a unit without officers
+    for t, col, k in (('land_units_officers', 'key', key), ('battle_personalities', 'key', f'{key}_general')):
+        if rows.get(t):
+            rows[t] = [r for r in rows[t] if r.get(col) != k]
+            if not rows[t]:
+                del rows[t]
+    if (u.get('set') or {}).get('main_units.num_men') not in (None, 1, '1'):
+        warns.append(f"{key}: Men is 1 for a one-figure hero; the number given was not used")
+    log.setdefault('notes', []).append(
+        f"One hero figure, no bodyguards (custom battles, experimental): {pers['key']}'s figure {entity}, "
+        f"{own_hp + bonus} hit points ({own_hp} + {bonus}; the copied {men} men had {total} together), "
+        f"animations {land.get('man_animation')}, look {variant}")
+    warns.append(f"{key}: a one-figure hero is how Troy made its heroes; Pharaoh only has a test one of CA's. "
+                 "Not yet seen in game: check it in a custom battle before relying on it.")
