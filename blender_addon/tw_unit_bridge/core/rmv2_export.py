@@ -9,6 +9,8 @@ Conventions (from AssetEditor's glTF importer, checked against the model it wrot
 - up to 4 bones per vertex, by game-skeleton position, weights summing to exactly 255.
 Layout as CA's own Pharaoh soldiers: material type 65, 4 bone weights, CA's 11 attachment points, LOD distances
 10 / 20 / 30 / 500 m keeping about 100 / 55 / 27 / 12 % of the triangles, the first LOD at quality 2.
+D11 (added by a separate AI): helmets and hair, shields and weapons switch earlier, at CA's own distances for those
+parts (PART_LOD_DISTANCES); in a whole-soldier model they are cut down further at its 10 / 20 / 30 m instead.
 The stand-in (variants.low_poly_filename) is what CA draws past 500 m: LOD levels 4 and 5, its texture paths inside.
 """
 
@@ -23,6 +25,69 @@ import numpy as np
 from . import rmv2
 
 CA_LODS = ((1.0, 10.0), (0.55, 20.0), (0.27, 30.0), (0.12, 500.0))   # share of the first LOD's triangles, distance
+
+# ---- D11 (added by a separate AI): CA's switch distances per kind of part --------------------------------------
+# Measured on the Royal Khopesh Guards' own files: body, armour, legs and bracelet 10/20/30/500 m, hair 3/6/14/200,
+# shield 4/10/15/500, khopesh 3/5/10/300 (the distance is the farthest each LOD is used). The shares stay the
+# add-on's 100/55/27/12 %: on the khopesh they kept the outline better than CA's own 61/14/4 %.
+LOD_SHARES = tuple(share for share, _d in CA_LODS)
+PART_LOD_DISTANCES = {"body": (10.0, 20.0, 30.0, 500.0), "hair": (3.0, 6.0, 14.0, 200.0),
+                      "shield": (4.0, 10.0, 15.0, 500.0), "weapon": (3.0, 5.0, 10.0, 300.0)}
+SLOT_KINDS = {"Helm": "hair"}          # TW Slot -> kind; every other slot is "body"
+_WEAPON_WORDS = ("sword", "khopesh", "spear", "axe", "mace", "club", "dagger", "knife", "weapon", "javelin", "bow",
+                 "hammer", "sickle", "staff", "pike")
+
+
+def part_kind(obj, slot: str | None = None) -> str:
+    """D11: which of CA's distance sets a mesh follows. By its TW Slot (Helm -> hair) when it has one, otherwise by
+    its weights: on be_prop bones -> shield (named so, or flat and wide) or weapon; on the head -> hair (a helmet,
+    wig or hair); anything else -> body."""
+    slot = slot or getattr(getattr(obj, "tw_part", None), "slot", "NONE")
+    if slot and slot != "NONE":
+        return SLOT_KINDS.get(slot, "body")
+    me = obj.data
+    names = {vg.index: vg.name for vg in obj.vertex_groups}
+    totals: dict[str, float] = {}
+    for v in me.vertices:
+        for g in v.groups:
+            if g.weight > 0 and g.group in names:
+                totals[names[g.group]] = totals.get(names[g.group], 0.0) + g.weight
+    whole = sum(totals.values())
+    if whole <= 0:
+        return "body"
+    prop = sum(w for n, w in totals.items() if n.startswith("be_prop")) / whole
+    if prop >= 0.9:
+        low = obj.name.lower()
+        if "shield" in low:
+            return "shield"
+        if any(w in low for w in _WEAPON_WORDS):
+            return "weapon"
+        dims = sorted(obj.dimensions, reverse=True)
+        flat_wide = dims[0] > 0 and dims[1] >= 0.5 * dims[0] and dims[2] <= 0.35 * dims[0]
+        return "shield" if flat_wide else "weapon"
+    if totals.get("head", 0.0) / whole >= 0.9:
+        return "hair"
+    return "body"
+
+
+def lod_plan(kinds) -> tuple[tuple[float, ...], dict[str, tuple[float, ...]]]:
+    """D11: the model's LOD distances and each kind's share of its triangles per LOD. A model of one kind uses that
+    kind's distances. A mixed model (a whole soldier with a helmet, shield or weapon) uses the distances of the kind
+    that switches latest (the body's), and each other kind keeps, from each switch on, the share CA's distances for
+    it would show there (a weapon past 10 m is at its last LOD, so it keeps 12 % from the model's LOD1 on)."""
+    kinds = sorted(set(kinds) or {"body"})
+    file_kind = max(kinds, key=lambda k: PART_LOD_DISTANCES[k])
+    dist = PART_LOD_DISTANCES[file_kind]
+    shares = {}
+    for k in kinds:
+        own = PART_LOD_DISTANCES[k]
+        row = [LOD_SHARES[0]]
+        for level in range(1, len(dist)):
+            start = dist[level - 1]
+            j = next((i for i, d in enumerate(own) if d > start), len(own) - 1)
+            row.append(min(LOD_SHARES[j], row[-1]))
+        shares[k] = tuple(row)
+    return dist, shares
 STANDIN_LODS = ((300, 500.0, 4), (150, 10000.0, 5))                    # triangles, distance, LOD level
 MAX_VERTICES = 65535
 _TABLES = Path(__file__).resolve().parent.parent / "profiles" / "skeletons" / "pharaoh_bone_tables.json"
@@ -231,11 +296,13 @@ def _attachments(table: list[str], names: list[str]) -> list:
 # ---------------------------------------------------------------- the model and its stand-in
 
 def export_model(context, objects, arm, out_path: Path, skeleton: str,
-                 standin_path: Path | None = None, set_names: dict | None = None) -> dict:
+                 standin_path: Path | None = None, set_names: dict | None = None, kinds=None) -> dict:
     """Write the model (4 LODs) and, if standin_path is given, the far-away stand-in.
 
     set_names: {object name: [texture set per used material]} from the texture export, for the stand-in's
     texture paths (<set>_diffuse.dds ...; the unit editor points them at the pack's copies).
+    kinds (D11, added by a separate AI): None = each mesh's kind from part_kind(), a kind name for all meshes (a part
+    exported by TW Slot), or {object name: kind}. They set the LOD distances and shares (lod_plan).
     """
     tables = bone_tables()
     if skeleton not in tables:
@@ -254,13 +321,20 @@ def export_model(context, objects, arm, out_path: Path, skeleton: str,
             slots = used_slots(o)
             bases.append((o, b, slots, part_names(o, slots)))
         first_tris = sum(_triangles(b) for _o, b, _s, _n in bases)
+        # D11: per-kind distances and shares
+        if isinstance(kinds, str):
+            kind_of = {o.name: kinds for o in meshes}
+        else:
+            kind_of = {o.name: (kinds or {}).get(o.name) or part_kind(o) for o in meshes}
+        distances, shares = lod_plan(kind_of.values())
 
         model = rmv2.Model(version=7, skeleton=skeleton)
         lod_tris = []
-        for level, (share, distance) in enumerate(CA_LODS):
+        for level, distance in enumerate(distances):
             lod = rmv2.Lod(distance=distance, level=level, quality=2 if level == 0 else 0, pad=b"\0\0\0")
             n = 0
             for o, b, slots, names in bases:
+                share = shares[kind_of[o.name]][level]
                 src = b if level == 0 else _decimated(context, b, share, f"__tw_lod{level}_{o.name}")
                 if src is not b:
                     temps.append(src)
@@ -278,7 +352,8 @@ def export_model(context, objects, arm, out_path: Path, skeleton: str,
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(data)
         result = {"path": str(out_path), "lods": lod_tris, "parts": [p.material.name for p in model.lods[0].parts],
-                  "skeleton": skeleton, "unmapped_groups": missing}
+                  "skeleton": skeleton, "unmapped_groups": missing,
+                  "distances": list(distances), "kinds": kind_of}          # D11
 
         if standin_path is not None:
             result.update(_write_standin(context, bases, first_tris, arm, table, tables, skeleton, standin_path,
