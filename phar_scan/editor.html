@@ -662,19 +662,20 @@ function chariotHtml(u) {
   const s = srcInfo[u.clone_from];
   if (!s || !s.mounted) return '';
   const d = CHAR[u.clone_from];
-  const head = `<section><h3>${d && d.kind === 'cavalry' ? 'Rider and horse' : 'Chariot and crew'}</h3>`;
+  const mountNoun = d && d.horse && d.horse.own && d.horse.own.noun || 'horse';   // round 8 (separate AI, beasts): camels, oxen
+  const head = `<section><h3>${d && d.kind === 'cavalry' ? 'Rider and ' + mountNoun : 'Chariot and crew'}</h3>`;
   if (!d) { setTimeout(() => ensureChariot(u), 0); return head + '<div class="hint">Reading the chariot and its crew from the game…</div></section>'; }
   if (d.error) return head + `<div class="msg warn">${esc(d.error)}</div></section>`;
   const h = d.horse, warns = (d.warnings || []).map(w => `<div class="msg warn">${esc(w)}</div>`).join('');
-  const beast = h && !/horse/.test(h.key) ? 'animal' : 'horse';   // the sea peoples' chariot is pulled by oxen
-  const horse = h ? `${h.per} ${beast}${h.per === 1 ? '' : 's'} (${esc(h.key)}: CA's ${esc(h.animations || '?')} animations, look ${esc(h.look || '?')})` : '';
+  const beast = h && h.own && h.own.noun ? h.own.noun : (h && !/horse/.test(h.key) ? 'animal' : 'horse');   // the sea peoples' chariot is pulled by oxen (round 8: the mount's own word)
+  const horse = h ? `${h.per} ${h.per === 1 ? beast : (h.own && h.own.plural) || beast + 's'} (${esc(h.key)}: CA's ${esc(h.animations || '?')} animations, look ${esc(h.look || '?')})` : '';
   if (d.kind === 'cavalry') {   // D10 P2a/P2b (separate AI, builder "cavalry"): the rider wears your model; own rider clips
     const rd = d.rider, holds = rd.look_read && rd.held.length ? ` He keeps CA's ${rd.held.map(esc).join(', ')}.` : '';
     return head + `<div>Rider: the unit's own figure, CA's <code>${esc(rd.animations)}</code> animations (they sit him in the saddle and move with the horse),
         ${u.art ? `<b>wears your model (section 7)</b> in place of CA's look <code>${esc(rd.look)}</code>.${holds}` : `looks like <code>${esc(rd.look)}</code>${rd.look_read ? ` (wears ${rd.worn.map(esc).join(', ') || 'nothing'}; holds ${rd.held.map(esc).join(', ') || 'nothing'})` : ''}.`}</div>
-      <div>Horse: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${horseHtml(u, d)}${warns}
+      <div>${mountNoun[0].toUpperCase() + mountNoun.slice(1)}: CA's <code>${esc(h ? h.key : '?')}</code>, ${esc(h ? h.animations || '?' : '?')} animations, look <code>${esc(h ? h.look || '?' : '?')}</code>.</div>${horseHtml(u, d)}${warns}
       <div class="hint">${u.art ? '' : 'Turn section 7 on to put your model on the rider. '}Your own rider clips (section 10) are seated on CA's:
-        each takes the length and path of the CA rider clip it replaces (the horse's step), and CA's hips and legs in the saddle; your clip
+        each takes the length and path of the CA rider clip it replaces (the ${mountNoun}'s step), and CA's hips and legs in the saddle${mountNoun === 'camel' ? " (a camel's seat is 0.5 m higher than a horse's, knees folded: it comes from CA's clip)" : ''}; your clip
         gives the upper body. In Blender, export them with "Clip is for: Rider". The unit card shows the rider standing (the horse isn't drawn).
         Not yet tested in game.</div></section>`;
   }
@@ -828,33 +829,39 @@ function wireChariot(u) {
   wireChariotBody(u);   // D10 P3 (separate AI, builder "chariotbody"): your own chariot body
 }
 // ---- D10 P3 (added by a separate AI, builder "horse", see unit_horse.py): your own horses ----
-// "Horses: CA's / my horse folder" for a copied horsemen or chariot unit. Spec: u.horse = {folder}. The build makes a
+// "Horses: CA's / my horse folder" for a copied horsemen or chariot unit. Round 8 (separate AI, builder "beasts"):
+// "Mount: CA's / my horse (ox, camel) folder" and "Copy CA's mount for Blender", for oxen01 and camel01 too. Spec: u.horse = {folder}. The build makes a
 // look and a mount row of the unit's own (<key>_horse) from CA's, with your model as the whole horse; CA's horse
 // animations, speed and sounds stay. "Copy CA's horse for Blender" copies CA's horse and the horse01 skeleton.
 const HORSEINFO = {}, HORSEPARTS = {};
 function horseHtml(u, d) {
   const h = d.horse; if (!h) return '';
   const own = h.own || {}, mine = !!u.horse, a = u.horse || {}, info = HORSEINFO[u.key];
-  const copied = HORSEPARTS[u.key] ? `<div class="msg ${HORSEPARTS[u.key].error ? 'bad' : 'good'}">${esc(HORSEPARTS[u.key].error ||
-      `Copied ${HORSEPARTS[u.key].files} files to ${HORSEPARTS[u.key].folder}. In Blender: Add Pharaoh Horse Rig (or Add Rig from Skeleton File with ${HORSEPARTS[u.key].skeleton}), then Import CA Model with parts.json.`)}</div>` : '';
-  if (!own.can) return `<div class="hint">Horses: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
-  const sel = `<div class="row"><label>Horses</label><select data-horse="1">
+  // round 8 (separate AI, builder "beasts"): any mount skeleton (horse01, oxen01, camel01): the mount's own words
+  const one = own.noun || 'horse', sk = own.skeleton || 'horse01', HP = HORSEPARTS[u.key];
+  const Rig = w => `Add Pharaoh ${w[0].toUpperCase() + w.slice(1)} Rig`;   // Horse / Ox / Camel (the add-on's buttons)
+  const rigHow = (p, skf) => p.builtin_rig === false ? `Add Rig from Skeleton File with ${esc(skf)} (the add-on has no built-in ${esc(p.noun || one)} rig yet)`
+    : `${Rig(p.noun || one)} (or Add Rig from Skeleton File with ${esc(skf)})`;
+  const copied = HP ? `<div class="msg ${HP.error ? 'bad' : 'good'}">${HP.error ? esc(HP.error) :
+      `Copied ${HP.files} files to ${esc(HP.folder)}. In Blender: ${rigHow(HP, HP.skeleton)}, then Import CA Model with parts.json.`}</div>` : '';
+  if (!own.can) return `<div class="hint">Mount: CA's${own.why ? ' (' + esc(own.why) + ')' : ''}.</div>`;
+  const sel = `<div class="row"><label>Mount</label><select data-horse="1">
       <option value="ca" ${mine ? '' : 'selected'}>CA's (look ${esc(h.look || '?')})</option>
-      <option value="folder" ${mine ? 'selected' : ''}>my horse folder…</option></select>
-      <button data-horseparts="1" title="Copies this unit's CA horse (its models and textures), the horse skeleton (horse01.anim) and a parts.json into out\\ca_parts, read-only, to model your horse on in Blender">Copy CA's horse for Blender</button></div>${copied}`;
+      <option value="folder" ${mine ? 'selected' : ''}>my ${esc(one)} folder…</option></select>
+      <button data-horseparts="1" title="Copies this unit's CA ${esc(one)} (its models and textures), its skeleton (${esc(sk)}.anim) and a parts.json into out\\ca_parts, read-only, to model your ${esc(one)} on in Blender">Copy CA's mount for Blender</button></div>${copied}`;
   if (!mine) return sel;
   const lib = LIB && LIB.units.length ? `<div class="row"><label>From the library</label><select data-horselib="1" style="flex:1">
       <option value="">${LIB.units.some(e => sameDir(e.folder, a.folder)) ? '' : 'pick one…'}</option>${LIB.units.map(e =>
       `<option value="${esc(e.folder)}" ${sameDir(e.folder, a.folder) ? 'selected' : ''}>${esc(e.name)} (${esc(e.what)})</option>`).join('')}</select></div>` : '';
   if (!LIB) setTimeout(() => loadLib(), 0);
   return sel + `<div style="margin-left:20px">
-    <div class="row"><label>Horse folder</label><input type="text" data-horsedir="1" value="${esc(a.folder || '')}" placeholder="C:\\TWTest\\library\\my_horse" style="flex:1">
+    <div class="row"><label>${one === 'horse' ? 'Horse' : one === 'ox' ? 'Ox' : 'Camel'} folder</label><input type="text" data-horsedir="1" value="${esc(a.folder || '')}" placeholder="C:\\TWTest\\library\\my_${esc(one)}" style="flex:1">
       <button data-horsecheck="1">Check folder</button></div>${lib}
     <div data-horseinfo>${info ? horseInfoHtml(info) : ''}</div>
-    <div class="hint">Every horse of this unit${d.kind === 'chariot' ? ' (both on each chariot)' : ''} wears your model, as the whole horse
-      (${own.body_slot ? `in CA's ${esc(own.body_slot)} slot${(own.emptied || []).length ? '; ' + own.emptied.map(esc).join(', ') + ' emptied' : ''}` : "CA's mane, armour and reins go"}). It moves with CA's ${esc(h.animations || '')} animations, so in Blender it must be bound to the horse
-      skeleton: Copy CA's horse for Blender, then Add Pharaoh Horse Rig, Import CA Model (parts.json), fit your horse over
-      CA's, Weights from CA Body, Export Pharaoh Unit. The unit gets its own copies (look and mount ${esc(u.key)}_horse); CA's horses don't change.
+    <div class="hint">Every ${esc(one)} of this unit${d.kind === 'chariot' ? ' (both on each chariot)' : ''} wears your model, as the whole ${esc(one)}
+      (${own.body_slot ? `in CA's ${esc(own.body_slot)} slot${(own.emptied || []).length ? '; ' + own.emptied.map(esc).join(', ') + ' emptied' : ''}` : "CA's other slots go"}). It moves with CA's ${esc(h.animations || '')} animations, so in Blender it must be bound to the ${esc(one)}
+      skeleton (${esc(sk)}): Copy CA's mount for Blender, then ${own.builtin_rig === false ? 'Add Rig from Skeleton File with the copied ' + esc(sk) + '.anim' : Rig(one)}, Import CA Model (parts.json), fit your ${esc(one)} over
+      CA's, Weights from CA Body, Export Pharaoh Unit. The unit gets its own copies (look and mount ${esc(u.key)}${esc(own.suffix || '_horse')}); CA's ${esc(own.plural || 'horses')} don't change.
       Not yet tested in game.</div></div>`;
 }
 const horseInfoHtml = i => i.error ? `<div class="msg bad">${esc(i.error)}</div>` :
@@ -872,7 +879,8 @@ function wireHorse(u) {
   document.querySelectorAll('[data-horsecheck]').forEach(b => b.onclick = async () => {
     if (box()) box().innerHTML = '<div class="hint">Reading the folder…</div>';
     let i;
-    try { i = await api('/api/horse/check?dir=' + encodeURIComponent(u.horse.folder || '')); } catch (e) { i = { error: e.message }; }
+    const own = (CHAR[u.clone_from] && CHAR[u.clone_from].horse && CHAR[u.clone_from].horse.own) || {};   // round 8 (beasts): the mount's skeleton
+    try { i = await api('/api/horse/check?dir=' + encodeURIComponent(u.horse.folder || '') + '&skeleton=' + encodeURIComponent(own.skeleton || 'horse01')); } catch (e) { i = { error: e.message }; }
     HORSEINFO[u.key] = i; if (box()) box().innerHTML = horseInfoHtml(i); });
   document.querySelectorAll('[data-horseparts]').forEach(b => b.onclick = async () => {
     b.disabled = true;

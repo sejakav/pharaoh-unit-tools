@@ -101,7 +101,8 @@ BUILTIN_DIR = Path(__file__).resolve().parent.parent / "profiles" / "skeletons"
 
 
 def builtin_skeleton(skeleton: str) -> dict:
-    """A game skeleton the add-on carries (profiles/skeletons/<name>_rig.json: horse01 so far), as read_skeleton()
+    """A game skeleton the add-on carries (profiles/skeletons/<name>_rig.json: horse01; oxen01 and camel01 since
+    round 8), as read_skeleton()
     gives it: {'skeleton', 'bones': [(name, parent index)], 'bind': {name: ((x, y, z), (qx, qy, qz, qw))}}. The
     file holds numbers only (bone names, parents and the bind pose as CA's skeleton file stores it), measured on the
     real horse01.anim; no CA file ships."""
@@ -115,13 +116,16 @@ def builtin_skeleton(skeleton: str) -> dict:
     return {"skeleton": d["skeleton"], "bones": bones, "bind": bind}
 
 
-def builtin_attachments(skeleton: str) -> list:
-    """The attach-point names CA's models on a built-in skeleton carry, in CA's order ([] if none known)."""
+def builtin_attachments(skeleton: str):
+    """The attach-point names CA's models on a built-in skeleton carry, in CA's order. None if not known (no built-in
+    file, or no list in it). Round 8 (separate AI, builder "beasts"): an empty list is kept as measured (CA's camel
+    models carry no attach points), where before it read as "not known" (then the soldier's list was written)."""
     path = BUILTIN_DIR / f"{skeleton}_rig.json"
     try:
-        return list(json.loads(path.read_text(encoding="utf-8")).get("attachments") or [])
+        names = json.loads(path.read_text(encoding="utf-8")).get("attachments")
     except (OSError, ValueError):
-        return []
+        return None
+    return list(names) if isinstance(names, list) else None
 
 
 def build_builtin_rig(context, skeleton: str = "horse01", name: str | None = None):

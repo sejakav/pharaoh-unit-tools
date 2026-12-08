@@ -459,6 +459,24 @@ horse.md. Six real chariots and twelve real horse models were read (facts only; 
   folder the unit editor's Copy chariot / Copy CA's horse for Blender wrote) it round-trips every chariot and horse
   found there (INFO when not set).
 
+## Your own ox or camel (added by a separate AI, builder "beasts", round 8)
+
+Design and facts: docs/designs/beasts.md. The Sea Peoples' oxen chariot pulls with oxen (skeleton oxen01) and the
+Ahlamu camel riders and pack camels ride camels (camel01). They now work like "Your own horse":
+
+1. Unit editor: copy the unit, then in "Chariot and crew" / "Rider and camel" press **Copy CA's mount for Blender**
+   (CA's ox or camel models and textures, its skeleton file and a parts.json).
+2. Panel 1: **Add Pharaoh Ox Rig** or **Add Pharaoh Camel Rig** (one row under Add Pharaoh Horse Rig): the skeleton
+   from numbers the add-on carries (`profiles/skeletons/oxen01_rig.json`, 110 bones; `camel01_rig.json`, 53 bones;
+   measured on CA's own files: the same rig Add Rig from Skeleton File builds from them, 0.000 mm).
+3. Import CA Model (parts.json), fit your animal over CA's, Weights from CA Body, Export Pharaoh Unit. A model on
+   oxen01 / camel01 gets CA's distances 15 / 30 / 45 / 1000 m and CA's attach block (the ox: root, spine_1, spine_2,
+   head, clav_left, clav_right like a horse; CA's camels have none).
+4. Unit editor: **Mount: my ox / camel folder**. Your animal goes in CA's body slot; CA's animations, speed and sounds stay.
+
+Check 45 builds both rigs and exports and reads back a box on each; with `CA_REAL_DIR` it compares the built-in rigs
+with CA's oxen01.anim / camel01.anim and round-trips CA's ox and camel models found there. Not yet tested in game.
+
 ## Detail levels: checked, and switched like CA's (added by a separate AI, D11)
 
 A few metres away the game swaps each model for its cut-down copies (LOD1-3). **Export Pharaoh Unit** now checks

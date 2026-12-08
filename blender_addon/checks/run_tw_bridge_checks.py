@@ -31,6 +31,7 @@ CA_ANIMS_DIR = r""
 # Optional (check 40, added by a separate AI): a folder of CA's chariots and horses copied by the unit editor's
 # "Copy chariot for Blender" (folders with chariot.json) and "Copy CA's horse for Blender" (folders with parts.json),
 # e.g. ...\phar_scan\out\ca_chariots or a folder holding ca_chariots and ca_parts. Read only; nothing is written there.
+# Check 45 (separate AI, beasts) also looks there for CA's oxen01.anim / camel01.anim and ox / camel models.
 CA_REAL_DIR = r""
 # ----------------------------------------------------------------------------------------
 
@@ -3628,6 +3629,134 @@ def c_real_data(name):
     log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
         + (f"; problems: {problems}" if problems else ""))
 
+
+
+# ----------------------------------------------------------------------------- check 45 (added by a separate AI, beasts)
+def _as_w4(rm, parts):
+    """All parts' vertices as one 4-weight array (CA's camel mixes a weighted4 body and weighted2 teeth in a LOD): each
+    vertex's weights as the game reads them, back in bytes. Added by a separate AI (beasts)."""
+    import numpy as np
+    dt = rm.VERTEX_DTYPES[rm.VERTEX_WEIGHTED4]
+    out = []
+    for q in parts:
+        v = q.vertices
+        w = np.zeros(len(v), dt)
+        w["pos"] = v["pos"]
+        k = v["bone"].shape[1]
+        w["bone"][:, :k] = v["bone"]
+        w["weight"][:, :k] = np.clip(np.round(rm.weights(v) * 255), 0, 255).astype(np.uint8)
+        out.append(w)
+    return np.concatenate(out)
+
+
+@check("45 oxen and camels")
+def c_beasts(name):
+    """Added by a separate AI (round 8, builder "beasts"; docs/designs/beasts.md). (a) Always: Add Pharaoh Ox Rig and
+    Add Pharaoh Camel Rig build oxen01 (110 bones) and camel01 (53) in the built-in file's order, with the marker, the
+    Target Rig and a bone table; a box on each exports with that skeleton name, CA's mount distances 15/30/45/1000 m,
+    CA's attach block (ox: the horse's six names; camel: none) and reads back through Import CA Model onto the same
+    bones; Add Pharaoh Horse Rig still builds horse01 with its six attach points. (b) With CA_REAL_DIR: every
+    oxen01.anim / camel01.anim there builds (Add Rig from Skeleton File's path) the same rig as the built-in one (names,
+    parents, heads within 0.1 mm), and every CA model on oxen01 / camel01 there imports on the built-in rig and exports
+    back with its skeleton, CA's LOD distances and attach block, and every vertex's bones and weights as CA's."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    gs = importlib.import_module(ADDON + ".core.game_skeleton")
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    rx = importlib.import_module(ADDON + ".core.rmv2_export")
+    problems, notes, t0 = [], [], time.time()
+    want = {"oxen01": (110, "spine_1", ["root", "spine_1", "spine_2", "head", "clav_left", "clav_right"]),
+            "camel01": (53, "hump", [])}
+    attach = lambda me: [rm._cstr(a[0]) if isinstance(a[0], bytes) else a[0] for a in me.lods[0].parts[0].material.attachments]   # noqa: E731
+
+    def built_in(sk):
+        p = fresh()
+        r = bpy.ops.tw_bridge.add_pharaoh_mount_rig(skeleton=sk)
+        return r, p.target_armature
+
+    for sk, (n, bone, att) in want.items():
+        r, arm = built_in(sk)
+        order = json.loads(arm.data[gs.ORDER_PROP]) if arm else []
+        if r != {"FINISHED"} or arm is None or len(order) != n or len(arm.data.bones) != n \
+                or bpy.data.objects.get(f"//skeleton//{sk}") is None or rx.bone_tables().get(sk) != order:
+            problems.append(f"Add Pharaoh rig {sk}: {r}, {len(order)} bones")
+            continue
+        bpy.ops.mesh.primitive_cube_add(size=1, location=arm.data.bones[bone].head_local + Vector((0, 0, 0.1)))
+        bx = bpy.context.object
+        bx.scale = (0.5, 1.2, 0.4)
+        bpy.ops.object.transform_apply(scale=True)
+        bx.vertex_groups.new(name=bone).add(list(range(len(bx.data.vertices))), 1.0, "REPLACE")
+        bx.parent = arm
+        bx.modifiers.new("Armature", "ARMATURE").object = arm
+        bx.data.materials.append(bpy.data.materials.new(f"check_{sk}_box"))
+        out = OUT / f"check_beasts_{sk}_box.rigid_model_v2"
+        rx.export_model(bpy.context, [bx], arm, out, sk)
+        me = rm.read(out.read_bytes())
+        used = {order[int(b)] for b in me.lods[0].parts[0].vertices["bone"][:, 0]}
+        if me.skeleton != sk or [l.distance for l in me.lods] != [15.0, 30.0, 45.0, 1000.0] or attach(me) != att \
+                or used != {bone}:
+            problems.append(f"{sk} box: {me.skeleton}, {[l.distance for l in me.lods]} m, attach {attach(me)}, bones {used}")
+        objs, inotes = ci.import_model(bpy.context, out, arm, editable=True)
+        groups = {g.name for o in objs for g in o.vertex_groups}
+        if not objs or inotes or groups != {bone}:
+            problems.append(f"{sk} box read back: {len(objs)} meshes, groups {groups}, {inotes}")
+        notes.append(f"{sk}: {n} bones; a box on {bone} exports at {'/'.join(f'{l.distance:g}' for l in me.lods)} m, "
+                     f"{len(att)} attach points, and reads back")
+    p = fresh()
+    bpy.ops.tw_bridge.add_pharaoh_horse_rig()
+    if len(p.target_armature.data.bones) != 99 or gs.builtin_attachments("horse01") != want["oxen01"][2]:
+        problems.append("Add Pharaoh Horse Rig changed")
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    if real is None or not real.is_dir():
+        log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+            + (f"; problems: {problems}" if problems else ""))
+        return log("INFO", name, "CA_REAL_DIR not set: CA's own oxen and camel files were not compared")
+    files = 0
+    for sk in want:
+        for f in sorted(real.rglob(f"{sk}.anim")):
+            _r, arm = built_in(sk)   # (fresh() inside: first)
+            mine = gs.build_rig_from_file(bpy.context, f)
+            a_b = [(b.name, b.parent.name if b.parent else "", b.head_local.copy()) for b in mine.data.bones]
+            b_b = {b.name: (b.parent.name if b.parent else "", b.head_local.copy()) for b in arm.data.bones}
+            worst = max((h - b_b[nm][1]).length for nm, _p, h in a_b if nm in b_b) if a_b else 1.0
+            if [x[0] for x in a_b] != list(b_b) or any(b_b[nm][0] != pa for nm, pa, _h in a_b) or worst > 1e-4:
+                problems.append(f"{sk}: CA's {f.name} builds another rig than the built-in one (worst {worst * 1000:.2f} mm)")
+            files += 1
+            notes.append(f"CA's {f.name}: the same {len(a_b)} bones as the built-in rig (worst {worst * 1000:.3f} mm)")
+    models = 0
+    for f in sorted(real.rglob("*.rigid_model_v2")):
+        head = f.read_bytes()[:140]
+        sk = head[12:140].split(b"\0", 1)[0].decode("ascii", "replace")
+        if sk not in want:
+            continue
+        try:
+            ca = rm.read(f.read_bytes())
+            _r, arm = built_in(sk)
+            objs, inotes = ci.import_model(bpy.context, f, arm, editable=True)
+            out = OUT / f"check_beasts_real_{f.stem}.rigid_model_v2"
+            rx.export_model(bpy.context, objs, arm, out, sk)
+            me = rm.read(out.read_bytes())
+            worst, bad = _weights_match(rm, _as_w4(rm, ca.lods[0].parts), _as_w4(rm, me.lods[0].parts))
+            why = []
+            if me.skeleton != sk or [l.distance for l in me.lods] != [l.distance for l in ca.lods]:
+                why.append(f"skeleton {me.skeleton}, LODs {[l.distance for l in me.lods]} (CA {[l.distance for l in ca.lods]})")
+            if attach(me) != attach(ca):
+                why.append(f"attach {attach(me)} (CA {attach(ca)})")
+            if bad or inotes:
+                why.append(f"{bad} vertices off CA's weights (worst {worst * 255:.1f}/255) {inotes}")
+            if why:
+                problems.append(f"{f.stem}: " + ", ".join(why))
+            models += 1
+        except Exception as exc:
+            problems.append(f"{f.stem}: {type(exc).__name__}: {exc}")
+    notes.append(f"{models} CA ox/camel model(s) round-trip on the built-in rigs (skeleton, LODs, attach points, weights)"
+                 if models else f"no CA ox or camel model under {real}")
+    if not files:
+        notes.append(f"no oxen01.anim / camel01.anim under {real}")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
 
 if __name__ == "__main__":
     if not bpy.app.background:

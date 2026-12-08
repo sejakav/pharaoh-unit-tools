@@ -2197,16 +2197,17 @@ class Data:
         return uhorse.add_to(self.gdb, self.files, uchar.describe(self.gdb, self.files, key))   # + Horses choice (separate AI "horse", D10 P3)
 
     # ---- D10 P3 your own horses (separate AI, builder "horse", unit_horse.py) ----
-    def horse_check(self, folder):
-        """Check folder for the Horses choice: what the horse folder holds."""
+    def horse_check(self, folder, skeleton=''):
+        """Check folder for the Horses choice: what the horse folder holds (round 8, separate AI "beasts": checked
+        against the mount's skeleton, horse01 / oxen01 / camel01)."""
         with self.lock:
-            return uhorse.check_folder(folder)
+            return uhorse.check_folder(folder, skeleton or uhorse.SKELETON)
 
     def horse_parts(self, body):
         """Copy CA's horse for Blender: the copied unit's CA horse, its skeleton and a parts.json, read-only."""
         unit = body.get('unit') or ''
-        folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'ca_parts', f'{unit}_horse')
         with self.lock:
+            folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'ca_parts', uhorse.parts_dir_name(self.gdb, unit))   # round 8 (beasts): <unit>_oxen / _camel
             return uhorse.copy_for_blender(self.gdb, self.files, unit, folder)
 
     def chariot_body(self, key):   # the chariot's model, skeleton and detail levels, read-only (separate AI "chariotbody", D10 P3)
@@ -2325,7 +2326,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.chariot(q['key']))
             if u.path == '/api/horse/check':   # your horse's folder (separate AI "horse", D10 P3)
                 try:
-                    return self._send(200, DATA_OBJ.horse_check(q.get('dir', '')))
+                    return self._send(200, DATA_OBJ.horse_check(q.get('dir', ''), q.get('skeleton', '')))   # + skeleton (round 8, beasts)
                 except uc.Problem as exc:
                     return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/chariot/body':   # the chariot's body read-out (separate AI "chariotbody", D10 P3)
