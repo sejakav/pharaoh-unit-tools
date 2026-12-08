@@ -456,9 +456,11 @@ def _kind_note(notes, stem, slot, ca_name, info, ahead):
                                           if ahead else '') + "; a clip that travels (its _jump copy) fits better")
 
 
-def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None):
+def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None, turn=None):
     """Rows and files for the unit's own clips in one action: each clip takes the replaced CA clip's settings, its
-    timing files retimed to the clip (with files given)."""
+    timing files retimed to the clip (with files given). turn (D10 P1, separate AI, chariot2): {clip file: degrees}
+    (or one number for all): the clip is turned about the up axis first (turned()), for a chariot crewman's
+    fire or attack in one of CA's four directions."""
     rows, out = [], {}
     infos = infos or {}
     for name in names:
@@ -473,7 +475,8 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
             raise uc.Problem(f'{key}: {name} is not an animation file')
         if ver != 7:
             raise uc.Problem(f"{key}: {name} is a version {ver} animation file; Pharaoh's are version 7")
-        if skel != template['skeleton']:
+        same = {skel, template['skeleton']} <= SAME_BONES   # D10 P1 (separate AI): CA mixes the two in its rows
+        if skel != template['skeleton'] and not same:
             raise uc.Problem(f"{key}: {name} moves the {skel} skeleton; the clip it replaces (slot {slot}) moves "
                              f"{template['skeleton']}")
         game_dir = f"animations/battle/{template['skeleton']}/{key}"
@@ -490,6 +493,11 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
                     (log if log is not None else {}).setdefault('notes', []).append(
                         f"Animations: {name[:-5]} in slot {slot} played at {ca_v:.2f} m/s like CA's "
                         f"{clip_name(template['anim'])} (it travels {ours_v:.2f} m/s as made)")
+        deg = (turn.get(name) if isinstance(turn, dict) else turn) if turn is not None else None
+        if deg and abs(float(deg)) >= 0.5:   # D10 P1 (separate AI, chariot2): faced to CA's direction for this slot
+            data = turned(data, float(deg))
+            if not game_path.endswith(f'_slot{slot}.anim'):
+                game_path = game_path[:-5] + f'_slot{slot}.anim'
         out[game_path] = data
         row = dict(template, anim=game_path)
         if files is not None:
@@ -617,6 +625,40 @@ def retimed(data, seconds):
     return _write_anim(a['skeleton'], a['bones'], out, fps)
 
 
+# ---------------------------------------------------------------- D10 P1 (separate AI, chariot2): turned clips
+# Added 8 Dec 2026 by a separate AI (Claude, builder "chariot2"), not by this toolkit's author. Design:
+# docs/designs/d10-chariots-and-mounts.md, "Build notes, round 5". A chariot crewman fires (or thrusts his spear) in
+# four directions, one CA clip each; one clip of yours is turned to each. CA's rows name humanoid01 or humanoid01s
+# (the same bones) and CA itself plays humanoid01 clips from humanoid01s rows, so either is accepted for the other.
+SAME_BONES = {'humanoid01', 'humanoid01s'}
+
+
+def turned(data, deg):
+    """The clip with the soldier turned about the up axis by deg degrees (positive turns forward, +z, toward +x, the
+    soldier's right): every bone hung on animroot turns about the root, which stays (as the Unit Bridge add-on's
+    clip_checks.turn_about_up). Same bones and frame rate; every bone in every frame."""
+    import tw_anim
+    a = tw_anim.read(data)
+    bind = unit_missile._bind()   # bones a CA file leaves out are at humanoid01's bind pose; written out in full
+    fr = list(tw_anim.frames(a, [(tuple(bind[n][0]), tuple(bind[n][1])) if n in bind else ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+                                 for n, _p in a['bones']]))
+    names = [n for n, _p in a['bones']]
+    root = names.index('animroot') if 'animroot' in names else 0
+    kids = [i for i, (_n, p) in enumerate(a['bones']) if p == root]
+    h = math.radians(deg) / 2.0
+    y1, w1 = math.sin(h), math.cos(h)
+    c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    out = []
+    for f in fr:
+        g = dict(enumerate(f)) if not isinstance(f, dict) else dict(f)
+        for i in kids:
+            (tx, ty, tz), (x2, y2, z2, w2) = g[i]
+            g[i] = ((c * tx + s_ * tz, ty, -s_ * tx + c * tz),
+                    (w1 * x2 + y1 * z2, w1 * y2 + y1 * w2, w1 * z2 - y1 * x2, w1 * w2 - y1 * y2))
+        out.append(g)
+    return _write_anim(a['skeleton'], a['bones'], out, a['fps'])
+
+
 def changes(u):
     return bool(((u.get('anim') or {}).get('slots')))
 
@@ -652,7 +694,8 @@ def build(gdb, files, tables, u, rows, log):
                                  "give your clips to an action it already has")
             if infos is None:
                 infos = {c['file']: c for c in own_clips(spec.get('clips') or '')['clips']}
-            src, got = _own_rows(key, spec.get('clips') or '', names, had[0], slot, files, infos, log)
+            src, got = _own_rows(key, spec.get('clips') or '', names, had[0], slot, files, infos, log,
+                                 turn=c.get('turn'))   # turn: D10 P1 (separate AI, chariot2), chariot crew directions
             own_files.update(got)
             mode = c.get('mode') or 'replace'
             if mode == 'replace':

@@ -219,6 +219,8 @@ def make_animations(context, props) -> tuple[str, list[str]]:
         lines += [f"  {n}" for n in fixes[:6]] + ([f"  (+{len(fixes) - 6} more: press Check Downloads)"] if len(fixes) > 6 else [])
     if key and props.game == "PHARAOH":
         missing = presets.missing_roles(key, [r for r in by_role if r != "no role"])
+        if getattr(props, "clip_body", "FOOT") == "CHARIOT":   # D10 P1 (separate AI): a crewman neither walks nor runs
+            missing = [m for m in missing if m in ("stand", "attack", "fire", "aim")]
         if missing:
             warn = True
             lines.append(f"Missing for a full unit: {', '.join(missing)} (see the Mixamo shopping list).")
@@ -226,8 +228,13 @@ def make_animations(context, props) -> tuple[str, list[str]]:
         if holds:
             lines.append(f"Weapon holds: {holds[0]}" + (f" (+{len(holds) - 1} more in batch_report.json)" if len(holds) > 1 else ""))
         c = presets.get(key)["copy_from"]
-        lines.append(f"Next, in the unit editor: copy {c['name']} ({c['unit']}); in section 10 put {out / 'pharaoh'} "
-                     "under Your clips and press Use my clips.")
+        if getattr(props, "clip_body", "FOOT") == "CHARIOT":   # D10 P1 (separate AI, chariot2): chariot crew clips
+            lines.append("Made for a chariot crewman: each clip's root stays on the chariot (no travel, no turning).")
+            lines.append(f"Next, in the unit editor: copy one of CA's chariot units; in Chariot and crew set a crewman's "
+                         f"Animations to your clips, put {out / 'pharaoh'} under Clips and press Use my clips.")
+        else:
+            lines.append(f"Next, in the unit editor: copy {c['name']} ({c['unit']}); in section 10 put {out / 'pharaoh'} "
+                         "under Your clips and press Use my clips.")
     lines += setup
     return ("WARNING" if warn or not ok else "INFO"), lines
 
@@ -561,6 +568,8 @@ class TWBRIDGE_PT_start(bpy.types.Panel):
             col.label(text="Panel 1's Weapon was set to an older choice by hand", icon="INFO")
         elif key != props.unit_preset:
             col.label(text=f"Panel 1's Weapon says {presets.get(key)['label']}: that is used", icon="INFO")
+        if hasattr(props, "clip_body"):   # D10 P1 (separate AI, chariot2): foot soldier or chariot crew
+            col.prop(props, "clip_body", text="Who moves")
         col.prop(props, "batch_input_dir", text="Clips")
         big = col.column(align=True)
         big.scale_y = 1.4

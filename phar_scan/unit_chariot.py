@@ -23,6 +23,14 @@ same settings as section 7's "art"). A role not named keeps CA's look. The build
   the group's junction rows under group <key> (unchanged roles stay CA's personality),
   land_units_officers <key> (copy, additional_personalities -> <key>), and land_units.officers -> <key>.
 The chariot, the horses, the animation tables and clips stay CA's.
+
+P1 (8 Dec 2026, a separate AI, Claude, builder "chariot2"; design: the same file, "Build notes, round 5"): a crew role
+can also move with the user's own clips. Spec field
+  "crew_anim": {"<CA personality key>": {"clips": <folder the Unit Bridge add-on wrote>, "slots": {slot: {own, mode,
+                turn}}}}
+(filled by unit_crew_anim.autofill). apply() then copies the role's personality under <key>_<role> (with or without a
+look of its own) with man_animations_table -> <key>_<role>, and unit_crew_anim.build makes that table from the role's
+CA table. Roles not named keep CA's animations.
 """
 import re
 import xml.etree.ElementTree as ET
@@ -216,6 +224,25 @@ def wanted(u):
     return {k: v for k, v in (u.get('crew') or {}).items() if v not in CA_LOOK}
 
 
+def anim_wanted(u):
+    """P1 (separate AI, chariot2): roles the spec gives the user's clips: {CA personality key: {clips, slots}}; a role
+    whose slots are empty keeps CA's animations."""
+    return {k: v for k, v in (u.get('crew_anim') or {}).items() if isinstance(v, dict) and v.get('slots')}
+
+
+def role_keys(gdb, u):
+    """P1 (separate AI, chariot2): [(CA personality row, short role key, our key <key>_<role>, plain label)] of the
+    copied chariot unit's crew, in the group's order (the names apply() gives its copies)."""
+    _src, src_land = _source(gdb, u)
+    _off, group, pers, _missing = crew_chain(gdb, src_land)
+    taken, out = set(), []
+    for p in pers:
+        short, label, _weapon = role_name(p['key'], group, p.get('man_animations_table'), taken)
+        taken.add(short)
+        out.append((p, short, f"{u['key']}_{short}", label))
+    return out
+
+
 def _source(gdb, u):
     mu = _one(gdb.table('main_units')['rows'], 'unit', u.get('clone_from')) or {}
     land = _one(gdb.table('land_units')['rows'], 'key', mu.get('land_unit')) or {}
@@ -306,12 +333,14 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     key = u['key']
     src, src_land = _source(gdb, u)
     crew = wanted(u)
+    anims = anim_wanted(u)   # P1 (separate AI, chariot2)
     if not src_land.get('engine'):
-        if src_land.get('mount') and (u.get('art') or crew):
+        if src_land.get('mount') and (u.get('art') or crew or anims):
             raise uc.Problem(f"{key}: {u.get('clone_from')} rides horses. Horsemen with your own model come after "
                              "chariots; for now copy a foot unit or a chariot unit (or leave section 7 off).")
-        if crew:
-            raise uc.Problem(f"{key}: {u.get('clone_from')} has no chariot, so it has no chariot crew to dress")
+        if crew or anims:
+            raise uc.Problem(f"{key}: {u.get('clone_from')} has no chariot, so it has no chariot crew to dress "
+                             "or animate")
         return {}
     unit_size(gdb, u, rows, log)
     notes = log.setdefault('notes', [])
@@ -320,15 +349,16 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
                      "their looks (CA's, or your model where you chose it)")
     if (u.get('anim') or {}).get('slots'):
         warns.append(f"{key}: section 10 changes the unit's own animation table; the chariot crew move with their "
-                     "own CA tables, so your clips may not show on the chariot (crew clips come later)")
-    if not crew:
+                     "own tables, so your clips may not show on the chariot (give a crewman your clips under Chariot "
+                     "and crew: Animations)")
+    if not crew and not anims:
         if u.get('art'):
             warns.append(f"{key}: no chariot crew wears your model (Chariot and crew: pick who wears it); the crew "
                          "keep CA's look")
         return {}
     if src.get('caste') == 'lord':
-        raise uc.Problem(f"{key}: {u.get('clone_from')} is a general's chariot; dressing its crew comes later. "
-                         "Copy a regular chariot unit, or keep the crew's CA look.")
+        raise uc.Problem(f"{key}: {u.get('clone_from')} is a general's chariot; dressing or animating its crew comes "
+                         "later. Copy a regular chariot unit, or keep the crew's CA look and animations.")
     land = _one(rows.get('land_units', []), 'key', key)
     if land is None:
         raise uc.Problem(f"{key}: the copied unit's rows are missing")
@@ -342,7 +372,7 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     if missing:
         raise uc.Problem(f"{key}: the crew group {group} names roles that are not in battle_personalities: "
                          + ', '.join(missing))
-    unknown = sorted(set(crew) - {p['key'] for p in pers})
+    unknown = sorted((set(crew) | set(anims)) - {p['key'] for p in pers})
     if unknown:
         raise uc.Problem(f"{key}: {', '.join(unknown)} is not one of {u.get('clone_from')}'s crew roles "
                          f"({', '.join(p['key'] for p in pers)})")
@@ -359,13 +389,22 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
         role['_vmd'] = definition_path(role['_variant'])
         said = f"{label.lower()}{' (' + weapon + ')' if weapon else ''}"
         choice = crew.get(p['key'])
-        if choice in CA_LOOK:
+        anim = p['key'] in anims   # P1 (separate AI, chariot2): the role moves with your clips
+        if choice in CA_LOOK and not anim:
             rows.setdefault(JUNC, []).append({'battle_personality': p['key'], 'group': key})
             kept.append(said)
             continue
+        rk = f'{key}_{short}'
+        if choice in CA_LOOK:   # P1: CA's look, your animations: only the personality is copied
+            if rk in gdb.keys_of('battle_personalities', 'key') or _one(rows.get('battle_personalities', []), 'key', rk):
+                raise uc.Problem(f"{key}: the game already has a battle personalities record called {rk}; "
+                                 "give the unit another key")
+            rows.setdefault('battle_personalities', []).append(dict(p, key=rk, man_animations_table=rk.lower()))
+            rows.setdefault(JUNC, []).append({'battle_personality': rk, 'group': key})
+            dressed.append(f"the {said} keeps CA's look and moves with your clips ({rk})")
+            continue
         if not role['_variant']:
             raise uc.Problem(f"{key}: the {said}'s look {p.get('variant')} is not in the game's variants table")
-        rk = f'{key}_{short}'
         for t, col in (('battle_personalities', 'key'), ('variants', 'variant_name')):
             if rk in gdb.keys_of(t, col) or _one(rows.get(t, []), col, rk):
                 raise uc.Problem(f"{key}: the game already has a {t.replace('_', ' ')} record called {rk}; "
@@ -384,9 +423,10 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
         out.update(made)
         looks.append((norm(f'variantmeshes/variantmeshdefinitions/{rk}.variantmeshdefinition'), role['_vmd']))
         rows.setdefault('variants', []).append(v)
-        rows.setdefault('battle_personalities', []).append(dict(p, key=rk, variant=rk))
+        rows.setdefault('battle_personalities', []).append(dict(p, key=rk, variant=rk, **(
+            {'man_animations_table': rk.lower()} if anim else {})))   # P1: and your clips
         rows.setdefault(JUNC, []).append({'battle_personality': rk, 'group': key})
-        dressed.append(f"the {said} wears {where} ({rk})")
+        dressed.append(f"the {said} wears {where}{' and moves with your clips' if anim else ''} ({rk})")
     # every new look must resolve with the mod's files on top of the game's; a file CA's own role look already
     # misses (CA ships some that way) is only a warning
     ck = ua.Checker(None, ua._Overlay(files, {**art_files, **out}))
@@ -404,5 +444,5 @@ def apply(gdb, files, u, rows, art_files, mod, log, warns):
     land['officers'] = key
     notes.append("Chariot crew: " + '; '.join(dressed) + (f"; the {', the '.join(kept)} keep{'s' if len(kept) == 1 else ''} "
                  "CA's look" if kept else '') + f". Crew group {group} copied as {key}; the chariot, its horses and "
-                 "the crew's animations stay CA's")
+                 + ("the other crew's animations stay CA's" if anims else "the crew's animations stay CA's"))
     return out
