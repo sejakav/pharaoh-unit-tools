@@ -156,7 +156,12 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   rows point at the copy. The general keeps CA's map scale, portraits, card and CA's campaign animation set
   (`animations/campaign/database/bin/<set>.bin`, read to say its skeleton in the build notes; a set made for the
   legendary lords' bigger skeleton is a warning). Ships at sea stay CA's; nothing of CA's changes.
-- Not covered yet: the general's own campaign clips, generals on horses or chariots on the map, an elder look. Not
+- **Elder model folder** (optional, added by a separate AI, builder "polish", round 6): CA gives old generals their
+  own older map figure (its `_elder` looks). Empty, they wear the same model as young ones (the build note says so).
+  A folder exported from Blender like the unit's own: it is built as `<key>_elder` and the variant
+  `<key>_general_elder` (the general's scale), and the copied uniforms of CA's elder looks wear it. Portraits and
+  cards stay the same at every age. Files: `general_elder.py`; tested in `test_campaign_figure.py`.
+- Not covered yet: the general's own campaign clips, generals on horses or chariots on the map. Not
   tested in game. Files: `unit_campaign_figure.py`; `py test_campaign_figure.py` tests it with fakes. Design and
   measurements: `docs/designs/d9.md`.
 

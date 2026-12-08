@@ -637,6 +637,20 @@ your clips; six downloads with wrong settings, made from good ones, are each cau
 pass; Make Animations from Folder works from an empty scene and leaves the character out; Make Unit from Model makes
 the unit from the Mixamo character; the popup asks only when it should. Not yet seen in game.
 
+**Shopping lists by Who moves** (added by a separate AI, builder "polish", round 6). The list follows the **Who moves**
+choice under the weapon type:
+- *Foot soldier*: as above. The bow and javelin lists also have "nice to have" lines for fire while moving, aim start
+  and aim end; the sling's only aim start and aim end (CA's sling units don't shoot while moving). Put "aim start",
+  "aim end" or "moving fire" in a clip's file name and it is read as that.
+- *Chariot crew*: standing on the chariot, an idle (a clip named with "idle"), a shield-up stand (named with "block"
+  or "shield up"), and the shot (bow, javelin, sling) or an attack (only the spearman crewman attacks). No walk, run
+  or death: the crewman keeps CA's.
+- *Rider*: standing, walking, running and an attack (made forward or in place: the editor puts them on the horse's
+  path); a charge and a charge attack are nice to have; deaths stay CA's.
+Make Animations from Folder and Check Downloads use the same list: the "Missing for a full unit" line asks only for
+what that kind of soldier needs, and the summary's last line names the next step for a rider (copy one of CA's
+horsemen). Checked by check 39. Not yet seen in game.
+
 ## Weapons: spears, axes and two-handed weapons (added by a separate AI, v0.7)
 
 Panel **1**'s **Weapon** (it was "Weapon Set") says what the soldier holds. Each choice is measured from CA's own clips

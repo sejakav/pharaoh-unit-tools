@@ -213,6 +213,15 @@ def action_label(clip):
     return ' '.join(words) or clip
 
 
+def slot_label(slot, clip):
+    """The build notes' name for an action: a rider table's rider slot in unit_rider's plain words ('rider walk (with
+    the horse's walk)'), not from CA's file name ('sps rider1 walk'); anything else as action_label. Round 6 (separate
+    AI, builder "polish")."""
+    if '_rider' in (clip or '').lower():
+        return unit_rider.label(slot, clip) or action_label(clip)
+    return action_label(clip)
+
+
 # ---------------------------------------------------------------- the build
 
 CLIPS_LIST = 'clips.json'
@@ -717,7 +726,7 @@ def build(gdb, files, tables, u, rows, log):
             if mode == 'replace':
                 new_rows = [r for r in new_rows if r['slot'] != slot]
             new_rows += src
-            notes.append(f"{action_label(clip_name(had[0]['anim']))}: your {', '.join(clip_name(n) for n in names)} "
+            notes.append(f"{slot_label(slot, clip_name(had[0]['anim']))}: your {', '.join(clip_name(n) for n in names)} "
                          f"{'instead of' if mode == 'replace' else 'added to'} its {len(had)} clip(s)")
             continue
         src_key = (c.get('from') or '').lower()
@@ -737,7 +746,7 @@ def build(gdb, files, tables, u, rows, log):
         if mode == 'replace':
             new_rows = [r for r in new_rows if r['slot'] != slot]
         new_rows += src
-        notes.append(f"{action_label(clip_name((had or src)[0]['anim']))}: "
+        notes.append(f"{slot_label(slot, clip_name((had or src)[0]['anim']))}: "
                      f"{'instead of' if mode == 'replace' else 'added to'} its {len(had)} clip(s), {len(src)} from {src_key}")
     frg = dict(f, rows=new_rows)
     frg['min'] = min(f['min'], *(r['slot'] for r in new_rows))

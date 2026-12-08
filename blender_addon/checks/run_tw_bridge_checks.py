@@ -3096,6 +3096,93 @@ def c_horse_rig(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+# ----------------------------------------------------------------------------- check 39 (added by a separate AI, polish)
+@check("39 shopping lists for missile transitions, chariot crews and riders")
+def c_polish_lists(name):
+    """Added by a separate AI (builder "polish", round 6; docs/designs/polish.md part 1). (a) The bow and javelin lists
+    have 'nice to have' lines for fire while moving, aim start and aim end, the sling's only aim start and aim end
+    (CA's sling tables have no fire while moving), and the names they suggest are read as those roles. (b) With Who
+    moves = Chariot crew the list asks for no walk, run or death; a stand, an idle and a shield-up clip in a folder each
+    tick their own line (shield up before idle, as the unit editor's crew autofill sorts them); a bow crewman misses
+    only the fire. (c) With Who moves = Rider: stand, walk, run and attack are needed, deaths not; foot lists and the
+    old call forms are unchanged. (d) With MIXAMO_CLIPS_DIR: Make Animations from Folder with Who moves = Rider writes
+    seated clips, names the rider in its summary, gives the horsemen next step and asks for no death."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import shutil
+    pre = importlib.import_module(ADDON + ".core.presets")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    problems, notes = [], []
+    t0 = time.time()
+    # (a) missile lines
+    for key, want in (("BOW", {"moving fire", "aim start", "aim end"}), ("JAVELIN_SHIELD", {"moving fire", "aim start", "aim end"}),
+                      ("SLING", {"aim start", "aim end"})):
+        extra = {it["role"] for it in pre.shopping(key) if it["role"] in ("moving fire", "aim start", "aim end")}
+        lines = [it for it in pre.shopping(key) if it["role"] in want]
+        if extra != want or any(it["needed"] or it["names"] or not it["example"].startswith("e.g.") for it in lines):
+            problems.append(f"{key}: transition lines {sorted(extra)}")
+    named = {n: ae.role_of(n) for n in ("bow aim start", "bow aim end", "javelin moving fire")}
+    if named != {"bow aim start": "aim start", "bow aim end": "aim end", "javelin moving fire": "moving fire"}:
+        problems.append(f"suggested names read as {named}")
+    # (b) chariot crew
+    crew = {it["role"] for it in pre.shopping("BOW", "CHARIOT")}
+    if crew & {"walk", "run", "death"} or "fire" not in crew:
+        problems.append(f"crew list roles {sorted(crew)}")
+    folder = OUT / "polish_crew_clips"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for f in ("Sword And Shield Idle.fbx", "Sword And Shield Block Idle.fbx", "Bow Stand.fbx"):
+        (folder / f).write_bytes(b"")
+    rows = pre.checklist(folder, "BOW", ae.role_of, "CHARIOT")
+    got = {it["what"].split(" (")[0]: it["have"] for it in rows if it["role"] == "stand"}
+    want = {"standing on the chariot": ["Bow Stand.fbx"], "a standing idle": ["Sword And Shield Idle.fbx"],
+            "standing with the shield up": ["Sword And Shield Block Idle.fbx"]}
+    if got != want:
+        problems.append(f"crew ticks {got}")
+    miss_crew = pre.missing_roles("BOW", ["stand"], "CHARIOT")
+    if miss_crew != ["fire"]:
+        problems.append(f"crew missing {miss_crew}")
+    # (c) rider, and foot unchanged
+    miss_rider = pre.missing_roles("SWORD_SHIELD", ["stand"], "RIDER")
+    if miss_rider != ["walk", "run", "attack"]:
+        problems.append(f"rider missing {miss_rider}")
+    if pre.missing_roles("SWORD_SHIELD", ["stand"]) != pre.missing_roles("SWORD_SHIELD", ["stand"], "FOOT") \
+            or "death" not in pre.missing_roles("SWORD_SHIELD", ["stand"]):
+        problems.append("the foot list changed")
+    txt = pre.plain_list("BOW", body="RIDER")
+    if "(rider)" not in txt or "horsemen" not in txt or "no shooting" not in txt:
+        problems.append("the rider's plain list doesn't say what it is for")
+    notes.append(f"crew list {len(pre.shopping('BOW', 'CHARIOT'))} lines, ticks {sum(1 for v in got.values() if v)} of 3 "
+                 f"stand lines; crew misses {miss_crew}, rider misses {miss_rider}")
+    # (d) Make Animations from Folder, Who moves = Rider
+    if need(MIXAMO_CLIPS_DIR):
+        clips = OUT / "polish_rider_clips"
+        shutil.rmtree(clips, ignore_errors=True)
+        shutil.copytree(MIXAMO_CLIPS_DIR, clips)
+        p = fresh()
+        p.output_dir = str(OUT / "polish_rider_out")
+        shutil.rmtree(OUT / "polish_rider_out", ignore_errors=True)
+        p.batch_input_dir = str(clips)
+        p.clip_body = "RIDER"
+        ta = time.time()
+        r = bpy.ops.tw_bridge.make_animations(weapon="SWORD_SHIELD")
+        ta = time.time() - ta
+        cj = OUT / "polish_rider_out" / "anims" / "pharaoh" / "clips.json"
+        listed = json.loads(cj.read_text()).get("clips", []) if cj.exists() else []
+        summary = p.one_button_summary
+        first = summary.splitlines()[0] if summary else ""
+        if r != {"FINISHED"} or not listed or not all(c.get("seat") == "rider" for c in listed) \
+                or "(rider)" not in first or "horsemen" not in summary or ("Missing" in summary and "death" in summary.split("Missing", 1)[1].splitlines()[0]):
+            problems.append(f"Make Animations as Rider {r}: {len(listed)} clip(s), seats {[c.get('seat') for c in listed]}; "
+                            f"summary {summary[:400]!r}")
+        notes.append(f"Make Animations as Rider {ta:.1f}s: {len(listed)} seated clip(s); '{first[:70]}'")
+        p.clip_body = "FOOT"
+    else:
+        notes.append("MIXAMO_CLIPS_DIR not set: Make Animations as Rider not run")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

@@ -44,11 +44,15 @@ SWORD_PACK = "Sword And Shield Pack"
 GREAT_SWORD = "a two-handed pack, e.g. Mixamo's great sword clips (search \"great sword\")"
 
 
-def _item(role, what, names=(), example="", pack=SWORD_PACK, travel="either", needed=True):
+def _item(role, what, names=(), example="", pack=SWORD_PACK, travel="either", needed=True, words=()):
     """One line of a shopping list. names: exact Mixamo names (as the download's file name, any case); example: an
-    'e.g.' description when no exact name can be vouched for. travel: 'keep' (In Place off), 'in place' or 'either'."""
-    return {"role": role, "what": what, "names": tuple(names), "example": example, "pack": pack, "travel": travel,
-            "needed": needed}
+    'e.g.' description when no exact name can be vouched for. travel: 'keep' (In Place off), 'in place' or 'either'.
+    words (round 6, separate AI "polish"): a clip of the role ticks this line only with one of these in its name."""
+    it = {"role": role, "what": what, "names": tuple(names), "example": example, "pack": pack, "travel": travel,
+          "needed": needed}
+    if words:
+        it["words"] = tuple(words)
+    return it
 
 
 _CHARACTER = _item("character", "the character (your soldier's body)", names=("Y Bot",),
@@ -267,9 +271,114 @@ def _missile_list(kind):
     ]
 
 
-PRESETS["BOW"]["shopping"] = _missile_list("bow")
-PRESETS["JAVELIN_SHIELD"]["shopping"] = _missile_list("javelin")
-PRESETS["SLING"]["shopping"] = _missile_list("sling")
+# ---- Round 6 (separate AI, builder "polish", 8 Dec 2026): the clips round 5 taught the add-on to use (core/missile.py
+# NAME_ROLES) on the missile lists, and lists for Who moves = Chariot crew / Rider (shopping(key, body)).
+
+def _missile_extras(kind):
+    """'Nice to have' lines for fire while moving and the moves into and out of the shooting stance. Fire while moving
+    only for bows and javelins: CA's sling tables have no slot 1898 (hu1_basic_sling_and_shield, hu1_basic_sword_and_sling
+    read with phar_scan/unit_anim.Tables)."""
+    pack = BOW_PACK if kind == "bow" else THROW_PACK
+    what = {"bow": "the bow", "javelin": "the javelin", "sling": "the sling"}[kind]
+    out = []
+    if kind != "sling":
+        out.append(_item("moving fire", "shooting while walking (fire while moving)",
+                         example=f"e.g. a walking shoot or throw, forward; or name a clip with 'moving fire'. The unit "
+                                 "editor holds it in place (the game walks the legs)", pack=pack, travel="keep",
+                         needed=False))
+    out += [
+        _item("aim start", f"raising {what} from standing to the shooting stance",
+              example="e.g. a 'draw' or 'equip' clip from standing to aiming; put 'aim start' in its file name",
+              pack=pack, travel="in place", needed=False),
+        _item("aim end", f"lowering {what} from the shooting stance back to standing",
+              example="e.g. a 'disarm' or 'put away' clip; put 'aim end' in its file name", pack=pack,
+              travel="in place", needed=False),
+    ]
+    return out
+
+
+PRESETS["BOW"]["shopping"] = _missile_list("bow") + _missile_extras("bow")
+PRESETS["JAVELIN_SHIELD"]["shopping"] = _missile_list("javelin") + _missile_extras("javelin")
+PRESETS["SLING"]["shopping"] = _missile_list("sling") + _missile_extras("sling")
+
+# Who moves (core/crew_clip.BODIES): FOOT, CHARIOT, RIDER. The crew list follows phar_scan/unit_crew_anim.autofill (stand
+# clips named idle go to the idles, those named shield / block / guard to shield up); the rider list follows
+# phar_scan/unit_rider.AUTOFILL (stand, walk, run, charge, attack, jump attack; deaths stay CA's).
+BODIES = ("FOOT", "CHARIOT", "RIDER")
+BODY_LABEL = {"CHARIOT": " (chariot crewman)", "RIDER": " (rider)"}
+IDLE_WORDS = ("idle",)
+SHIELD_WORDS = ("shield up", "shield_up", "block", "guard", "brace", "cover", "defend")
+BODY_NOTES = {
+    "CHARIOT": "Chariot crew: the crewman stands on the chariot, so no walk, run or death is needed (CA's are kept). "
+               "Clips are written with the root pinned to the chariot.",
+    "RIDER": "Rider: the clips are written seated (hips in the saddle, legs in the stirrups); the unit editor puts each "
+             "on the horse's path, so walks and runs may be made forward or in place. Deaths stay CA's (he falls with "
+             "the horse).",
+}
+
+
+NEXT_STEP = {
+    "CHARIOT": "In the unit editor, copy one of CA's chariot units; in Chariot and crew set a crewman's Animations to "
+               "your clips folder and press Use my clips (only the crewman's own actions take them).",
+    "RIDER": "In the unit editor, copy one of CA's horsemen units; put your clips folder under Your clips and press Use "
+             "my clips: each clip is seated on the CA rider clip it replaces.",
+}
+
+
+def body_note(key: str, body: str) -> str:
+    """What the list is for, in plain words, when Who moves is not a foot soldier ('' for a foot soldier)."""
+    note = BODY_NOTES.get(body, "")
+    if body == "RIDER" and key in MISSILE_SOURCES:
+        note += " The unit editor's rider tables take no shooting clips yet: fire and aim clips are left out there."
+    return note
+
+
+def _first(key, role):
+    return next((dict(i) for i in get(key)["shopping"] if i["role"] == role), None)
+
+
+def _crew_list(key):
+    stand = _first(key, "stand") or _item("stand", "standing", example="e.g. any standing idle", travel="in place")
+    out = [_CHARACTER, dict(stand, what="standing on the chariot", travel="in place", needed=True),
+           _item("stand", "a standing idle (the game picks idles at random)",
+                 example="e.g. any standing idle with 'idle' in its file name", pack=stand["pack"], travel="in place",
+                 needed=False, words=IDLE_WORDS),
+           _item("stand", "standing with the shield up (shield bearer)",
+                 names=("sword and shield block idle",), example="any guard stance with 'block' or 'shield up' in its "
+                 "file name", travel="in place", needed=False, words=SHIELD_WORDS)]
+    if key in MISSILE_SOURCES:
+        fire = _first(key, "fire")
+        out.append(dict(fire, what=fire["what"] + "; turned by the unit editor to each of CA's four directions",
+                        travel="in place", needed=True))
+    else:
+        att = _first(key, "attack") or _item("attack", "an attack", example="e.g. a thrust or slash")
+        out.append(dict(att, what="an attack (only the spearman crewman attacks from the chariot)", travel="in place",
+                        needed=False))
+    return out
+
+
+def _rider_list(key):
+    out = [_CHARACTER]
+    for role, what, needed in (("stand", "standing (sitting in the saddle)", True), ("walk", "walking", True),
+                               ("run", "running (for the canter and gallop)", True),
+                               ("attack", "an attack from the saddle", True)):
+        it = _first(key, role) or _item(role, what, example=f"e.g. a {role} clip")
+        out.append(dict(it, what=what, travel="either", needed=needed, example="" if it["names"] else it["example"]))
+    out.append(_item("charge", "charging", example="e.g. a run with the weapon forward, or name a clip with 'charge'",
+                     pack="any", travel="either", needed=False))
+    out.append(_item("jump attack", "a charge attack (the horse leaps)",
+                     example="e.g. a jumping or lunging attack", pack=GREAT_SWORD if key.startswith("TWO_") else SWORD_PACK,
+                     travel="either", needed=False))
+    return out
+
+
+def shopping(key: str, body: str = "FOOT") -> list:
+    """The shopping list for a weapon type and Who moves (FOOT, CHARIOT or RIDER)."""
+    if body == "CHARIOT":
+        return _crew_list(key)
+    if body == "RIDER":
+        return _rider_list(key)
+    return list(get(key)["shopping"])
 
 DEFAULT = "SWORD_SHIELD"
 
@@ -325,15 +434,22 @@ def folder_clips(folder) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in CLIP_EXTS)
 
 
-def checklist(folder, key: str, role_of=None) -> list[dict]:
+def checklist(folder, key: str, role_of=None, body: str = "FOOT") -> list[dict]:
     """The shopping list with what's already in the clips folder ticked: by the exact Mixamo name, else by any clip of
     that role not used by an earlier line (role_of(name) -> role: anim_export.role_of, with this preset's words). Each
-    row: the shopping item plus 'have' (file names that tick it)."""
+    row: the shopping item plus 'have' (file names that tick it). body (round 6, separate AI "polish"): Who moves,
+    for the chariot crew's and the rider's lists; a line with 'words' ticks only clips named with one of them, and
+    those lines are ticked first (shield up before idle, as the unit editor's crew autofill sorts them)."""
     files = folder_clips(folder)
     have_keys = {clip_key(f.name): f.name for f in files}
     used: set[str] = set()
-    rows = []
-    for it in get(key)["shopping"]:
+    idles: set[str] = set()
+    items = shopping(key, body)
+    order = [i for i in reversed(range(len(items))) if items[i].get("words")] + \
+            [i for i in range(len(items)) if not items[i].get("words")]
+    ticks = {}
+    for i in order:
+        it = items[i]
         got = []
         for n in it["names"]:
             k = clip_key(n)
@@ -342,17 +458,23 @@ def checklist(folder, key: str, role_of=None) -> list[dict]:
             # a character file: any 'bot', 'character' or skinned download the batch reports as the character
             got = [f.name for f in files if re.search(r"\b(bot|character|t-?pose)\b", clip_key(f.name))]
         if not got and role_of is not None and it["role"] != "character":   # renamed or other clips of that role
-            got = [f.name for f in files if role_of(f.stem) == it["role"] and f.name not in used]
+            of_role = [f.name for f in files if role_of(f.stem) == it["role"]
+                       and (not it.get("words") or any(w in clip_key(f.name) for w in it["words"]))]
+            got = [f for f in of_role if f not in used]
+            if not got and body == "CHARIOT" and it["role"] == "stand" and not it.get("words"):
+                got = [f for f in of_role if f in idles]   # the editor stands the crewman on his idles then
         used.update(got)
-        rows.append(dict(it, have=sorted(set(got))))
-    return rows
+        if it.get("words") == IDLE_WORDS:
+            idles.update(got)
+        ticks[i] = sorted(set(got))
+    return [dict(it, have=ticks[i]) for i, it in enumerate(items)]
 
 
-def missing_roles(key: str, roles_found) -> list[str]:
-    """Needed shopping-list roles (not the character) that none of the written clips has."""
+def missing_roles(key: str, roles_found, body: str = "FOOT") -> list[str]:
+    """Needed shopping-list roles (not the character) that none of the written clips has (body: Who moves)."""
     found = set(roles_found)
     need = []
-    for it in get(key)["shopping"]:
+    for it in shopping(key, body):
         if it["needed"] and it["role"] != "character" and it["role"] not in found and it["role"] not in need:
             need.append(it["role"])
     return need
@@ -379,13 +501,15 @@ def guess_from_names(names) -> tuple[list[str], str]:
     return [], "the clip names don't say"
 
 
-def plain_list(key: str, rows=None) -> str:
-    """The shopping list as plain text (for the Text Editor and the README)."""
+def plain_list(key: str, rows=None, body: str = "FOOT") -> str:
+    """The shopping list as plain text (for the Text Editor and the README). body: Who moves (round 6, "polish")."""
     p = get(key)
-    lines = [f"Mixamo shopping list: {p['label']}", "", p["note"], "", "Download settings on Mixamo:"]
+    who = BODY_LABEL.get(body, "")
+    lines = [f"Mixamo shopping list: {p['label']}{who}", "", p["note"]] + ([body_note(key, body)] if body in BODY_NOTES else [])
+    lines += ["", "Download settings on Mixamo:"]
     lines += [f"  {s}: {v}  ({why})" for s, v, why in DOWNLOAD_SETTINGS]
     lines += ["", "Clips:"]
-    for it in rows if rows is not None else [dict(i, have=[]) for i in p["shopping"]]:
+    for it in rows if rows is not None else [dict(i, have=[]) for i in shopping(key, body)]:
         tick = "[x]" if it.get("have") else "[ ]"
         names = ", ".join(f'"{n}"' for n in it["names"]) if it["names"] else it["example"]
         if it["names"] and it["example"]:
@@ -395,6 +519,9 @@ def plain_list(key: str, rows=None) -> str:
         lines.append(f"  {tick} {it['what']}{opt}: {names}; pack: {it['pack']}{travel}"
                      + (f"  -> {', '.join(it['have'])}" if it.get("have") else ""))
     c = p["copy_from"]
+    if body in NEXT_STEP:   # round 6 (separate AI, "polish")
+        lines += ["", NEXT_STEP[body]]
+        return "\n".join(lines)
     lines += ["", f"In the unit editor, copy {c['name']} ({c['unit']}): its animation table {c['table']} holds this "
                   "weapon in the actions your clips don't replace."]
     return "\n".join(lines)

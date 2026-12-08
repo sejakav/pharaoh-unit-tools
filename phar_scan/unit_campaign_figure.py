@@ -32,6 +32,7 @@ import struct
 import hero_creator as hero
 import unit_creator as uc
 import general_art   # ArtSetCopies: one art set copy per (art set, unit), shared with D8 P3 (merge, separate AI "general2")
+import general_elder   # round 6 (separate AI "polish"): old generals' looks wear the elder model when one is given
 
 JUNC = 'equipped_ancillaries_to_commanded_unit_junctions'
 SETS = 'campaign_character_art_sets'
@@ -214,10 +215,12 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
         return
     art_copies = copies   # the shared general_art.ArtSetCopies (merge with general2)
     copies, uni_map, notes, anim_sets = {}, {}, [], {}
+    elder = {'variant': general_elder.built(all_rows, key), 'looks': 0}   # round 6 (separate AI "polish")
     for r in led:
         old = r.get('art_set') or ''
         if old not in copies:
-            copies[old] = _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets)
+            copies[old] = _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets,
+                                    elder)
         if copies[old]:
             r['art_set'] = copies[old]
         if r.get('equipped_mount_type'):
@@ -228,7 +231,8 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
         return
     notes.append(f"Campaign map figure: the general wears the own model on the map ({len(led)} equipment combinations, "
                  f"{len(made)} art set{'s' if len(made) != 1 else ''} copied: {', '.join(made)}; "
-                 f"{len(uni_map)} map uniform{'s' if len(uni_map) != 1 else ''} -> {gen_variant})")
+                 f"{len(uni_map)} map uniform{'s' if len(uni_map) != 1 else ''} -> {gen_variant}"
+                 + (f", the elder ones -> {elder['variant']}" if elder['variant'] and elder['looks'] else '') + ")")
     for name, n in sorted(anim_sets.items()):
         skel, what = set_skeleton(files, name)
         notes.append(f"map animations: CA's set {name} ({what}) for {n} look{'s' if n != 1 else ''}")
@@ -236,13 +240,26 @@ def _one_unit(gdb, files, u, key, all_rows, ch_over, logs, warns, copies, unif, 
             warns.append(f"{key}: on the campaign map the general moves with {name}"
                          f"{' on ' + skel if skel else ''}, made for the legendary lords' bigger skeleton; your model "
                          "is made on the normal one and may look stretched there. Copy a generic general instead.")
-    notes.append("Old generals look like young ones on the map (your model has no elder version); "
-                 + ("portraits and cards: the unit's (D8 P3). " if general_art.wanted(u) else "portraits stay CA's. ")
+    # round 6 (separate AI "polish"): what old generals wear, in plain words
+    if elder['variant'] and elder['looks']:
+        age = (f"old generals ({elder['looks']} elder look{'s' if elder['looks'] != 1 else ''}) wear your elder model "
+               f"({elder['variant']}); ")
+    elif elder['variant']:
+        age = "CA's looks for this general have no elder figure, so your elder model is not used; "
+        warns.append(f"{key}: the elder model is not used: none of the general's campaign looks is an old one")
+    elif elder['looks']:
+        age = (f"old generals ({elder['looks']} elder look{'s' if elder['looks'] != 1 else ''}) wear the same model as "
+               "young ones (to dress them older, give an elder model folder under 'Also on the campaign map'); ")
+    else:
+        age = "every look wears the same model; "
+    notes.append(age[0].upper() + age[1:]
+                 + ("portraits and cards: the unit's (D8 P3), the same at every age. " if general_art.wanted(u)
+                    else "portraits stay CA's. ")
                  + "Not yet seen in game.")
     _note_to(logs, key, notes)
 
 
-def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets):
+def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_unif, uni_map, anim_sets, elder=None):
     """New art set id for the unit's copy of CA's art set `old`, with its arts, uniforms and campaign rows; None when
     CA's set gives nothing to dress (a warning says why). The copy itself (set row, looks under fresh ids, campaign
     rows) comes from the shared general_art.ArtSetCopies (merge with general2): if the portrait and card tick made it
@@ -262,12 +279,16 @@ def _copy_set(key, old, gen_variant, all_rows, warns, art_copies, unif, used_uni
         elif ca_u not in unif:
             warns.append(f"{key}: CA's map uniform {ca_u} is not in agent_uniforms; that look stays CA's")
         else:
+            old_look = general_elder.is_elder(r, unif[ca_u])   # round 6 (separate AI "polish"): CA's elder look
+            if elder is not None and old_look:
+                elder['looks'] += 1
+            wear = (elder or {}).get('variant') if old_look and (elder or {}).get('variant') else gen_variant
             if ca_u not in uni_map:
                 uni_map[ca_u] = _fresh(f'{key}_map_{len(uni_map) + 1}', used_unif)
-                ur = dict(unif[ca_u], uniform_name=uni_map[ca_u], filename=gen_variant)
+                ur = dict(unif[ca_u], uniform_name=uni_map[ca_u], filename=wear)
                 for f in ('battle_filename', 'campaign_porthole_filename'):
                     if ur.get(f) not in EMPTY:
-                        ur[f] = gen_variant
+                        ur[f] = wear
                 all_rows[UNIF].append(ur)
             row['uniform'] = uni_map[ca_u]
         if r.get('land_animation') not in EMPTY:

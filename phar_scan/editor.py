@@ -27,6 +27,7 @@ import unit_campaign_figure as ucfig   # D9 P0 the general's campaign-map figure
 import unit_crew_anim as ucrew   # D10 P1 chariot crew's own animations (separate AI, builder "chariot2")
 import general_anim as ganim, general_art as gart   # the general's own clips; his campaign portrait and card (separate AI, builder general2, D8)
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
+import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1568,6 +1569,7 @@ class Data:
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
+                        art_files.update(gelder.build(self.gdb, self.files, u, rows, mod, warns, log))   # elder model (separate AI "polish")
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
                     art_files.update(uhorse.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # your own horses (separate AI "horse", D10 P3)

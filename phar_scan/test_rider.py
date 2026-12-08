@@ -267,8 +267,70 @@ def t_table():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def t_polish():
+    """Round 6 (separate AI, builder "polish"): the build notes name rider slots in plain words, and the "blow guessed
+    far from CA's" check scales a seated clip's blow by its stretch (a clip three times CA's length whose blow sits
+    where CA's does once stretched gives no warning; the same clip unseated does)."""
+    import unit_checks
+    if not (have(unit_anim.TABLES, CA_WALK, CA_JUMP) and os.path.isfile(os.path.join(OWN, 'clips.json'))):
+        print('[SKIP] polish: CA\'s animation tables / rider clips or own clips not on this machine')
+        return
+    tabs = unit_anim.Tables(Disk())
+    ca_row = next(r for r in tabs.frg(RIDER_TABLE)['rows'] if r['slot'] == 2152)
+    ca_hits = unit_checks._blows(Disk(), ca_row)
+    if not ca_hits:
+        print('[SKIP] polish: CA\'s jumping attack timing file is not in the samples')
+        return
+    tmp = tempfile.mkdtemp(prefix='rider_polish_')
+    try:
+        src = open(os.path.join(OWN, 'sword_and_shield_attack.anim'), 'rb').read()
+        ca_secs = unit_anim.anim_head(Disk().read(ca_row['anim']))[2]
+        made = 3.0 * ca_secs
+        open(os.path.join(tmp, 'long_attack.anim'), 'wb').write(unit_anim.retimed(src, made))
+        shutil.copy(os.path.join(OWN, 'sword_and_shield_walk.anim'), tmp)
+        walk = next(c for c in json.load(open(os.path.join(OWN, 'clips.json')))['clips'] if c['file'] == 'sword_and_shield_walk.anim')
+        made = unit_anim.anim_head(open(os.path.join(tmp, 'long_attack.anim'), 'rb').read())[2]
+        clip = {'file': 'long_attack.anim', 'name': 'long_attack', 'seconds': round(made, 3), 'frames': int(round(made * 20)) + 1,
+                'speed': 0.0, 'direction': '', 'role': 'attack', 'impact': round(ca_hits[0] * made / ca_secs, 3),
+                'impact_how': 'guessed'}
+        json.dump({'format': 'x', 'skeleton': 'humanoid01', 'fps': 20, 'clips': [clip, walk]},
+                  open(os.path.join(tmp, 'clips.json'), 'w'))
+        u = {'key': KEY + '_p', 'clone_from': 'src_unit', 'name': 'Sun riders',
+             'anim': {'clips': tmp, 'slots': {'2152': {'own': 'long_attack.anim'}, '2001': {'own': 'sword_and_shield_walk.anim'}}}}
+        rows = {'land_units': [{'key': KEY + '_p', 'man_animation': RIDER_TABLE}]}
+        log = {}
+        ur.SEATED.clear()
+        _entry, _frgs, own = unit_anim.build(G(), Disk(), tabs, u, rows, log)
+        notes = ' | '.join(log.get('notes', []))
+        check('polish: build notes name rider slots in plain words, not CA\'s file names',
+              "rider walk (with the horse's walk): your sword_and_shield_walk" in notes
+              and 'rider jumping attack' in notes and 'sps rider1' not in notes and 'lancer rider1' not in notes
+              and 'in the rider walk action seated on CA\'s clip (hu1_hr1_sps_rider1_walk_01' in notes, notes[:700])
+
+        class GD:
+            def table(self, t):
+                return {'rows': {'main_units': [{'unit': 'src_unit', 'land_unit': 'src_land'}],
+                                 'land_units': [{'key': 'src_land', 'man_animation': RIDER_TABLE}]}.get(t, [])}
+
+            def keys_of(self, t, c):
+                return set()
+        row = next(r for r in unit_anim.read_frg(unit_anim.GENERATED[KEY + '_p'])['rows'] if r['slot'] == 2152)
+        scale = unit_checks.seated_scale(clip, row, own.get(row['anim']))
+        seated = unit_checks.anim_warnings(GD(), Disk(), tabs, u, own)
+        ur.SEATED.clear()   # the same clip, as if it had not been seated: the unscaled blow is far from CA's
+        unseated = unit_checks.anim_warnings(GD(), Disk(), tabs, u, own)
+        check('polish: a seated clip\'s guessed blow is scaled by its stretch before comparing with CA\'s',
+              abs(scale - ca_secs / made) < 0.02 and not [w for w in seated if 'was guessed at' in w]
+              and [w for w in unseated if 'was guessed at' in w],
+              f'scale {scale:.3f} (want {ca_secs / made:.3f}); seated {seated}; unseated {unseated}')
+        check('polish: a clip that was not seated is not scaled', unit_checks.seated_scale(clip, row, own.get(row['anim'])) == 1.0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        ur.SEATED.clear()
+
+
 if __name__ == '__main__':
-    for t in (t_p2a, t_card_pose, t_seat, t_table):
+    for t in (t_p2a, t_card_pose, t_seat, t_table, t_polish):   # t_polish: round 6 (separate AI "polish")
         t()
     print(f'{sum(RESULTS)} of {len(RESULTS)} passed')
     sys.exit(0 if all(RESULTS) else 1)
