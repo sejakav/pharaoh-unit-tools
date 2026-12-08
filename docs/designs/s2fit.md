@@ -74,3 +74,20 @@ standing, walking, fighting; the map figure on a lord's map set.
 Untested in game. Whether the game numbers bones by the model's skeleton or the table's (the fitted copy is right
 either way); capes pivot at s2's cape bones (s2's segments are shorter, so a cape swings from higher up); the user's
 cape motion keys only cape_*_0/_1, as CA's.
+
+## 6. Build notes (same builder, after the code)
+
+Built as planned, editor only (no add-on change, so no kit check 46; the kit was not run). `phar_scan/s2fit.py`;
+hooks: `hero_creator.apply(..., files=None, art_files=None)` now returns files (editor.py passes both and adds them),
+`general_mounted.apply`, `unit_campaign_figure.apply_all(..., art_files=None)` (editor.py passes it; map uniforms are
+keyed by (CA uniform, variant) only when a look wears a twin), `general_anim._skeleton_warning` (now a note and the
+clip fix). editor.html: one hint. Two corrections to sections 2-3 found while testing:
+- **What fix_clip changes** is the bones whose *local* translation differs on s2 (a child whose parent moved but which
+  keeps its own offset is left alone): on the real skeletons that is exactly the 9 bones named above; an add-on clip
+  gets those 9; CA's clips (no cloth translations) are left unchanged.
+- The "body bone elsewhere" refusal only counts bones the model uses; a fitted copy is also made for a model that only
+  uses skirt_front_0/1/2 (same numbers on s2, other rest), so the header names s2 whatever way the game binds bones.
+Tests: `test_s2fit.py` 76 checks (real-file part: bone lists, body rest equal to 4.6e-9 m, 12 moved bones, 97 inverse
+binds, the 32 s2 tables play only humanoid01/humanoid01s clips (21,882 rows besides the skeleton slot), the 25 s2 map
+sets play humanoid01 clips, the real Hittite general look keeps every CA part, an add-on clip gets the 9 bones, CA
+clips none). Every other phar_scan test unchanged and passing; test_general2's page check now expects the note.

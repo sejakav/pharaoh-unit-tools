@@ -74,7 +74,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   unit's key (`land_units_officers` `<key>`, `battle_personalities` and `variants` `<key>_general`, at CA's general
   scale) and the bodyguards keep the copied unit's look; nothing of CA's changes. Older specs without the choice
   build as before (bodyguards). Generals on chariots or horses are refused for now; a legendary lord's bigger
-  skeleton (humanoid01s2) gives a warning. Files: `hero_creator.py`; `py test_hero.py` tests it with fakes.
+  skeleton (humanoid01s2) gives a warning (round 9: a fitted copy of the model instead, see "the general's bigger
+  skeleton" below). Files: `hero_creator.py`; `py test_hero.py` tests it with fakes.
   A general whose card has no portrait (`ui/units/portholes/<card>.png`, which all 62 of the game's general cards
   have) gets a warning, and the notes give CA's portrait sizes for the copied general's card.
 - **One hero figure** (D8 P2, experimental): a general's unit can tick "The general alone, without bodyguards
@@ -113,6 +114,28 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   figure (`uniform`) stays CA's unless *Also on the campaign map* is ticked too. The build notes say what CA's rows held (to confirm on your PC). Spec:
   `"portrait": {"campaign": true}`. Files: `general_art.py`. `py test_general2.py` tests both with fakes. Design:
   `docs/designs/general2.md`. Not yet seen in game.
+
+## Unit editor: the general's bigger skeleton (added by a separate AI, builder "s2fit", round 9)
+
+- Every chariot general and every legendary lord moves on **humanoid01s2** (97 bones), not the soldiers'
+  humanoid01s (75). Measured on CA's files: its body is exactly the soldiers' (every body bone's rest pose agrees);
+  only the cape and the front of the kilt have more, shorter bones, and from bone 68 on the numbers differ. CA's own
+  tables and map sets for it play ordinary humanoid01 clips.
+- So nothing is asked of you: when the general who wears your model (section 7, *Who wears it*) moves on humanoid01s2,
+  the build gives his look a **copy of your model fitted to it**: each vertex keeps its bones by name, renumbered into
+  humanoid01s2's order, with humanoid01s2 in the model's header (`<model>_s2.rigid_model_v2` / `.wsmodel` next to
+  yours, same materials and textures; the far-away stand-in too). A model that uses only body bones is worn as it is
+  (as CA's own chariot generals wear soldier models); the build note says which. Before, this was a "may look
+  stretched" warning.
+- On the campaign map (*Also on the campaign map*), a look whose CA map set is on humanoid01s2 wears a fitted twin
+  (`<variant>_s2`); a fitted general on a soldier map set wears the model as made (`<variant>_hu1s`).
+- The general's own clips (*Animations for: the general*) on a humanoid01s2 table play as CA's do; the copies of
+  your clips in his table get humanoid01s2's own lengths on the 9 cape and kilt-flap bones (CA's clips leave those to
+  the skeleton; the add-on's write every bone).
+- If the game's skeleton files can't be read, the old warning comes back with the reason. Files: `s2fit.py` (hooks in
+  `hero_creator.py`, `general_mounted.py`, `unit_campaign_figure.py`, `general_anim.py`); `py test_s2fit.py` (fakes,
+  plus checks on CA's real files when `TW_CA_REAL2` or /home/claude/ca_real2 has them). Design and measurements:
+  `docs/designs/s2fit.md`. Not yet seen in game.
 
 ## Unit editor: chariots (added by a separate AI, builder "chariot", roadmap D10 parts M0 and P0)
 
