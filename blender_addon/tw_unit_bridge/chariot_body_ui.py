@@ -9,6 +9,7 @@ import bpy
 from bpy.props import StringProperty
 
 from .core import chariot_body, chariot_tex, chariot_wreck, gltf_exporter
+from . import chariot_breakup_ui   # round 9 (separate AI, breakup): your chariot's break-up
 
 
 class TWBRIDGE_OT_import_ca_chariot(bpy.types.Operator):
@@ -124,6 +125,8 @@ def draw(layout):
     if rig is not None and chariot_tex.ROOT_PROP in rig:
         row.prop(rig, f'["{chariot_tex.ROOT_PROP}"]', text="My own textures")
     row.operator("tw_bridge.export_chariot_wreck", icon="MOD_EXPLODE")
+    chariot_breakup_ui.draw(box)   # round 9 (separate AI, breakup): Break-up Pieces, Export Break-up
 
 
-CLASSES = (TWBRIDGE_OT_import_ca_chariot, TWBRIDGE_OT_export_chariot_body, TWBRIDGE_OT_export_chariot_wreck)
+CLASSES = (TWBRIDGE_OT_import_ca_chariot, TWBRIDGE_OT_export_chariot_body, TWBRIDGE_OT_export_chariot_wreck,
+           *chariot_breakup_ui.CLASSES)   # round 9 (separate AI, breakup)

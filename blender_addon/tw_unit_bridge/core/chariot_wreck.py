@@ -37,6 +37,7 @@ STATIC_DTYPE = np.dtype([("pos", "<f2", 4), ("uv", "<f2", 2), ("uv2", "<f2", 2),
                          ("tangent", "u1", 4), ("bitangent", "u1", 4), ("rgba", "u1", 4)])
 WRITABLE = (rmv2.VERTEX_STATIC,)
 HEADER = "building"            # CA's wreck header skeleton (48 of 49)
+BREAKUP_SHIFT = (0.0, 0.0, 0.6)   # round 9 (separate AI, breakup): CA's break-up/wreck frame vs the live chariot (game)
 
 
 class WreckError(ValueError):
@@ -127,8 +128,11 @@ def _body_textures(out_dir: Path, stem: str) -> dict | None:
         return None
 
 
-def export_wreck(context, rig, out_dir, stem: str, objects=None) -> dict:
-    """Your chariot meshes as posed now -> out_dir/<stem>_destroyed.rigid_model_v2 + <stem>_destroyed.json."""
+def export_wreck(context, rig, out_dir, stem: str, objects=None, shift=None) -> dict:
+    """Your chariot meshes as posed now -> out_dir/<stem>_destroyed.rigid_model_v2 + <stem>_destroyed.json.
+    shift (round 9, separate AI "breakup"): game-axes offset added to every level's pivot (and box); None = the
+    measured 0.6 m forward: CA's wreck is its break-up's last frame, which starts 0.6 m ahead of the live chariot
+    (core/chariot_breakup.py), so the posed chariot lands where it stood. Export Break-up's wreck passes (0, 0, 0)."""
     from . import chariot_body as cb   # (chariot_body imports this module's template() lazily too)
     info = cb.rig_info(rig)
     tpl = info.get("wreck_template") or measured(info)
@@ -156,6 +160,7 @@ def export_wreck(context, rig, out_dir, stem: str, objects=None) -> dict:
             slots = used_slots(o)
             bases.append((o, b, slots, part_names(o, slots)))
         first = max(tpl["lods"][0].get("triangles") or 1, 1)
+        sh = np.asarray(BREAKUP_SHIFT if shift is None else shift, np.float32)   # round 9 (separate AI, breakup)
         model = rmv2.Model(version=7, skeleton=tpl["skeleton"], skeleton_raw=_unb64(tpl["skeleton_raw"]) or None)
         for li, L in enumerate(tpl["lods"]):
             share = min(1.0, (L.get("triangles") or first) / first)
@@ -181,7 +186,8 @@ def export_wreck(context, rig, out_dir, stem: str, objects=None) -> dict:
                 tp = tpl["parts"][min(ci, len(tpl["parts"]) - 1)]
                 part.raw_vertices = to_static(part.vertices, pivot).tobytes()
                 part.vertex_count, part.vertices = len(part.vertices), None
-                part.material = _material(tp, pname, pivot)
+                part.material = _material(tp, pname, pivot + sh)
+                part.bbox = tuple(float(a) for a in np.asarray(part.bbox) + np.concatenate([sh, sh]))   # round 9
                 part.material_type, part.flags = tp["material_type"], tp["flags"]
                 part.shader_name, part.shader_unknown, part.shader_zero = (
                     _unb64(tp["shader"]), _unb64(tp["shader_unknown"]), _unb64(tp["shader_zero"]))
@@ -204,6 +210,7 @@ def export_wreck(context, rig, out_dir, stem: str, objects=None) -> dict:
         path.write_bytes(data)
         summary = {"made_by": "Total War Unit Bridge, chariot wreck (separate AI)", "model": path.name,
                    "format": "measured" if tpl.get("measured") else "ca", "ca_wreck": info.get("wreck_ca_path", ""),
+                   "shift": [float(a) for a in sh],   # round 9 (separate AI, breakup)
                    "skeleton": model.skeleton, "vertex_type": rmv2.VERTEX_STATIC,
                    "lods": [{"distance": l.distance, "triangles": t} for l, t in zip(model.lods, lod_tris)],
                    "parts": [{"name": p.material.name, "material_type": p.material_type,

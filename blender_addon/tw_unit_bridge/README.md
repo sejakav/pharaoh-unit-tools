@@ -461,9 +461,33 @@ stay the default.
   and textures (yours with My own textures on: run Export Chariot Body first). When "Copy chariot for Blender" copied
   CA's wreck, its header and detail levels are copied too (`core/chariot_wreck.py`). The unit editor uses your wreck
   only if CA's wreck of that chariot is the same kind of model; otherwise CA's stays.
-- The break-up (the pieces flying when the chariot dies) stays CA's; a plan for your own is in the design.
+- The break-up (the pieces flying when the chariot dies): see the next section (round 9).
 - Check 42 tests both on a made-up chariot; with `CA_REAL_DIR` also on every real chariot there, comparing the wreck
   with CA's own wreck where one was copied.
+
+### Your chariot's break-up (added by a separate AI, builder "breakup", round 9)
+
+Design and measurements: docs/designs/breakup.md. Untested in game. CA's break-up stays the default. When a chariot is
+destroyed the game flies a separate model apart with a clip (CA's `<model>_destruct`), then leaves the wreck. Two
+buttons in the "Your chariot body" box (`core/chariot_breakup.py`):
+
+- **Break-up Pieces**: cuts your chariot (as it is now, at rest) into the pieces CA's chariot flies apart into: each
+  face goes to the CA piece whose surface is nearest; a loose part that is mostly one CA piece stays whole. One object
+  per piece in the collection "Your break-up", with the number of CA's piece in its custom property `tw_breakup_bone`
+  (-1 keeps a piece where it is). The pieces are keyed to fly as CA's do: play the timeline from frame 1. You may edit
+  their faces, separate or join pieces, or change a piece's number.
+- **Export Break-up**: writes `<name>_destruct.rigid_model_v2` (+ a `_destruct.json`) next to the body, in the format
+  of CA's break-up (no bones, one static part per piece whose matrix index is its piece in CA's clip, CA's detail level),
+  flying with CA's own clip, and wearing the body's textures (yours with My own textures). If you have not cut pieces,
+  it cuts them first (kept, hidden), so after Export Chariot Body one click gives your chariot a break-up. It also
+  writes the wreck **where your pieces land** (CA's wrecks are made that way), unless Export Wreck already wrote one.
+- Needs CA's break-up copied with the chariot (the unit editor's Copy chariot for Blender does it): import the chariot
+  from that chariot.json. 13 of CA's chariots have an empty break-up clip (nothing flies): refused in plain words.
+- Measured on CA's 49 break-ups: the break-up and the wreck sit 0.6 m further forward than the chariot model itself.
+  Export Break-up writes the same; Export Wreck now adds the 0.6 m too, so the wreck lies where the chariot stood.
+- The unit editor uses your break-up only if it was cut by the break-up of the unit's own chariot and every piece is
+  one CA's clip flies; otherwise CA's pieces fly, with a warning. Check 48 tests it on a made-up chariot; with
+  `CA_REAL_DIR` also on every real chariot there (frame 0 on CA's chariot, the landing wreck against CA's wreck).
 
 ## Your own horse (added by a separate AI, builder "horse", roadmap D10 P3)
 

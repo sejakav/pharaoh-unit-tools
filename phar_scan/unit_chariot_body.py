@@ -31,6 +31,7 @@ import struct
 
 import unit_creator as uc
 import unit_chariot as uchar
+import unit_chariot_breakup as ucbu   # round 9 (separate AI, breakup): your break-up
 import unit_chariot_wreck as ucw   # round 8 (separate AI, chariottex): your textures and wreck; wreck/break-up copies
 from assets import norm
 
@@ -335,6 +336,12 @@ def apply(gdb, files, u, rows, mod, log, warns):
     wreck_fit, wreck_notes = (None, [])
     if wdata is not None:
         wreck_fit, wreck_notes = ucw.wreck_fits(key, files, ca, ucw.point_textures(key, wdata, tex_names, base, 'wreck'))
+    # round 9 (separate AI, breakup): your break-up, used only if its pieces fit CA's break-up of this engine
+    bman, bdata = ucbu.read_breakup(key, folder)
+    bu_fit, bu_ca, bu_notes = None, None, []
+    if bdata is not None:
+        bu_fit, bu_ca, bu_notes = ucbu.fits(key, files, ca, ucw.point_textures(key, bdata, tex_names, base, 'break-up'),
+                                            bman)
     out = {ours: data, f'{base}/tech/{key}.anim': files.read(ca['tech'])}
     if ca['tech_bitm']:
         out[f'{base}/tech/{key}.bone_inv_trans_mats'] = files.read(ca['tech_bitm'])
@@ -370,9 +377,10 @@ def apply(gdb, files, u, rows, mod, log, warns):
         elif v == ca_dir + '/tech':
             eng[col] = f'{base}/tech'
     wreck_ours = ucw.apply_wreck(key, files, ca, wreck_fit, base, eng, out) if wreck_fit is not None else None
+    bu_ours = ucbu.apply_breakup(key, files, bu_ca, bu_fit, base, eng, out) if bu_fit is not None else None   # round 9
     rows.setdefault('battlefield_engines', []).append(eng)
     land['engine'] = key
-    for n in notes + tex_notes + ([] if wreck_fit is not None else wreck_notes):
+    for n in notes + tex_notes + ([] if wreck_fit is not None else wreck_notes) + ([] if bu_fit is not None else bu_notes):
         warns.append(f'{key}: {n}')
     wreck = "CA's wreck" + (f" ({ca['wreck'].rsplit('/', 1)[-1]})" if ca['wreck'] else '')
     if wreck_ours:
@@ -382,5 +390,8 @@ def apply(gdb, files, u, rows, mod, log, warns):
         f"Chariot body: your {man.get('model') or 'model'} on CA's {ca['engine']} skeleton ({ca['bone_count']} bones), "
         f"as {key} (engine, model rows and files under {base}); "
         + (f"your textures ({len(tex_out)} files); " if tex_out else "CA's textures; ")
-        + f"it breaks up as CA's does and leaves {wreck}; the horses, beam ({beam}) and crew places stay CA's")
+        + (f"it breaks up into your {bu_ca['pieces']} pieces ({bu_ours.rsplit('/', 1)[-1]}, flying with CA's clip"
+           + ('; ' + '; '.join(bu_notes) if bu_notes else '') + ") "
+           if bu_ours else "it breaks up as CA's does ")   # round 9 (separate AI, breakup)
+        + f"and leaves {wreck}; the horses, beam ({beam}) and crew places stay CA's")
     return out
