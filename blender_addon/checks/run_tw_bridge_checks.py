@@ -3092,6 +3092,9 @@ def c_horse_rig(name):
     except ValueError as exc:
         if "Add Rig from Skeleton File" not in str(exc):
             problems.append(f"nosuch01: {exc}")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
 
 # ----------------------------------------------------------------------------- check 39 (added by a separate AI, polish)
 @check("39 shopping lists for missile transitions, chariot crews and riders")
