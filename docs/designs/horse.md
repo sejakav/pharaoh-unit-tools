@@ -115,3 +115,20 @@ P0: M (editor S-M, add-on S). Risks and open questions:
    its own stand-in; whether that looks right far away is untested.
 5. A horse model much bigger or smaller than CA's will stretch on CA's clips (bones are where CA's horse has them);
    P0 leaves fitting to the user (Import CA Model shows the shape to match).
+
+## Build notes (same builder, after the code)
+- **Editor (phar_scan/unit_horse.py), as designed.** `add_to` puts the Horses facts under the page's horse read-out
+  (`/api/chariot`); `check_folder` (`GET /api/horse/check`), `apply` (one hook after unit_chariot.apply in the build)
+  and `copy_for_blender` (`POST /api/horse/parts`, default folder out\ca_parts\<unit>_horse). The horse's materials
+  use the same CA weighted templates as unit_art (horse materials have their own names but the same shader family;
+  untested in game). phar_scan/test_horse.py: 32 checks with fakes (cavalry, chariot, rider + horse together, own
+  stand-in, refusals, Copy CA's horse, rows written with the schema's mounts v10 / variants v6).
+- **Found while wiring the page:** editor.html's spec() never sent `crew` / `crew_anim` (D10 P0/P1) to the editor, so
+  crew looks and crew clips chosen on the page never reached a check or a build. spec() now sends them, and `horse`.
+- **Add-on (core/game_skeleton.py, 0.10.0 + one operator).** "Add Rig from Skeleton File" builds the rig from a
+  skeleton .anim; checked by building humanoid01s from a skeleton file written from its bind pose: heads within
+  0.09 mm of the built-in rig (the 16-bit rotation rounding). Shared edits: `rmv2_export.bone_tables()` adds the bone
+  order of any rig made from a file (humanoid tables win); `ca_import.import_model` refuses a model on a skeleton
+  the scene has no table for (before, it silently read its bones as humanoid01s'); `_far_away` uses the cut-down
+  copy for non-humanoid rigs (the shapes stand-in is a man's: it gave 24 triangles on a test quadruped).
+- Not built: a built-in horse01 rig (needs the PC's horse01.anim once), "Fit to CA's horse", horse clips (P1).

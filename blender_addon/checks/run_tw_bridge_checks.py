@@ -2989,6 +2989,113 @@ def c_missile3(name):
         f"{time.time() - t0:.1f}s; names {got}; {'; '.join(notes)}; {ca}" + (f"; problems: {problems}" if problems else ""))
 
 
+
+# ---- 37 (added by a separate AI, builder "horse", D10 P3): your own horse on a game skeleton read from its file ----
+@check("37 your own horse: a rig from a skeleton file; export, import and weights on it")
+def c_horse_rig(name):
+    t0 = time.time()
+    p = fresh()
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    tr = importlib.import_module(ADDON + ".core.tw_rig")
+    re_ = importlib.import_module(ADDON + ".core.rmv2_export")
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    problems, notes = [], []
+    # (a) humanoid01s' bind pose written as a skeleton file builds the add-on's own rig (the conversion is right)
+    sk = ae.skeletons()
+    hb = [tuple(b) for b in sk["humanoid01s"]["bones"]]
+    hf = [(tuple(sk["bind"][n][0]), tuple(sk["bind"][n][1])) for n, _ in hb]
+    hpath = OUT / "check_horse_humanoid01s.anim"
+    ae.write_anim(hpath, "humanoid01s", hb, [hf, hf])
+    r = bpy.ops.tw_bridge.add_rig_from_skeleton(filepath=str(hpath))
+    rig = p.target_armature
+    built = {b["name"]: Vector(b["head"]) for b in tr.rig_data()["bones"]}
+    worst = max((rig.data.bones[n].head_local - h).length for n, h in built.items() if n in rig.data.bones) if rig else 9
+    if r != {"FINISHED"} or set(built) != set(rig.data.bones.keys()) or worst > 2e-4:
+        problems.append(f"humanoid01s from its file: {r}, {len(rig.data.bones) if rig else 0} bones, heads {worst * 1000:.2f} mm "
+                        "from the built-in rig")
+    notes.append(f"humanoid01s from a skeleton file: 75 bones, heads within {worst * 1000:.2f} mm of the built-in rig")
+    # (b) a small quadruped skeleton (game axes, y up, +z forward): its own bone order, marker and tables
+    p = fresh()
+    Q = [("animroot", -1, (0, 0, 0)), ("root", 0, (0, 1.2, -0.5)), ("spine_0", 1, (0, 0.05, 0.4)), ("neck_0", 2, (0, 0.2, 0.6)),
+         ("head", 3, (0, 0.4, 0.3)), ("upperarm_left", 2, (0.2, -0.3, 0.5)), ("hand_left", 5, (0, -0.8, 0)),
+         ("leg_left_0", 1, (0.2, -0.2, 0)), ("foot_left", 7, (0, -0.9, 0)), ("tail_0", 1, (0, 0.1, -0.3))]
+    qb, qf = [(n, par) for n, par, _ in Q], [(t, (0.0, 0.0, 0.0, 1.0)) for _, _, t in Q]
+    qpath = OUT / "check_horse_testquad01.anim"
+    ae.write_anim(qpath, "testquad01", qb, [qf, qf])
+    r = bpy.ops.tw_bridge.add_rig_from_skeleton(filepath=str(qpath))
+    rig = p.target_armature
+    order = re_.bone_tables().get("testquad01")
+    marker = bpy.data.objects.get("//skeleton//testquad01")
+    if r != {"FINISHED"} or order != [n for n, _ in qb] or marker is None or marker.parent is not rig:
+        problems.append(f"testquad01 rig: {r}, table {order}, marker {marker}")
+    head_at = rig.data.bones["head"].head_local if rig else Vector()
+    if (head_at - Vector((0, -0.8, 1.85))).length > 1e-3:
+        problems.append(f"testquad01 head at {tuple(round(x, 3) for x in head_at)}, want (0, -0.8, 1.85)")
+    humans = json.loads((Path(re_.__file__).parent.parent / "profiles" / "skeletons" / "pharaoh_bone_tables.json").read_text())
+    if any(re_.bone_tables()[k] != humans[k] for k in ("humanoid01", "humanoid01s")):
+        problems.append("the humanoid bone tables changed")
+
+    def box(nm, loc, size, group, cuts):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
+        o = bpy.context.object
+        o.name, o.scale = nm, size
+        bpy.ops.object.transform_apply(scale=True)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.subdivide(number_cuts=cuts)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        if group:
+            o.vertex_groups.new(name=group).add(list(range(len(o.data.vertices))), 1.0, "REPLACE")
+            o.parent = rig
+            o.modifiers.new("Armature", "ARMATURE").object = rig
+        o.data.materials.append(bpy.data.materials.new(nm + "_mat"))
+        return o
+    body = box("horse_body", (0, 0.3, 1.2), (0.5, 1.4, 0.5), "root", 6)
+    head = box("horse_head", (0, -1.0, 1.9), (0.25, 0.5, 0.25), "head", 4)
+    select_only([body, head], body)
+    p.export_name, p.texture_size = "check_horse", "512"
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    folder = OUT / "textures"
+    mf, sf = folder / "check_horse.rigid_model_v2", folder / "check_horse_standin.rigid_model_v2"
+    if r != {"FINISHED"} or not mf.exists() or not sf.exists():
+        return log("FAIL", name, f"Export Pharaoh Unit on the testquad01 rig: {r}; model {mf.exists()}, stand-in {sf.exists()}")
+    m, s_ = rm.read(mf.read_bytes()), rm.read(sf.read_bytes())
+    tris = [sum(len(x.indices) // 3 for x in lod.parts) for lod in m.lods]
+    got = {}
+    for part in m.lods[0].parts:
+        v = part.vertices
+        got[part.material.name] = sorted({order[int(b)] for b, w in zip(v["bone"].ravel(), v["weight"].ravel()) if w})
+    if m.skeleton != "testquad01" or len(m.lods) != 4 or got != {"horse_body": ["root"], "horse_head": ["head"]}:
+        problems.append(f"model: skeleton {m.skeleton}, {len(m.lods)} LODs, bones per part {got}")
+    if s_.skeleton != "testquad01" or [l.level for l in s_.lods] != [4, 5]:
+        problems.append(f"stand-in: skeleton {s_.skeleton}, levels {[l.level for l in s_.lods]}")
+    notes.append(f"testquad01 (10 bones): model LODs {' / '.join(str(t) for t in tris)} triangles, each part on its bone by "
+                 f"the file's order; stand-in {' / '.join(str(sum(len(x.indices) // 3 for x in l.parts)) for l in s_.lods)} (cut-down)")
+    # (c) the model comes back as reference (CA's horse in real use); a new mesh takes its weights
+    objs, inotes = ci.import_model(bpy.context, mf, rig)
+    groups = sorted({g.name for o in objs for g in o.vertex_groups})
+    mine = box("my_horse_head", (0, -1.0, 1.9), (0.27, 0.52, 0.27), None, 2)
+    select_only([mine], mine)
+    r2 = bpy.ops.tw_bridge.weights_from_ca()
+    mg = sorted(g.name for g in mine.vertex_groups)
+    if groups != ["head", "root"] or r2 != {"FINISHED"} or "head" not in mg:
+        problems.append(f"import back: groups {groups} {inotes}; weights from it: {r2}, {mg}")
+    notes.append(f"imported back on its bones ({', '.join(groups)}); Weights from CA Body gave a new mesh {', '.join(mg)}")
+    # (d) a model on a skeleton the scene has no rig for is refused in words, not mapped onto the soldier's bones
+    bad = bytearray(mf.read_bytes())
+    bad[12:140] = b"nosuch01".ljust(128, b"\0")
+    (OUT / "check_horse_nosuch01.rigid_model_v2").write_bytes(bytes(bad))
+    try:
+        ci.import_model(bpy.context, OUT / "check_horse_nosuch01.rigid_model_v2", rig)
+        problems.append("a nosuch01 model was imported onto another rig")
+    except ValueError as exc:
+        if "Add Rig from Skeleton File" not in str(exc):
+            problems.append(f"nosuch01: {exc}")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
