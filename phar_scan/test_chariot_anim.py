@@ -334,7 +334,7 @@ def t_refusals_and_old(tables, files):
         p = problem(crew_anim={f'{tc.HIT}_whip': spec})
         check('refused: a role that isn\'t this chariot\'s', p and 'not one of' in p, p)
         p = problem(crew_anim={f'{tc.SRC}_bow': spec}, src=tc.HORSE)
-        check('refused: a horseman unit', p and 'Horsemen' in p, p)
+        check('refused: a horseman unit', p and 'rides horses' in p, p)
         g2 = tc.game(); g2.t['battle_animations_table'].append({'key': f'{KEY}_bow', 'skeleton': 'humanoid01'})
         try:
             built(g2, files, tables, {f'{tc.SRC}_bow': spec})
