@@ -31,6 +31,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 from .skirt_clear import skirt_clear
+from .cape_motion import CAPE_BONES, PAD_BONES, cape_dynamics, pad_follow, summary as cloth_summary   # D5, separate AI
 
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -383,8 +384,9 @@ def keyed_bones(action) -> set:
 
 
 def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=True, role=None,
-                  attacks_return=True, weapon_bone=None) -> dict:
-    """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
+                  attacks_return=True, weapon_bone=None, cloth=True) -> dict:
+    """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). cloth (D5, separate AI): swing
+    the cape and turn the shoulder pads with the arms (core/cape_motion.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
     None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
     where they start.
     v0.7 (D2/D3, separate AI): every blow (markers IMPACT, IMPACT.001..., or guessed with weapon_bone, the weapon
@@ -396,6 +398,13 @@ def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=T
         keep = keyed_bones(action) & set(SKIRT_PANEL)
         turned = skirt_clear(bones, frames, skeletons()["bind"], keep=keep)
         info["skirt"] = {n: round(float(max(0.0, -a.min())), 1) for n, a in turned.items()}   # largest turn, degrees
+    if cloth:   # D5 (separate AI): the cape swings and trails, the pads follow the arms, unless the action keys them
+        keyed = keyed_bones(action)
+        bind = skeletons()["bind"]
+        info["cape"] = cape_dynamics(bones, frames, bind, keep=keyed & set(CAPE_BONES),
+                                     role=role_of(Path(out_path).stem) if role is None else role)
+        info["pads"] = pad_follow(bones, frames, bind, keep=keyed & set(PAD_BONES))
+        info["cloth_note"] = cloth_summary(info["cape"], info["pads"])
     role = role_of(Path(out_path).stem) if role is None else role
     if role == "death":   # v0.7.0 (A1): which way it falls, for the editor's death actions
         info["fall"] = fall_direction(bones, frames)
