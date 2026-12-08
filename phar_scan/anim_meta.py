@@ -309,3 +309,31 @@ def retime_blows(m, src_len, dst_len, our_hits, main=None, extra_land=True, snd=
                         sm['entries'].append(c)
                         report['sounds'] += 1
     return f, pairs, report
+
+
+# ---------------------------------------------------------------- D1 (weapon grips, separate AI): new entries
+
+def first_int(e):
+    """The tag's first own field (DOCK_EQPT_*: the prop id, 1-based, be_prop_N is N + 1; RHAND_POSE / LHAND_POSE:
+    the pose id, AssetEditor's KnownPoseId 0 RELAX, 1 FLAT, 2 CLENCH, 3 GRIP, 4 HALF_OPEN, 5 THUMB_GRIP, 6-9 CUSTOM)."""
+    return struct.unpack_from('<i', e['body'], _shared_end(e['body']))[0]
+
+
+def set_first_int(e, v):
+    body = bytearray(e['body'])
+    struct.pack_into('<i', body, _shared_end(body), v)
+    e['body'] = bytes(body)
+
+
+def new_entry(tag, fields, start=0.0, end=0.0, ver=10):
+    """A version-10 entry: times (0/0 = the whole clip), an empty filter, id 0, then the tag's own field bytes. CA's
+    Pharaoh files use version 10 for DOCK_EQPT_* ('iff', 30 bytes) and *HAND_POSE ('if', 26 bytes)."""
+    return {'tag': tag, 'ver': ver, 'body': struct.pack('<iffhi', ver, start, end, 0, 0) + fields}
+
+
+def dock_entry(tag, prop_id, start=0.0, end=0.0, blend_in=0.0, blend_out=0.0):
+    return new_entry(tag, struct.pack('<iff', prop_id, blend_in, blend_out), start, end)
+
+
+def hand_pose_entry(tag, pose_id, start=0.0, end=0.0, weight=1.0):
+    return new_entry(tag, struct.pack('<if', pose_id, weight), start, end)

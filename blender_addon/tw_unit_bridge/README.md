@@ -1,4 +1,4 @@
-# Total War Unit Bridge 0.6.1
+# Total War Unit Bridge 0.7.0
 
 Get Mixamo characters and animations onto Total War (Pharaoh / Dynasties and Warhammer III `humanoid01`) rigs in Blender, then into
 TheAssetEditor through its glTF importer.

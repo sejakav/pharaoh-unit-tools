@@ -263,6 +263,69 @@ def _move_impact(pos, ca_root, our_root):
     return tuple(ot[i] + turned[i] for i in range(3))
 
 
+# ---------------------------------------------------------------- D1 (weapon grips, separate AI): docking our clips
+
+CUSTOM_POSES = range(6, 10)      # CA's blow poses (RHAND_POSE 8 at the thrust); kept
+
+
+def _whole(e, length=None):
+    """0/0 (the whole clip), or a window covering it (within 5% at each end) when the clip's length is given."""
+    t = anim_meta.times(e)
+    if t is None:
+        return False
+    if abs(t[0]) < 1e-6 and abs(t[1]) < 1e-6:
+        return True
+    return bool(length) and t[0] <= 0.05 * length and t[1] >= 0.95 * length
+
+
+def _dock_to_clip(m, weapon, length=None):
+    """Make a copied timing file dock what your clip holds. The Unit Bridge add-on keys your clip's weapon bones in
+    the hands for the whole clip (clips.json 'weapon': bones, dock ids, hand poses), so: CA's dockings of those bones
+    anywhere (hand-over windows to the other hand, back, waist) and CA's dockings of other bones into the hands yours
+    use (both hands for a two-handed weapon) are dropped; each of your bones gets a whole-clip dock in its hand; the
+    hand poses become GRIP for the whole clip, CA's custom poses at the blow kept. Returns how many of CA's dockings
+    were dropped that did not already say the same thing (0: nothing a player would see changed)."""
+    dock = (weapon or {}).get('dock') or {}
+    if not dock:
+        return 0
+    ours = set(dock.values())
+    hands = set(dock) | ({'DOCK_EQPT_LHAND'} if weapon.get('two_handed') else set())
+    kept, changed, same = [], 0, set()
+    for e in m['entries']:
+        other_whole = (anim_meta.first_int(e) not in ours and not weapon.get('two_handed') and _whole(e))
+        # (coordinator, merge): another bone CA docks in the same hand for the whole clip (sword and shield tables
+        # dock be_prop_0 in the right hand too) is kept for one-handed weapons; only two-handed ones need both hands
+        if e['tag'].startswith('DOCK_EQPT') and e['ver'] >= 2 and not other_whole and (
+                anim_meta.first_int(e) in ours or e['tag'] in hands):
+            if _whole(e) and dock.get(e['tag']) == anim_meta.first_int(e) and e['tag'] not in same:
+                same.add(e['tag'])        # CA's own whole-clip dock already says it: kept as it is
+                kept.append(e)
+            elif not (_whole(e, length) and dock.get(e['tag']) == anim_meta.first_int(e)):
+                changed += 1
+            continue
+        kept.append(e)
+    kept += [anim_meta.dock_entry(tag, pid) for tag, pid in sorted(dock.items()) if tag not in same]
+    for tag, pose in sorted(((weapon or {}).get('hand_poses') or {}).items()):
+        have = [e for e in kept if e['tag'] == tag and e['ver'] >= 10]
+        for e in have:
+            if anim_meta.first_int(e) not in CUSTOM_POSES and anim_meta.first_int(e) != pose:
+                anim_meta.set_first_int(e, pose)
+        if not any(_whole(e) for e in have):
+            kept.append(anim_meta.hand_pose_entry(tag, pose))
+    m['entries'] = kept
+    return changed
+
+
+def _weapon_mask(row_mask, weapon):
+    """The row's weapon-bone mask (bit N for be_prop_N) with your clip's weapon bones added; CA's bits are kept."""
+    for b in ((weapon or {}).get('bones') or {}):
+        try:
+            row_mask |= 1 << int(b.rsplit('_', 1)[1])
+        except ValueError:
+            pass
+    return row_mask
+
+
 def _timing(files, key, template, slot, game_dir, stem, data, info, log):
     """The replaced CA clip's timing files, retimed to your clip: {row field: new path}, {path: bytes}."""
     ca_anim = files.read(template['anim'])
@@ -316,6 +379,11 @@ def _timing(files, key, template, slot, game_dir, stem, data, info, log):
     _kind_note(notes, stem, slot, ca_name, info, ahead)
     fields, out = {}, {}
     for field, (path, m) in parsed.items():
+        if field == 'meta' and info.get('weapon'):   # D1: dock what your clip holds, for the whole clip
+            dropped = _dock_to_clip(m, info['weapon'], our_len)
+            if dropped:
+                notes.append(f"Animations: {stem} holds its weapon in the hand for the whole clip; {dropped} of "
+                             f"{clip_name(template['anim'])}'s weapon dockings (hand-overs, back) left out")
         ext = next(x for x in ('.anm.meta', '.snd.meta', '.meta') if path.lower().endswith(x))
         new = f'{game_dir}/{stem}_slot{slot}{ext}'
         out[new] = anim_meta.write(m)
@@ -375,6 +443,7 @@ def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=No
             stem = re.sub(r'[^a-z0-9_]', '_', name.lower()[:-5] if name.lower().endswith('.anim') else name.lower())
             fields, got = _timing(files, key, template, slot, game_dir, stem, data, infos.get(name, {}), log if log is not None else {})
             row.update(fields)
+            row['weapon_bone'] = _weapon_mask(row['weapon_bone'], infos.get(name, {}).get('weapon'))   # D1
             out.update(got)
         rows.append(row)
     return rows, out
