@@ -22,6 +22,7 @@ import unit_checks as uchecks   # checks before building (same, A7)
 import anim_preview as apv   # clip previews rendered in Blender (same, A4)
 import unit_steps as usteps   # A10 guided new-unit steps (separate AI, builder a10)
 import unit_portrait as uportrait   # general portraits, copied or rendered (separate AI, builder portrait, D8 P1)
+import unit_chariot as uchar   # D10 chariot crew: read-out and own looks (separate AI, builder "chariot")
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1564,6 +1565,7 @@ class Data:
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
                         hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
+                    art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
@@ -2127,6 +2129,9 @@ class Data:
         return usteps.steps(u, check=body.get('check'), ui=ui, src_name=ui.get('src_name') or '',
                             anim_warns=self.a7_by_unit.get(u.get('key')))
 
+    def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
+        return uchar.describe(self.gdb, self.files, key)
+
     def look_unit(self, key):
         with self.lock:
             u = self._look_cat().unit(key)
@@ -2219,6 +2224,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_units())
             if u.path == '/api/look/unit':
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
+            if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
+                return self._send(200, DATA_OBJ.chariot(q['key']))
             if u.path == '/api/anim/unit':   # a unit's own animation table (separate AI)
                 return self._send(200, DATA_OBJ.anim_unit(q['key']))
             if u.path == '/api/anim/autofill':   # your clips to the unit's actions by role (separate AI)

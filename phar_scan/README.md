@@ -93,6 +93,24 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   `card_render_blender.py`; `py test_portrait.py` (fakes) and `py test_portrait.py --render <blender.exe>
   <folder with the game's files>` (a real render). Design: `docs/designs/portrait.md`. Not yet seen in game.
 
+## Unit editor: chariots (added by a separate AI, builder "chariot", roadmap D10 parts M0 and P0)
+
+- A unit copied from a chariot unit shows a **Chariot and crew** section under section 7, read from the game's
+  tables (land_units, battlefield_engines, mounts, land_units_officers, the crew group junctions,
+  battle_personalities, variants): the chariot and how many, the horses per chariot, the crew on each chariot, and
+  each crew role (driver, archer, spearman...) with the animations he moves with, his look, what he wears and holds,
+  and where he stands. A horseman unit shows its rider and horse. If a table can't be read the section says so.
+- Each crew role's **Look**: *CA's*, *your model (section 7)* (set for every role when you tick section 7), or *a
+  folder of its own* (folder, library pick, whole/armour/parts and skin, as section 7). A role that wears a model of
+  yours gets, under the unit's key, a copy of CA's role (`battle_personalities` and `variants` `<key>_<role>`) and a
+  model list made from the role's own CA look, so the archer keeps his bow and quiver and the driver his whip; the
+  unit gets its own crew group and officers row (`<key>`). Section 7's files are reused, not copied. The chariot,
+  horses and the crew's animations stay CA's; nothing of CA's changes.
+- Men must be a multiple of the crew per chariot; the number of chariots follows Men.
+- Refused for now: an own model on a horseman unit, dressing the crew of a general's chariot. Own chariots and
+  horses are not offered yet. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
+  fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
+
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 
 At the top of every new unit's page, six steps in the order to do them: 1 copy a game unit, 2 your own model,

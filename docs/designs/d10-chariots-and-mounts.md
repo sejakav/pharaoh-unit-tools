@@ -168,3 +168,50 @@ phar_gen_egy_horse_medium.
    (it skips only mounted tables). Rider tables are skipped today and would need that rule relaxed for P2. Side note: this means a foot unit can
    today be offered a chariot crewman's stand or idle as a source (same skeleton, no mount); harmless but odd, and
    worth filtering out (tables named *_wm_chariot01_*).
+
+## Build notes, round 4 (M0 and P0)
+
+Builder "chariot" (a separate AI, Claude), 8 Dec 2026. The user decided chariots before cavalry, and that the editor
+may read battle_personalities, battlefield_engines, mounts and the personality-group junctions from data.pack.
+
+**What more was measured (Assembly Kit land_units, land_units_officers, variants, unit_variants).** Of the 44
+regular Pharaoh chariot units, 28 have an officers row of their own key whose additional_personalities is also their
+own key; 16 share another unit's officers row (Troy leftovers and the armoured Canaanite/Anatolian pairs). The crew
+variants are named `<officers key>_<role>`, with roles whip, driver, bow, archer, spearman, shield, javelin,
+javelinman, swordsman. 3-crew units have 3 role variants (archer + shield + whip...). The oxen chariot has 4 crew per
+chariot but only 2 role variants (whip, swordsman), and its unit_variants row wears `<key>_swordsman`. So the working
+reading is: the crew are the group's personalities, one figure each, and any crew left over are the unit's own figure
+(unit_variants look, land_units.man_animation). The 96 generals on chariots add the general himself as officer_1.
+The group key has no table of its own in Pharaoh's schema (only the junctions), so a new group is just new junction rows.
+
+**M0, read-only (new module phar_scan/unit_chariot.py, `describe`).** For a copied unit with an engine or a mount the
+editor reads land_units -> battlefield_engines (chariot model, look, attach points), mounts (horse table, look) x
+num_mounts, land_units_officers -> additional_personalities -> the junctions -> battle_personalities (one row per crew
+role: animation table and its skeleton, look, figure, attach bone) -> variants -> the look's model list (which slots it
+fills, what it holds). Crew per chariot = num_men / num_engines. A new section "Chariot and crew" on the unit page shows
+it in plain words ("Driver (whip): CA's hu1_wm_chariot01_whip animations, looks like ..."). Anything missing or a
+table that can't be read is said in the section, never a crash. Cavalry is shown too (rider, horse), read-only.
+
+**P0, the crew wear the user's model.** Spec field `crew`: {CA personality key: "unit" | {art folder settings}}; a role
+not named keeps CA's look. "unit" = the model of section 7; an art dict = that role's own folder (the same folder,
+mode, skin and library picker as section 7). Ticking section 7 on a chariot unit sets every crew role to "unit" (as a
+general's page sets "the general"). The build, after unit_art.build, all under the unit's own key:
+- per changed role: a variants row `<key>_<role>` (copy of the role's CA variants row: its scale; the user's far-away
+  stand-in as in section 7) and `<key>_<role>.variantmeshdefinition` made from the ROLE's CA definition (so the archer
+  keeps his bow and quiver, the driver his whip) with the user's models put in. "unit" roles reuse section 7's model
+  and texture files (no copies); a role folder is built by unit_art.build itself under `<key>_<role>` with the role's
+  CA look as template (one optional field in unit_art, `variant_from`).
+- battle_personalities `<key>_<role>`: copy of CA's role row, variant -> `<key>_<role>` (animations, figure, attach
+  bone unchanged). Roles keeping CA's look stay CA's personality, referenced by the new group.
+- land_units_additional_personalities_groups_junctions: the group's rows under group `<key>`, in CA's order.
+- land_units_officers `<key>`: copy of the copied unit's officers row, additional_personalities -> `<key>`; the unit's
+  land_units.officers -> `<key>`.
+Unit size: for every copied chariot unit, Men must be a multiple of the crew per chariot; the number of chariots
+(land_units.num_engines) follows Men (a note says so); Men and chariots both typed and not matching is refused.
+Refused plainly: crew looks on a general's chariot (later), an own model on a horseman unit (cavalry comes after
+chariots), any own chariot or horse body (not offered). Chariot, horses, animation tables and clips stay CA's.
+
+**Checks.** phar_scan/test_chariot.py with a fake database shaped like the measured rows (2-crew bow chariot, 3-crew,
+oxen 4-crew/2-role, shared officers row, cavalry, general, unreadable table). In game (first build on the PC): see
+the hand-back report; the main unknown stays risk 1 above, whether the game honours a mod's own group and personality
+copies.
