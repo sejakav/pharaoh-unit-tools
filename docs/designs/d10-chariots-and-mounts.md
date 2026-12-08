@@ -215,3 +215,58 @@ chariots), any own chariot or horse body (not offered). Chariot, horses, animati
 oxen 4-crew/2-role, shared officers row, cavalry, general, unreadable table). In game (first build on the PC): see
 the hand-back report; the main unknown stays risk 1 above, whether the game honours a mod's own group and personality
 copies.
+
+## Build notes, round 5 (P1: the crew's own animations)
+
+Builder "chariot2" (a separate AI, Claude), 8 Dec 2026. Design addendum written before building.
+
+**What more was measured (CA's animation tables and the samples in ca_samples).**
+- A crew table's own slots are exactly the rows whose clip lives under `rider/chariot01/` (the rest are the foot
+  set). Whip: stand 1, idles 32-35. Bow (sword_and_bow, sword_and_bow2, artemis): 1, 32-36, fire 2311/2314/2317/2320.
+  Javelin: 1, 32-34, fire 2311-2320. Spear: 1, 32-34, attacks 565-568. Shield: 1, 32-36, shield up 1598, 1604-1606.
+- The four fire slots are four directions. FIRE_POS bearing from the root (0 = forward, + = the soldier's right):
+  bow 12 / -54 / 86 / -163 degrees (2311 / 2314 / 2317 / 2320, the same in all three bow tables), javelin 1 / -71 /
+  81 / -167. The spear attacks land at 37 / 28 / -176 / -79 degrees, 1.8-2.9 m out. So one forward-shooting clip of
+  the user's cannot simply go into all four: it has to be turned to each direction.
+- CA's crew stand clips (bow2_stand_01, bow_sandstorm_stand_01): animroot at the origin with identity rotation in all
+  105 frames, hips ('root' bone) 0.905-0.918 m. The crew's fire and attack body clips are not in the samples (only
+  their timing files and the bow-string prop clips under bow/attacks/bow/, skeleton p_longbow01_hu1); tests fake them.
+- Row skeletons: the bow and shield tables' rows say humanoid01, the spear and javelin tables' rows humanoid01s. CA
+  itself plays humanoid01 clips from humanoid01s rows (11 of the sample rows) and the reverse (1), so a humanoid01 clip
+  of ours is accepted in either.
+
+**Add-on: "Who moves: Foot soldier / Chariot crew (stands on the chariot)".** One choice in the Start Here panel and
+in panel 2 (scene setting `clip_body`, default Foot soldier, so nothing changes for existing users). With Chariot crew,
+every Pharaoh .anim export (Export Pharaoh Animation, Batch Retarget, Make Animations from Folder) pins the clip
+(new core/crew_clip.py, called once at the top of anim_export.export_action): the root's frame-0 facing and its
+height are put into the bones hung on animroot, the root's travel and later turning are dropped, and animroot is left
+at the origin with no rotation in every frame. The body's pose is otherwise untouched (hips stay where the rig has
+them, 0.9-1.0 m for the built-in rig). Attacks get no _jump copy and nothing to "return". The bow's fire clip keeps the
+release marker / guess (core/missile.py) as before. clips.json marks each clip `"attached": true` with the travel and
+turn removed; the Make Animations summary says so and points at the editor's Chariot and crew section.
+
+**Editor: each crew role can get its own animation table (opt-in).** In "Chariot and crew", under each role:
+"Animations: CA's / your clips". With your clips: a clips folder (or a clip set from the library) and "Use my clips",
+which fills only that role's crew slots (new module phar_scan/unit_crew_anim.py):
+- stand clips -> stand (1); stand clips named idle -> the idles; named shield/block/guard -> shield up (shield bearer);
+- fire clips -> the four fire directions, each turned (about the up axis, the whole body) from the clip's own shot line
+  (clips.json checks.missile.shot.deg, else forward) to CA's FIRE_POS bearing of that slot; the timing is then fitted
+  on the release exactly as for foot archers (D6: FIRE_POS at your bow hand, WEAPON_ON, docks, the bow string clip);
+- attack clips -> the spear attacks 565-568, turned to CA's blow bearing; the blow moved to your impact (D3);
+- everything else (deaths, falls, the foot set) stays CA's. Clips that travel are left out with a line; clips not made
+  as chariot crew get a line suggesting the Blender setting.
+The slot spec is section 10's ({own, mode}) plus `turn` {clip file: degrees}; unit_anim._own_rows turns the clip with a
+new unit_anim.turned() before its timing is fitted. Spec field `crew_anim`: {CA personality key: {clips, slots}}.
+The build: unit_chariot.apply copies the role's battle_personalities row under `<key>_<role>` (as P0 does for a look;
+look and animations can be chosen separately) with man_animations_table -> `<key>_<role>`, the group and officers rows
+as in P0; unit_crew_anim.build then makes table `<key>_<role>` from the role's CA table with unit_anim.build (same
+code path as foot units), and it goes into the mod's animpack with the unit's own table if any. CA's tables and
+rows are not changed. A general's chariot is still refused.
+
+**Checks.** Kit check 32 "chariot crew clip": a Mixamo walk exported as Chariot crew has animroot at the origin with
+identity rotation in every frame, under 1 cm of travel, hips 0.8-1.0 m; the same clip as Foot soldier still travels;
+clips.json says attached. phar_scan/test_chariot_anim.py (fakes over ca_samples): crew slots per table, the four turned
+fire copies (FIRE_POS within reach of CA's bearing, release fitted, bow string prop clip warped), spear attacks turned,
+personality and table rows, refusals, CA rows unchanged, older specs unchanged. In game: the archer stands on the
+chariot (no sliding off), shoots in all four directions with the arrow leaving the bow at the release; the driver
+still whips with CA's clips.
