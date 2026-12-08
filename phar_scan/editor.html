@@ -1110,7 +1110,7 @@ function animForHtml(u) {
   const opt = (v, t) => `<option value="${v}" ${w === v ? 'selected' : ''}>${t}</option>`;
   let line = 'Use my clips fills the bodyguards\' actions; the general keeps CA\'s moves.';
   if (w !== 'bodyguards' || n) line = !g ? 'Reading the general\'s animations…' : g.error ? esc(g.error)
-    : `The general plays ${esc(g.table)} (on ${esc(g.skeleton)}${g.skeleton === 'humanoid01s2' ? ', the legendary lords\' bigger skeleton: your clips may look stretched' : ''}): `
+    : `The general plays ${esc(g.table)} (on ${esc(g.skeleton)}${g.skeleton === 'humanoid01s2' ? ', the bigger general skeleton: your clips play on it as CA\'s do' : ''}): `
       + (n ? `<b>${n} of his ${g.actions} actions</b> take your clips <button id="agenclear" title="The general plays CA's clips again">Remove</button>`
            : (w === 'bodyguards' ? '' : 'press Use my clips to give him yours (when you build, his actions are filled by role anyway)'));
   return `<div class="row"><label title="A general's unit is the general plus his bodyguards, each with their own animations">Animations for</label>

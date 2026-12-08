@@ -627,7 +627,7 @@ u.anim.for = 'general'; console.log(/Reading the general/.test(f1(u)) ? 'ok read
 AGEN['G|C:/x'] = { table: 'hu1_warlord_axe_and_shield', skeleton: 'humanoid01s', actions: 760, slots: {} };
 console.log(/press Use my clips/.test(f1(u)) ? 'ok before fill' : 'BAD');
 u.anim.general_slots = { 1: {}, 2: {} }; console.log(/2 of his 760 actions/.test(f1(u)) && /agenclear/.test(f1(u)) ? 'ok filled' : 'BAD');
-AGEN['G|C:/x'].skeleton = 'humanoid01s2'; console.log(/stretched/.test(f1(u)) ? 'ok s2 warning' : 'BAD');
+AGEN['G|C:/x'].skeleton = 'humanoid01s2'; console.log(/play on it as CA/.test(f1(u)) && !/stretched/.test(f1(u)) ? 'ok s2 note' : 'BAD');   // round 9 (separate AI "s2fit"): a note, not a warning
 console.log(/camplook/.test(f2({ clone_from: 'G', portrait: { campaign: true } })) && /checked/.test(f2({ clone_from: 'G', portrait: { campaign: true } })) && f2({ clone_from: 'R' }) === '' && f2({ kind: 'change', clone_from: 'G' }) === '' ? 'ok campaign tick' : 'BAD');
 """
 

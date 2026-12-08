@@ -1584,7 +1584,7 @@ class Data:
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
                         art_files.update(gmount.apply(self.gdb, self.files, u, rows, art_files, log, warns))   # a general on a chariot or horse (separate AI "mountedgen")
-                        hero.apply(self.gdb, u, rows, log, warns)   # who wears it: general/bodyguards (separate AI "d8", D8 P0)
+                        art_files.update(hero.apply(self.gdb, u, rows, log, warns, files=self.files, art_files=art_files) or {})   # who wears it: general/bodyguards (separate AI "d8", D8 P0); fitted to the bigger general skeleton (separate AI "s2fit")
                         art_files.update(gelder.build(self.gdb, self.files, u, rows, mod, warns, log))   # elder model (separate AI "polish")
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
@@ -1671,7 +1671,8 @@ class Data:
             camp_copies = gart.ArtSetCopies(self.gdb, all_rows)
             # ---- the general's campaign-map figure (added by a separate AI, builder "d9", unit_campaign_figure.py, D9 P0) ----
             # after the units and general types: it follows every junction row that makes a general lead a ticked unit
-            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns, copies=camp_copies)
+            probs += ucfig.apply_all(self.gdb, self.files, spec.get('units', []), all_rows, ch_over, logs, warns, copies=camp_copies,
+                                     art_files=art_files)   # art_files: map looks fitted to their set's skeleton (separate AI "s2fit")
             mark('Campaign map figures')
             # ---- the general's own campaign-map clips (separate AI "mountedgen", campaign_clips.py, D9 P2) ----
             cprobs, cfiles = cclips.apply_all(self.gdb, ua._Overlay(self.files, art_files), spec.get('units', []), all_rows, logs,
