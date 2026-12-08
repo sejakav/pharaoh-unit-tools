@@ -19,6 +19,9 @@ TW_RIG_GLTF = r""
 MIXAMO_FBX = r""
 # Optional folder of Mixamo animation FBX files (for the batch check). 2-3 clips is plenty.
 MIXAMO_CLIPS_DIR = r""
+# Optional folder of CA's own clips (check 24 scores the cape against CA's hu1_sws_walk_01 / run_01 / attack_01 .anim
+# files found anywhere under it, e.g. an extracted animations/battle/humanoid01/sword_and_shield). Leave empty to skip.
+CA_ANIMS_DIR = r""
 # Optional bone map JSON. Leave empty to use the built-in Mixamo -> WH3 humanoid01 map.
 BONE_MAP_JSON = r""
 # Scratch output folder. Created if missing. Leave empty for a temp folder.
@@ -879,6 +882,7 @@ def c_pharaoh_anim(name):
     back = ae.apply_clip(bpy.context, tgt, clip, "check_read_back")
     in_clip = {n for n, _p in clip["bones"]}
     skirt_panel = set(getattr(ae, "SKIRT_PANEL", ()))   # v0.7.0: the kilt rule writes these on export, on purpose
+    skirt_panel |= set(getattr(ae, "CAPE_BONES", ())) | set(getattr(ae, "PAD_BONES", ()))   # D5: so does the cape rule
     for b in tgt.data.bones:                            # ...which moves the bones that hang from them too
         if b.name in skirt_panel:
             skirt_panel |= {c.name for c in b.children_recursive}   # (name, parent) pairs; fixed 8 Dec 2026, it compared no bones before
@@ -1036,6 +1040,225 @@ def c_builtin_rig(name):
     log("PASS" if ok else "FAIL", name,
         f"75 bones; against your TW_RIG_GLTF: within {worst_mm:.4f} mm and {worst_deg:.4f} deg; {retarget}"
         + (f"; problems: {problems[:3]}" if problems else ""))
+
+
+@check("24 capes (cape motion on export, Cape or Cloak weights)")
+def c_cape(name):
+    """Added by a separate AI (v0.7.0, roadmap D5). Exported clips swing the cape (core/cape_motion.py) and turn the
+    shoulder pads: a walk loops with no jump, a proxy cape weighted with Cape or Cloak keeps out of the legs at least
+    as well as a cape left at bind, a cape the action keys by hand is written as keyed, and the button's weights sum
+    to 1 on the cape bones. With CA_ANIMS_DIR: the rule, run on CA's own walk, run and attack (cape reset to bind),
+    must come within 16, 13 and 18 degrees of CA's hand-keyed cape (bind scores 15.9, 19.3 and 26.1)."""
+    if not need(MIXAMO_FBX):
+        return log("SKIP", name, "needs MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    import numpy as np
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    cm = importlib.import_module(ADDON + ".core.cape_motion")
+    bind = ae.skeletons()["bind"]
+    problems, notes = [], []
+    t0 = time.time()
+
+    def filled(clip):
+        return [[(t if t is not None else tuple(bind[n][0]), q if q is not None else tuple(bind[n][1]))
+                 for (t, q), (n, _p) in zip(fr, clip["bones"])] for fr in clip["frames"]]
+
+    def ang(a, b):
+        d = abs(sum(x * y for x, y in zip(a, b))) / max(1e-12, math.sqrt(sum(x * x for x in a) * sum(y * y for y in b)))
+        return math.degrees(2 * math.acos(min(1.0, d)))
+
+    # 1. CA's own clips, if the kit has them
+    ca = {}
+    if CA_ANIMS_DIR and Path(CA_ANIMS_DIR).is_dir():
+        for k in ("walk", "run", "attack"):
+            hit = next(Path(CA_ANIMS_DIR).rglob(f"hu1_sws_{k}_01.anim"), None)
+            if hit:
+                ca[k] = ae.read_anim(hit.read_bytes())
+    limit = {"walk": 16.0, "run": 13.0, "attack": 18.0}
+    scored = {}
+    for k, clip in ca.items():
+        bones, want = clip["bones"], filled(clip)
+        idx = {n: i for i, (n, _p) in enumerate(bones)}
+        fr = [[(t, tuple(bind[n][1]) if n in cm.CAPE_BONES else q) for (t, q), (n, _p) in zip(f, bones)] for f in want]
+        cm.cape_dynamics(bones, fr, bind, role=k)
+        Ra, _ = cm.worlds(bones, *cm.arrays(fr))
+        Rb, _ = cm.worlds(bones, *cm.arrays(want))
+        scored[k] = float(np.mean([cm.qangle(Ra[idx[n]], Rb[idx[n]]).mean() for n in cm.CAPE_BONES]))
+        if scored[k] > limit[k]:
+            problems.append(f"CA {k}: {scored[k]:.1f} deg from CA's cape (limit {limit[k]:.0f})")
+    if scored:
+        notes.append("against CA's cape: " + ", ".join(f"{k} {v:.1f} deg" for k, v in scored.items()))
+    else:
+        notes.append("CA's clips not given (CA_ANIMS_DIR), so not scored against CA's cape")
+
+    # 2. our own walk: exported with and without the rule
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF)) if need(TW_RIG_GLTF) else None
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    if tgt is not None:
+        bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    tgt = p.target_armature
+    if "cape_0" not in tgt.data.bones:
+        return log("SKIP", name, f"{tgt.name} has no cape bones")
+    act = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+    folder.mkdir(parents=True, exist_ok=True)
+    info = ae.export_action(bpy.context, tgt, act, folder / "check_cape_walk.anim")
+    ae.export_action(bpy.context, tgt, act, folder / "check_cape_walk_bind.anim", cloth=False)
+    walk = ae.read_anim((folder / "check_cape_walk.anim").read_bytes())
+    walk_bind = ae.read_anim((folder / "check_cape_walk_bind.anim").read_bytes())
+    names = [n for n, _p in walk["bones"]]
+    wf = filled(walk)
+    swing = max(ang(f[names.index(n)][1], bind[n][1]) for f in wf for n in cm.CAPE_BONES)
+    pads = max(ang(f[names.index(n)][1], bind[n][1]) for f in wf for n in cm.PAD_BONES)
+    if swing < 2.0:
+        problems.append(f"the walk turns the cape only {swing:.1f} deg")
+    if pads < 1.0:
+        problems.append(f"the walk turns the shoulder pads only {pads:.1f} deg")
+    steps = [max(ang(wf[k][names.index(n)][1], wf[k + 1][names.index(n)][1]) for n in cm.CAPE_BONES)
+             for k in range(len(wf) - 1)]
+    loop_jump = steps[-1] if steps else 0.0     # last frame -> first frame (the last frame is the first again)
+    first_last = max(ang(wf[0][names.index(n)][1], wf[-1][names.index(n)][1]) for n in cm.CAPE_BONES)
+    seam = (info.get("cape") or {}).get("seam", 99.0)
+    if first_last > 1.0 or seam > 1.0 or loop_jump > 1.5 * max(steps[:-1] or [0.0]) + 1.0:
+        problems.append(f"jump at the loop: first/last frames {first_last:.2f} deg apart, next pass starts {seam:.2f} "
+                        f"deg off, last step {loop_jump:.1f} deg")
+    notes.append(f"walk: cape swings up to {swing:.0f} deg, pads {pads:.0f} deg; loop: first = last within "
+                 f"{first_last:.2f} deg, next pass starts {seam:.2f} deg off, step into the loop {loop_jump:.1f} deg "
+                 f"(largest other step {max(steps[:-1] or [0.0]):.1f})")
+
+    # 3. a proxy cape built here, weighted with the Cape or Cloak button
+    B = tgt.data.bones
+    H = {n: B[n].head_local.copy() for n in ("cape_0", "cape_1", "cape_middle_0", "cape_middle_1")}
+    zs = [H["cape_0"].z, H["cape_1"].z, H["cape_middle_0"].z, H["cape_middle_1"].z, H["cape_middle_1"].z - 0.30]
+    ys = [H["cape_0"].y, H["cape_1"].y, H["cape_middle_0"].y, H["cape_middle_1"].y, H["cape_middle_1"].y + 0.04]
+    half = [0.12, 0.17, 0.19, 0.245, 0.26]
+    verts, faces, nr, ncol = [], [], 17, 7
+    for c in range(ncol):
+        for r in range(nr):
+            u = r / (nr - 1) * 4
+            k = min(3, int(u))
+            w = u - k
+            z = zs[k] + (zs[k + 1] - zs[k]) * w
+            y = ys[k] + (ys[k + 1] - ys[k]) * w + 0.03            # 3 cm behind the cape bones' line
+            hw = half[k] + (half[k + 1] - half[k]) * w
+            verts.append(tgt.matrix_world @ Vector(((c / (ncol - 1) * 2 - 1) * hw, y, z)))
+    for c in range(ncol - 1):
+        for r in range(nr - 1):
+            i = c * nr + r
+            faces.append((i, i + 1, i + 1 + nr, i + nr))
+    me = bpy.data.meshes.new("check_proxy_cape")
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    cape = bpy.data.objects.new("check_proxy_cape", me)
+    bpy.context.scene.collection.objects.link(cape)
+    bpy.context.view_layer.update()
+    select_only([cape], cape)
+    r_w = bpy.ops.tw_bridge.cape_weights(part="CAPE")
+    rig_names = {b.name for b in B}
+    gname = {g.index: g.name for g in cape.vertex_groups}
+    worst_sum, worst_cape = 0.0, 1.0
+    for v in cape.data.vertices:
+        ws = [(gname[g.group], g.weight) for g in v.groups if gname[g.group] in rig_names]
+        worst_sum = max(worst_sum, abs(sum(x for _n, x in ws) - 1.0))
+        worst_cape = min(worst_cape, sum(x for n, x in ws if n in cm.CAPE_BONES))
+    if r_w != {"FINISHED"} or worst_sum > 1e-3 or worst_cape < 0.5:
+        problems.append(f"Cape or Cloak: {r_w}, weight sums off by up to {worst_sum:.3f}, least on the cape bones {worst_cape:.2f}")
+    # ... and a shoulder pad (a small box over the left shoulder) with the Shoulder Pads button
+    j = tgt.matrix_world @ B["upperarm_left"].head_local
+    me2 = bpy.data.meshes.new("check_pad")
+    me2.from_pydata([tuple(j + Vector((dx, dy, 0.04 + dz))) for dx in (-0.06, 0.06) for dy in (-0.06, 0.06)
+                     for dz in (0.0, 0.04)], [], [])
+    pad = bpy.data.objects.new("check_pad", me2)
+    bpy.context.scene.collection.objects.link(pad)
+    bpy.context.view_layer.update()
+    select_only([pad], pad)
+    r_p = bpy.ops.tw_bridge.cape_weights(part="PADS")
+    g = pad.vertex_groups.get("shoulder_pad_left")
+    pad_w = min((g.weight(v.index) if g else 0.0) for v in pad.data.vertices) if g else 0.0
+    if r_p != {"FINISHED"} or pad_w < 0.99:
+        problems.append(f"Shoulder Pads: {r_p}, least weight on shoulder_pad_left {pad_w:.2f}")
+    notes.append(f"Cape or Cloak: {len(verts)} proxy vertices, weights sum to 1 (within {worst_sum:.4f}), at least "
+                 f"{worst_cape:.2f} on the cape bones; Shoulder Pads: {pad_w:.2f} on shoulder_pad_left")
+
+    # the proxy against the legs (thigh, shin and foot capsules, from the posed rig's bone heads), frame by frame
+    legs = [(a.format(s=s), b.format(s=s), r) for s in ("left", "right") for a, b, r in
+            (("upperleg_{s}", "lowerleg_{s}", 0.08), ("lowerleg_{s}", "foot_{s}", 0.06), ("foot_{s}", "toe_{s}_0", 0.05))]
+
+    def seg_d(x, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (x - a).dot(ab) / max(ab.dot(ab), 1e-12)))
+        return (x - (a + ab * t)).length
+
+    def heads():
+        return {n: tgt.matrix_world @ tgt.pose.bones[n].head for a, b, _r in legs for n in (a, b)}
+
+    def cape_points():
+        ev = cape.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        m = ev.to_mesh()
+        pts = [cape.matrix_world @ v.co for v in m.vertices]
+        ev.to_mesh_clear()
+        return pts
+
+    saved = tgt.animation_data.action
+    tgt.animation_data.action = None
+    for pb in tgt.pose.bones:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+    hp, cp = heads(), cape_points()
+    radius = [min(r, min(seg_d(x, hp[a], hp[b]) for x in cp) - 0.005) for a, b, r in legs]   # what the rest pose clears
+
+    def inside(clip, label):
+        act2 = ae.apply_clip(bpy.context, tgt, clip, f"check_cape_{label}")
+        counts = []
+        for f in range(len(clip["frames"])):
+            bpy.context.scene.frame_set(f + 1)
+            hp, cp = heads(), cape_points()
+            counts.append(sum(1 for x in cp if any(seg_d(x, hp[a], hp[b]) < r for (a, b, _r0), r in zip(legs, radius))))
+        tgt.animation_data.action = None
+        bpy.data.actions.remove(act2)
+        return sum(counts) / max(1, len(counts)), max(counts or [0])
+
+    runs = [("our walk", walk, walk_bind)]
+    if "run" in ca:     # CA's run, its cape put back to bind, and the same with the rule: the heel that kicks up behind
+        rb = dict(ca["run"])
+        rb["frames"] = [[(t, tuple(bind[n][1]) if n in cm.CAPE_BONES or n in cm.PAD_BONES else q)
+                         for (t, q), (n, _p) in zip(f, rb["bones"])] for f in filled(ca["run"])]
+        rr = dict(rb)
+        rr["frames"] = [list(f) for f in rb["frames"]]
+        cm.cape_dynamics(rr["bones"], rr["frames"], bind, role="run")
+        runs.append(("CA's run", rr, rb))
+    for label, with_rule, at_bind in runs:
+        m1, x1 = inside(with_rule, "rule")
+        m0, x0 = inside(at_bind, "bind")
+        notes.append(f"{label}: proxy vertices inside the legs per frame {m1:.1f} (max {x1}), cape at bind {m0:.1f} (max {x0})")
+        if m1 > m0 + 0.5 or x1 > max(x0, 2):
+            problems.append(f"{label}: the cape goes into the legs more than at bind ({m1:.1f} vs {m0:.1f})")
+    tgt.animation_data.action = saved
+
+    # 4. a cape keyed by hand is written as keyed (its children still swing from it)
+    pb = tgt.pose.bones["cape_0"]
+    pb.rotation_mode = "QUATERNION"
+    f0 = int(act.frame_range[0])
+    bpy.context.scene.frame_set(f0)
+    pb.rotation_quaternion = (0.985, 0.0, 0.0, 0.174)     # 20 degrees
+    pb.keyframe_insert("rotation_quaternion", frame=f0)
+    ae.export_action(bpy.context, tgt, act, folder / "check_cape_keyed.anim")
+    ae.export_action(bpy.context, tgt, act, folder / "check_cape_keyed_bind.anim", cloth=False)
+    k1 = filled(ae.read_anim((folder / "check_cape_keyed.anim").read_bytes()))
+    k0 = filled(ae.read_anim((folder / "check_cape_keyed_bind.anim").read_bytes()))
+    i0, i1 = names.index("cape_0"), names.index("cape_1")
+    kept = max(ang(a[i0][1], b[i0][1]) for a, b in zip(k1, k0))
+    child = max(ang(a[i1][1], b[i1][1]) for a, b in zip(k1, k0))
+    if kept > 0.01 or child < 0.5:
+        problems.append(f"hand-keyed cape_0 moved {kept:.3f} deg (cape_1 under it swings {child:.1f} deg)")
+    notes.append(f"hand-keyed cape_0 written as keyed (within {kept:.3f} deg), cape_1 under it still swings")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
 
 
 if __name__ == "__main__":

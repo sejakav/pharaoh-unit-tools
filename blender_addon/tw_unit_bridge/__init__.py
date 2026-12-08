@@ -5,6 +5,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerPro
 from mathutils import Vector
 
 from .bridge import ae_bridge
+from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 
 
@@ -539,6 +540,7 @@ class TWBRIDGE_OT_export_pharaoh_anim(_RigOperator, bpy.types.Operator):
         miss = f"; bones the rig lacks kept their bind pose: {', '.join(info['missing'][:4])}" if info["missing"] else ""
         hit = (f"; blow lands at {info['impact']:.2f} s ({info['impact_how']})" if "impact" in info else "")
         back = f"; {info['returned_m']:.2f} m of travel taken off" if info.get("returned_m", 0) > 0.05 else ""
+        back += f"; {info['cloth_note']}" if info.get("cloth_note") else ""   # D5 (separate AI): the cape and pads
         self.report({"WARNING"} if miss else {"INFO"},
                     f"Wrote {name}.anim: {info['frames']} frames, {info['seconds']:.2f} s, travels {info['speed']:.2f} m/s "
                     f"(role: {anim_export.role_of(name) or 'none guessed'}){hit}{back}{miss}.")
@@ -1024,6 +1026,84 @@ class TWBRIDGE_OT_weights_from_ca(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class TWBRIDGE_OT_cape_weights(bpy.types.Operator):
+    """Added by a separate AI (v0.7.0, roadmap D5): weights for a cape, cloak or shoulder pads on the rig's own cape
+    and pad bones, which CA's bodies never give (core/cape_weights.py)."""
+    bl_idname = "tw_bridge.cape_weights"
+    bl_label = "Cape or Cloak"
+    bl_description = ("Weight the selected mesh's cape (its loose parts that hang down the back, or the vertices "
+                      "selected in Edit Mode) to the rig's cape bones, so it swings and trails in the clips the add-on "
+                      "writes. Its top and front edges blend into the body's weights")
+    bl_options = {"REGISTER", "UNDO"}
+    part: EnumProperty(name="Part", items=[("CAPE", "Cape or cloak", "Down the back, to the cape bones"),
+                                           ("PADS", "Shoulder pads", "Over the shoulders, to the shoulder-pad bones")],
+                       default="CAPE")
+
+    @classmethod
+    def description(cls, context, props):
+        if props.part == "PADS":
+            return ("Weight the selected mesh's shoulder pads (its loose parts over a shoulder, or the vertices "
+                    "selected in Edit Mode) to the rig's shoulder-pad bones, so they turn with the arm swing")
+        return cls.bl_description
+
+    def execute(self, context):
+        props = context.scene.tw_bridge
+        edit = context.mode == "EDIT_MESH"
+        targets = [o for o in context.selected_objects if o.type == "MESH" and not o.get(ca_import.REF)]
+        if edit and context.edit_object is not None and context.edit_object not in targets:
+            targets.append(context.edit_object)
+        if not targets:
+            self.report({"ERROR"}, "Select your cape mesh (or, in Edit Mode, the cape's vertices).")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        part = "cape_0" if self.part == "CAPE" else "shoulder_pad_left"
+        arm = next((m.object for o in targets for m in o.modifiers if m.type == "ARMATURE" and m.object
+                    and part in m.object.data.bones), None) or props.target_armature
+        if arm is None and props.game == "PHARAOH":   # as the other rig tools: the add-on's own rig
+            arm = props.target_armature = tw_rig.build_rig(context)
+        if arm is None or part not in arm.data.bones:
+            self.report({"ERROR"}, "Set the Target Rig (TW) to Pharaoh's rig (it has the cape bones), or add it.")
+            return {"CANCELLED"}
+        done, refused = [], []
+        try:
+            for ob in targets:
+                sel = None
+                if edit:
+                    flags = [v.select for v in ob.data.vertices]
+                    sel = flags if any(flags) and not all(flags) else None
+                if self.part == "CAPE":
+                    st = cape_weights.weight_cape(ob, arm, sel)
+                    done.append((ob.name, st["cape"], st["edge"]))
+                else:
+                    st = cape_weights.weight_pads(ob, arm, sel)
+                    if st.get("not_pads"):
+                        refused.append(ob.name)
+                        continue
+                    done.append((ob.name, st["left"] + st["right"], 0))
+        except ValueError as exc:
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        if edit:
+            bpy.ops.object.mode_set(mode="EDIT")
+        n = sum(d[1] for d in done)
+        what = "cape bones" if self.part == "CAPE" else "shoulder-pad bones"
+        more = (f"; {', '.join(refused[:3])} left alone: more than shoulder pads, so in Edit Mode select the pads' "
+                f"vertices and run it again" if refused else "")
+        if not n and refused:
+            self.report({"WARNING"}, more[2:].capitalize() + ".")
+            return {"FINISHED"}
+        if not n:
+            self.report({"WARNING"}, f"No loose part found {'hanging down the back' if self.part == 'CAPE' else 'over a shoulder'} "
+                                     f"of {arm.name}: in Edit Mode, select the vertices to weight and run it again.")
+            return {"FINISHED"}
+        edge = sum(d[2] for d in done)
+        self.report({"WARNING"} if refused else {"INFO"}, f"Weighted {n:,} vertices of {', '.join(d[0] for d in done[:3])} to {arm.name}'s {what}"
+                              + (f" ({edge:,} at the edges blended into the body)" if edge else "")
+                              + f"; exported clips move them{more}.")
+        return {"FINISHED"}
+
+
 class TWBRIDGE_OT_export_pharaoh_textures(bpy.types.Operator):
     bl_idname = "tw_bridge.export_pharaoh_textures"
     bl_label = "Export Pharaoh Textures"
@@ -1185,6 +1265,9 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         sub.active = not props.ca_weights_cloth   # a skirt always takes weights from every CA part
         sub.prop(props, "ca_weights_from", text="")
         box.prop(props, "ca_weights_cloth")   # v0.5.6
+        row = box.row(align=True)   # D5 (separate AI): weights on the rig's cape and shoulder-pad bones
+        row.operator("tw_bridge.cape_weights", text="Cape or Cloak", icon="MOD_CLOTH").part = "CAPE"
+        row.operator("tw_bridge.cape_weights", text="Shoulder Pads", icon="MOD_VERTEX_WEIGHT").part = "PADS"
 
         box = layout.box()   # added by a separate AI (v0.5.8)
         box.label(text="Pharaoh look", icon="BRUSHES_ALL")
@@ -1246,6 +1329,7 @@ CLASSES = (
     TWBRIDGE_OT_export_pharaoh_textures,
     TWBRIDGE_OT_import_ca_model,
     TWBRIDGE_OT_weights_from_ca,
+    TWBRIDGE_OT_cape_weights,
     TWBRIDGE_OT_export_pharaoh_anim,
     TWBRIDGE_OT_add_pharaoh_rig,
     TWBRIDGE_OT_mark_impact,
