@@ -20,6 +20,7 @@ What was measured (CA's tables and clips, see the design):
 import json
 import math
 import os
+import struct
 
 import anim_meta
 
@@ -222,4 +223,104 @@ def check_warnings(info, clip, label):
         out.append(('shot', f"in {clip} the shot goes {abs(shot['deg']):.0f} degrees to the {side} of forward, but the "
                     f"game launches it straight ahead from the '{label}' action: the soldier would shoot past the "
                     f"target. {fix[0].upper() + fix[1:]}"))
+    return out
+
+
+# ---------------------------------------------------------------- D6 part P2 (separate AI, "missile2"): prop clips
+# Added 8 Dec 2026 by a separate AI (Claude, builder "missile2"), not by this toolkit's author. Design:
+# docs/designs/d6-missile-units.md section 3 ("ANIMATED_PROP: time-warp the prop's own .anim with the same release
+# map") and docs/designs/missile2.md. A CA bow or sling fire clip's timing file plays a second clip on the weapon's own
+# model (ANIMATED_PROP: the bow string, the sling cords), timed to CA's body clip. Your fire clip gets a copy of that
+# clip warped with the same map as the timing file (CA's release lands on yours), and ANIMATED_PROP points at it.
+PROP_TAG = 'ANIMATED_PROP'
+PROP_ANIM_FIELD = 3          # in anim_meta.FIELDS ('ANIMATED_PROP', 12) 'bbsssv3v4iiiff': bool, bool, model, ANIMATION
+
+
+def _field_span(e, index):
+    """(start, end) bytes of the index-th field of a tag's own fields (anim_meta.FIELDS layout)."""
+    known = anim_meta.FIELDS.get((e['tag'], e['ver']))
+    b, j, k, n = e['body'], anim_meta._shared_end(e['body']), 0, 0
+    while k < len(known):
+        c = known[k]
+        start = j
+        if c == 'v':
+            j += 4 * int(known[k + 1]); k += 2
+        else:
+            if c == 's':
+                _v, j = anim_meta._str(b, j)
+            elif c == 'b':
+                j += 1
+            else:
+                j += 4
+            k += 1
+        if n == index:
+            return start, j
+        n += 1
+    raise ValueError('no such field')
+
+
+def set_text(e, index, value):
+    """Put a string field of a timing entry (e.g. ANIMATED_PROP's animation path)."""
+    s, t = _field_span(e, index)
+    raw = value.encode('latin-1')
+    e['body'] = e['body'][:s] + struct.pack('<h', len(raw)) + raw + e['body'][t:]
+
+
+def _inverse(f, t, hi):
+    """CA's time that the map f (CA time -> yours, rising) takes to t."""
+    lo_, hi_ = 0.0, hi
+    for _ in range(40):
+        mid = (lo_ + hi_) / 2
+        if f(mid) < t:
+            lo_ = mid
+        else:
+            hi_ = mid
+    return (lo_ + hi_) / 2
+
+
+def warp_clip(data, f, ca_len, our_len):
+    """A prop clip played on your clip's clock: at your time t it shows CA's frame at f's inverse of t. Same skeleton,
+    bones and frame rate; every bone written in every frame."""
+    import tw_anim
+    from unit_anim import _nlerp, _write_anim
+    a = tw_anim.read(data)
+    fr = list(tw_anim.frames(a))
+    fps = a['fps'] or 20
+    n_new = max(2, int(round(our_len * fps)) + 1)
+    nb, last = len(a['bones']), len(fr) - 1
+    out = []
+    for k in range(n_new):
+        x = min(max(_inverse(f, k / fps, ca_len) * fps, 0.0), last)
+        i = min(int(x), max(last - 1, 0))
+        u = x - i
+        j = min(i + 1, last)
+        out.append({b: (tuple(p + (q - p) * u for p, q in zip(fr[i][b][0], fr[j][b][0])),
+                        _nlerp(fr[i][b][1], fr[j][b][1], u)) for b in range(nb)})
+    return _write_anim(a['skeleton'], a['bones'], out, fps)
+
+
+def prop_clips(parsed, files, f, ca_len, our_len, game_dir, stem, slot, notes):
+    """The ANIMATED_PROP clips of the replaced CA fire clip's timing files, warped to your clip with the map f (CA
+    time -> yours, from fire_timing) and renamed into your unit's folder: {game path: bytes}. The timing entries are
+    changed in place to point at them. A prop clip that isn't in the game's files keeps CA's (with a note)."""
+    out, kept = {}, []
+    for _field, (_path, m) in parsed.items():
+        for e in m['entries']:
+            if e['tag'] != PROP_TAG or (e['tag'], e['ver']) not in anim_meta.FIELDS:
+                continue
+            src = anim_meta.decode(e)[PROP_ANIM_FIELD]
+            if not src:
+                continue
+            if not files.exists(src):
+                kept.append(src.replace('\\', '/').split('/')[-1])
+                continue
+            new = f'{game_dir}/{stem}_slot{slot}_prop{len(out) + 1}.anim'
+            if new not in out:
+                out[new] = warp_clip(files.read(src), f, ca_len, our_len)
+            set_text(e, PROP_ANIM_FIELD, new)
+    if out:
+        notes.append(f"Animations: {stem}: the weapon's own clip (bow string or sling cords) fitted to your release too")
+    if kept:
+        notes.append(f"Animations: {stem}: the weapon's own clip {', '.join(sorted(set(kept)))} is not in the game's "
+                     "files here, so it keeps CA's timing")
     return out

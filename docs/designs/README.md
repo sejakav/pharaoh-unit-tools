@@ -15,3 +15,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Other animation sources](d7-other-animation-sources.md) | D7 | M |
 | [Detail-level quality](d11-detail-levels.md) | D11 | M |
 | [Weapon types, Mixamo shopping lists, one button per job](presets.md) (round 2) | A8, A9, A6 | S + S + M |
+| [Missile weapon types, fire-loop and shot-line checks](missile2.md) (round 3) | D6, A8 | S + S |

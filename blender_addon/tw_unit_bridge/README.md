@@ -250,6 +250,41 @@ replaced CA clip's timing file says that (FIRE_POS); the unit editor now moves i
   CA's own clips. The editor's side: `py test_anim_timing.py` in phar_scan (checks 8 to 11: every missile tag reads,
   CA's bow, sling and javelin fire files retimed onto other CA clips, the Shooting actions and Use my clips).
 
+### Missile weapon types and fire-clip checks (added by a separate AI, roadmap D6 round 3, "missile2")
+
+- **Start Here: "What does this unit fight with?"** now also offers **Bow**, **Javelins and Shield** and **Sling
+  (shield optional)**. Each sets the Weapon (a new **Sling (+ Shield)** choice holds the shield on the forearm; the
+  sling has no bone in the hand, its cords are CA's own prop), gives a Mixamo shopping list (the fire clip is needed,
+  the aim loop and melee are nice to have: CA's are kept) and names the CA unit to copy in the unit editor:
+  Upper Egyptian archers (`hu1_basic_sword_and_longbow`), Kaskian javelin throwers
+  (`hu1_basic_sword_and_shield_javelin`), Seafaring slingers (`hu1_basic_sling_and_shield`), each with alternatives
+  (Royal Archers, Medjai archers with shields; Seafaring javelinmen, Phrygian skirmishers; Hittite slingers, Lower
+  Egyptian militia slingers). These were checked in CA's animation tables (fire and aim actions from the bow,
+  javelins and sling folders) and the Assembly Kit (ordinary Pharaoh missile foot units that play those tables).
+  Mixamo has no named bow or sling pack that could be vouched for here, so the list says "e.g." (search "bow",
+  "arrow" or "throw"). Clip names with bow, arrow, archer, javelin or sling pick the type.
+- **Make Animations from Folder** lists fire and aim clips under their roles with the release, e.g.
+  "bow_aim_recoil (the arrow leaves at 0.42 s, guessed)", and the warnings below.
+- **The fire-loop check.** A fire or aim clip loops (CA's fire clip starts and ends at full draw), so each hand
+  must end within 5 cm of where it starts, against the root. Otherwise the report and the unit editor warn: trim the
+  clip to start and end in the same pose.
+- **The shot-line check and Face the Shot Forward** (panel 2, under Mark Release Here; on by default). The game
+  launches the shot straight ahead. For a bow, the line from the string hand to the bow hand at the release (over the
+  whole clip for an aim loop) must be within 20 degrees of forward (CA's own archer: 13 degrees). A bow clip that
+  shoots further off (a Mixamo archer standing side-on) is turned about the up axis at export, the whole body round
+  the root, and clips.json records `turned_deg`. With the option off it is written as it is and warned. For a
+  javelin the line from the throwing shoulder to the hand at the release is checked against 35 degrees (CA's throws:
+  3 to 29 degrees) and only warned; slings are not checked (the pouch whips round).
+- clips.json's `checks` gets `missile`: `loop` (`gap_cm`, `hand`, `off`) and `shot` (`deg`, positive to the soldier's
+  right, `off`, `kind`).
+- **The bow string and sling cords (part P2, in the unit editor).** CA's fire clip plays a second clip on the
+  weapon's own model; it is now fitted to your release the same way as the timing file (written beside your clip as
+  `<clip>_slot<N>_prop1.anim`). If the game's files don't have it, CA's is kept with a note. Still not done: the
+  sling cords are not moved onto your hand, a custom bow mesh is swapped for CA's while firing, moving fire (P3).
+- Check 30 tests the three types, the turn and the warning, the loop warning, the batch report and, with
+  CA_ANIMS_DIR, that CA's own bow and javelin fire clips pass both checks. The editor's side: tests 12 to 14 of
+  `py test_anim_timing.py` in phar_scan.
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.
