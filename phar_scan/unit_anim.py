@@ -1,0 +1,419 @@
+"""A unit's own animation table (roadmap B7, step B0): the copied unit's table, with chosen actions taking the clips of
+another of the game's tables.
+
+Written 8 Dec 2026 by a separate AI (Claude, from the Unit Bridge add-on chat), not by this toolkit's author.
+Design: notes/B7 custom art design - separate AI draft.md, "Step B revisited". Step B0 (another table's clips)
+confirmed in game 8 Dec 2026. Step B1 (8 Dec 2026, same AI): an action can take the unit's own clips instead, .anim
+files the Unit Bridge add-on wrote from Blender (a folder with its clips.json); each own clip gets the settings of the
+CA clip it replaces (hand poses and weapon docking in the .anm.meta, sounds, blend, weight), and the .anim goes into the
+mod's pack under animations/battle/<skeleton>/<unit key>/. B1 seen working in game 8 Dec 2026.
+Step B2 (8 Dec 2026, same AI): the replaced CA clip's timing files (.anm.meta / .meta and .snd.meta) are copied and
+retimed to your clip (anim_meta.py): times before the blow stretch to fit before your clip's impact, times after it
+to fit after (the add-on writes the impact into clips.json); the blow's position (IMPACT_POS) moves with your clip's
+root. A clip without an impact is stretched evenly.
+
+What was checked (Pharaoh's animations/animation_tables/animation_tables.animpack, read with AssetEditor's layout):
+  the animpack: int count, then per file: i16-length path, int size, bytes. It holds animation_tables.bin and one
+  .frg per table, named after it.
+  .bin (version 2): int version, int entries; per entry: name, skeleton, mount (i16-length strings), int fragment
+  count, per fragment a name and an int, then a short.
+  .frg: int skeleton-name count and the names, int min slot, int max slot, int row count; per row: int id, int slot,
+  strings anim, meta, sound meta, skeleton, float blend, float weight, int, int (weapon bone mask), string comment,
+  byte ignore. Rows with the same slot are alternatives the game picks between.
+A unit's table is land_units.man_animation, a battle_animations_table key. The mod gets a table of its own (key: the
+unit's key), its own .frg and .bin in an animpack of its own, the battle_animations_table row and the unit's
+man_animation pointing at it. Nothing of CA's is replaced. Whether Pharaoh reads a mod's animpack is the open question
+the first in-game test answers.
+"""
+import json
+import os
+import re
+import struct
+
+import unit_creator as uc
+import anim_meta
+
+TABLES = 'animations/animation_tables/animation_tables.animpack'
+GENERATED = {}          # table key -> .frg bytes built this run (the card renderer finds the stand pose there)
+OWN_FILES = {}          # game path -> .anim bytes of the units' own clips built this run (the card renderer reads them)
+CATEGORIES = (('stand', 'Standing'), ('idle', 'Idles'), ('walk', 'Walking'), ('run', 'Running'), ('charge', 'Charging'),
+              ('attack', 'Attacks'), ('death', 'Deaths'), ('celebrat', 'Celebrating'), ('', 'Other'))
+MAIN = {'stand', 'idle', 'walk', 'run', 'charge', 'attack', 'death', 'celebrat'}
+CATEGORY_ORDER = ('death', 'celebrat', 'attack', 'charge', 'run', 'walk', 'idle', 'stand')   # first word found wins
+
+
+# ---------------------------------------------------------------- the formats
+
+def _str(b, i):
+    n = struct.unpack_from('<h', b, i)[0]
+    return b[i + 2:i + 2 + n].decode('utf-8', 'replace'), i + 2 + n
+
+
+def _wstr(s):
+    b = s.encode('utf-8')
+    return struct.pack('<h', len(b)) + b
+
+
+def read_animpack(b):
+    n, i, out = struct.unpack_from('<i', b, 0)[0], 4, {}
+    for _ in range(n):
+        name, i = _str(b, i)
+        size = struct.unpack_from('<i', b, i)[0]; i += 4
+        out[name.replace('\\', '/').lower()] = b[i:i + size]; i += size
+    return out
+
+
+def write_animpack(files):
+    out = [struct.pack('<i', len(files))]
+    for name, data in files.items():
+        out += [_wstr(name), struct.pack('<i', len(data)), data]
+    return b''.join(out)
+
+
+def read_bin(b):
+    ver, n = struct.unpack_from('<ii', b, 0)
+    i, out = 8, []
+    for _ in range(n):
+        name, i = _str(b, i); skel, i = _str(b, i); mount, i = _str(b, i)
+        refs = []
+        count = struct.unpack_from('<i', b, i)[0]; i += 4
+        for _ in range(count):
+            r, i = _str(b, i); x = struct.unpack_from('<i', b, i)[0]; i += 4; refs.append((r, x))
+        tail = struct.unpack_from('<h', b, i)[0]; i += 2
+        out.append({'name': name, 'skeleton': skel, 'mount': mount, 'fragments': refs, 'tail': tail})
+    if i != len(b):
+        raise uc.Problem('animations: the game\'s animation table has a layout this editor does not know')
+    return ver, out
+
+
+def write_bin(ver, entries):
+    out = [struct.pack('<ii', ver, len(entries))]
+    for e in entries:
+        out += [_wstr(e['name'].lower()), _wstr(e['skeleton'].lower()), _wstr(e['mount'].lower()),
+                struct.pack('<i', len(e['fragments']))]
+        for r, x in e['fragments']:
+            out += [_wstr(r.lower()), struct.pack('<i', x)]
+        out.append(struct.pack('<h', e['tail']))
+    return b''.join(out)
+
+
+def read_frg(b):
+    i, skels = 4, []
+    for _ in range(struct.unpack_from('<i', b, 0)[0]):
+        s, i = _str(b, i); skels.append(s)
+    lo, hi, count = struct.unpack_from('<iii', b, i); i += 12
+    rows = []
+    for _ in range(count):
+        rid, slot = struct.unpack_from('<ii', b, i); i += 8
+        anim, i = _str(b, i); meta, i = _str(b, i); snd, i = _str(b, i); skel, i = _str(b, i)
+        blend, weight, a, wb = struct.unpack_from('<ffii', b, i); i += 16
+        comment, i = _str(b, i)
+        ignore = b[i]; i += 1
+        rows.append({'id': rid, 'slot': slot, 'anim': anim, 'meta': meta, 'snd': snd, 'skeleton': skel, 'blend': blend,
+                     'weight': weight, 'a': a, 'weapon_bone': wb, 'comment': comment, 'ignore': ignore})
+    if i != len(b):
+        raise uc.Problem('animations: an animation fragment has a layout this editor does not know')
+    return {'skeletons': skels, 'min': lo, 'max': hi, 'rows': rows}
+
+
+def write_frg(f):
+    out = [struct.pack('<i', len(f['skeletons']))] + [_wstr(s) for s in f['skeletons']]
+    out.append(struct.pack('<iii', f['min'], f['max'], len(f['rows'])))
+    for r in f['rows']:
+        out += [struct.pack('<ii', r['id'], r['slot']), _wstr(r['anim']), _wstr(r['meta']), _wstr(r['snd']),
+                _wstr(r['skeleton']), struct.pack('<ffii', r['blend'], r['weight'], r['a'], r['weapon_bone']),
+                _wstr(r['comment']), bytes([r['ignore']])]
+    return b''.join(out)
+
+
+# ---------------------------------------------------------------- the game's tables
+
+class Tables:
+    """The game's animation tables, read once from data.pack."""
+
+    def __init__(self, files):
+        if not files.exists(TABLES):
+            raise uc.Problem('animations: the game\'s animation tables are not in its packs')
+        self.pack = read_animpack(files.read(TABLES))
+        self.ver, entries = read_bin(self.pack['animations/animation_tables/animation_tables.bin'])
+        self.entries = {e['name']: e for e in entries}
+        self._frg = {}
+
+    def frg(self, key):
+        key = key.lower()
+        if key not in self._frg:
+            b = self.pack.get(f'animations/animation_tables/{key}.frg')
+            if b is None:
+                raise uc.Problem(f'animations: the game has no animation fragment for {key}')
+            self._frg[key] = read_frg(b)
+        return self._frg[key]
+
+    def actions(self, key):
+        """The table's actions (slots) for the page: slot, label, category, clip count, a few clip names."""
+        f = self.frg(key)
+        by = {}
+        for r in f['rows']:
+            if r['slot'] == 0:
+                continue
+            by.setdefault(r['slot'], []).append(r)
+        out = []
+        for slot, rs in by.items():
+            names = [clip_name(r['anim']) for r in rs]
+            label = action_label(names[0])
+            cat = next((c for c in CATEGORY_ORDER if c in label), '')
+            out.append({'slot': slot, 'label': label, 'category': cat, 'count': len(rs), 'clips': names[:4]})
+        return out
+
+    def sources(self, base_key, slot):
+        """Other tables with the same skeleton that have this action: [(table, clip count, first clip)]."""
+        skel = self.entries[base_key.lower()]['skeleton']
+        out = []
+        for name, e in self.entries.items():
+            if name == base_key.lower() or e['skeleton'] != skel or e['mount']:
+                continue
+            try:
+                rs = [r for r in self.frg(name)['rows'] if r['slot'] == slot]
+            except uc.Problem:
+                continue
+            if rs:
+                out.append((name, len(rs), clip_name(rs[0]['anim'])))
+        return out
+
+
+def clip_name(path):
+    return re.sub(r'\.anim$', '', path.replace('\\', '/').split('/')[-1])
+
+
+ACTION_WORDS = {'stand', 'idle', 'walk', 'run', 'charge', 'attack', 'death', 'die', 'dying', 'dead', 'celebrate',
+                'celebration', 'taunt', 'combat', 'sprint', 'turn', 'jump', 'fall', 'knock', 'knocked', 'hit', 'block',
+                'dodge', 'shuffle', 'crouch', 'kneel', 'sit', 'fire', 'reload', 'aim', 'throw', 'climb', 'push', 'cheer',
+                'stagger', 'recoil', 'getup', 'get', 'rout', 'flee', 'panic', 'ready', 'unready', 'equip', 'unequip',
+                'draw', 'sheathe', 'swim', 'wade', 'brace', 'parry', 'defend', 'defence', 'defense', 'kill', 'killed',
+                'small', 'large', 'shield', 'formation', 'march', 'pose', 'look', 'react', 'reaction', 'step', 'strafe'}
+
+
+def action_label(clip):
+    """'hu1_sws_run_01_slow' -> 'run slow': CA's file name without the skeleton and weapon prefixes and numbers."""
+    words = clip.lower().split('_')
+    k = next((i for i, w in enumerate(words[:4]) if w in ACTION_WORDS), min(2, len(words) - 1))
+    words = [w for w in words[k:] if not w.isdigit()]
+    return ' '.join(words) or clip
+
+
+# ---------------------------------------------------------------- the build
+
+CLIPS_LIST = 'clips.json'
+
+
+def own_clips(folder):
+    """The clips the Unit Bridge add-on wrote into a folder: {'folder', 'skeleton', 'clips': [{file, name, seconds,
+    speed, direction, role}]}, only those whose .anim is there."""
+    folder = (folder or '').strip().strip('"')
+    path = os.path.join(folder, CLIPS_LIST)
+    if not folder or not os.path.isfile(path):
+        raise uc.Problem(f'animations: no {CLIPS_LIST} in {folder or "(no folder)"}; write the clips with the Unit Bridge '
+                         "add-on's Export Pharaoh Animation or Batch Retarget first")
+    try:
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+    except ValueError as exc:
+        raise uc.Problem(f'animations: {path} is not readable ({exc})')
+    clips = [c for c in data.get('clips', []) if os.path.isfile(os.path.join(folder, c.get('file', '')))]
+    return {'folder': folder, 'skeleton': data.get('skeleton', ''), 'fps': data.get('fps', 20), 'clips': clips}
+
+
+def anim_head(b):
+    """(version, skeleton name, seconds) of an .anim file."""
+    if len(b) < 18:
+        raise ValueError('too short')
+    ver, _one, fps = struct.unpack_from('<IIf', b, 0)
+    n = struct.unpack_from('<h', b, 12)[0]
+    skel = b[14:14 + n].decode('latin-1')
+    secs = struct.unpack_from('<f', b, 14 + n + 4)[0]
+    return ver, skel, secs
+
+
+def _qrot(q, v):
+    x, y, z, w = q
+    tx, ty, tz = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
+    return (v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx)
+
+
+def _root_at(data, secs):
+    """The clip's root (animroot, translation and rotation xyzw) at a time."""
+    import tw_anim
+    a = tw_anim.read(data)
+    fr = list(tw_anim.frames(a))
+    if not fr or a['bones'][0][0] != 'animroot':
+        return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)
+    return fr[max(0, min(len(fr) - 1, int(round(secs * a['fps']))))][0]
+
+
+def _move_impact(pos, ca_root, our_root):
+    """A point given against CA's root at its blow, put at the same place against your clip's root at yours."""
+    (ct, cq), (ot, oq) = ca_root, our_root
+    rel = _qrot((-cq[0], -cq[1], -cq[2], cq[3]), tuple(pos[i] - ct[i] for i in range(3)))
+    turned = _qrot(oq, rel)
+    return tuple(ot[i] + turned[i] for i in range(3))
+
+
+def _timing(files, key, template, slot, game_dir, stem, data, info, log):
+    """The replaced CA clip's timing files, retimed to your clip: {row field: new path}, {path: bytes}."""
+    ca_anim = files.read(template['anim'])
+    ca_len = anim_head(ca_anim)[2]
+    our_len = anim_head(data)[2]
+    parsed = {}
+    for field in ('meta', 'snd'):
+        path = template.get(field)
+        if path and files.exists(path):
+            try:
+                parsed[field] = (path, anim_meta.read(files.read(path)))
+            except (ValueError, struct.error, UnicodeDecodeError) as exc:
+                raise uc.Problem(f'{key}: could not read the timing file {path} of the clip it replaces ({exc})')
+    hit = next((anim_meta.impact(m) for _p, m in parsed.values() if anim_meta.impact(m)), None)
+    ca_hit = hit[0] if hit else None
+    our_hit = info.get('impact')
+    if ca_hit is not None and our_hit is None:
+        log.setdefault('notes', []).append(f"Animations: {stem} has no impact moment (mark one in Blender with Mark "
+                                           f"Impact Here); the blow of {clip_name(template['anim'])} was stretched to "
+                                           f"{ca_hit * our_len / ca_len:.2f} s")
+    fields, out = {}, {}
+    ca_root = our_root = None
+    for field, (path, m) in parsed.items():
+        anim_meta.retime(m, ca_len, our_len, ca_hit, our_hit)
+        if ca_hit is not None and our_hit is not None:
+            for e in m['entries']:
+                if e['tag'] in ('IMPACT_POS', 'IMPACT_DIRECTION_POS') and e['ver'] >= 10:
+                    if ca_root is None:
+                        ca_root, our_root = _root_at(ca_anim, ca_hit), _root_at(data, our_hit)
+                    anim_meta.set_vector(e, _move_impact(anim_meta.vector(e), ca_root, our_root))
+        ext = next(x for x in ('.anm.meta', '.snd.meta', '.meta') if path.lower().endswith(x))
+        new = f'{game_dir}/{stem}_slot{slot}{ext}'
+        out[new] = anim_meta.write(m)
+        fields[field] = new
+    return fields, out
+
+
+def _own_rows(key, folder, names, template, slot, files=None, infos=None, log=None):
+    """Rows and files for the unit's own clips in one action: each clip takes the replaced CA clip's settings, its
+    timing files retimed to the clip (with files given)."""
+    rows, out = [], {}
+    infos = infos or {}
+    for name in names:
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            raise uc.Problem(f'{key}: your clip {name} is not in {folder}')
+        with open(path, 'rb') as fh:
+            data = fh.read()
+        try:
+            ver, skel, _secs = anim_head(data)
+        except (ValueError, struct.error, UnicodeDecodeError):
+            raise uc.Problem(f'{key}: {name} is not an animation file')
+        if ver != 7:
+            raise uc.Problem(f"{key}: {name} is a version {ver} animation file; Pharaoh's are version 7")
+        if skel != template['skeleton']:
+            raise uc.Problem(f"{key}: {name} moves the {skel} skeleton; the clip it replaces (slot {slot}) moves "
+                             f"{template['skeleton']}")
+        game_dir = f"animations/battle/{template['skeleton']}/{key}"
+        game_path = f"{game_dir}/{re.sub(r'[^a-z0-9_.]', '_', name.lower())}"
+        out[game_path] = data
+        row = dict(template, anim=game_path)
+        if files is not None:
+            stem = re.sub(r'[^a-z0-9_]', '_', name.lower()[:-5] if name.lower().endswith('.anim') else name.lower())
+            fields, got = _timing(files, key, template, slot, game_dir, stem, data, infos.get(name, {}), log if log is not None else {})
+            row.update(fields)
+            out.update(got)
+        rows.append(row)
+    return rows, out
+
+
+def changes(u):
+    return bool(((u.get('anim') or {}).get('slots')))
+
+
+def build(gdb, files, tables, u, rows, log):
+    """The unit's own table. Returns (bin entry, {.frg path: bytes}) and sets rows (battle_animations_table row, the
+    unit's man_animation)."""
+    spec = u.get('anim') or {}
+    chosen = {int(k): v for k, v in (spec.get('slots') or {}).items()}
+    if not chosen:
+        return None, {}, {}
+    key = u['key'].lower()
+    land = [r for r in rows.get('land_units', []) if r.get('key') == u['key']]
+    if not land:
+        raise uc.Problem(f'{key}: no land_units row to give its own animations to')
+    base_key = (land[0].get('man_animation') or '').lower()
+    if base_key not in tables.entries:
+        raise uc.Problem(f"{key}: its animations ({base_key or 'none'}) are not in the game's animation tables")
+    if key in tables.entries or key in gdb.keys_of('battle_animations_table', 'key'):
+        raise uc.Problem(f'animations: the game already has an animation table called {key}; give the unit another key')
+    base = tables.entries[base_key]
+    f = tables.frg(base_key)
+    new_rows = list(f['rows'])
+    notes, own_files = [], {}
+    infos = None   # your clips.json, read when an action takes your clips
+    for slot, c in sorted(chosen.items()):
+        own = c.get('own')
+        if own:   # step B1: the unit's own clips
+            names = [own] if isinstance(own, str) else list(own)
+            had = [r for r in new_rows if r['slot'] == slot]
+            if not had:
+                raise uc.Problem(f"{key}: its table has no clip in slot {slot} to take the hand poses and sounds from; "
+                                 "give your clips to an action it already has")
+            if infos is None:
+                infos = {c['file']: c for c in own_clips(spec.get('clips') or '')['clips']}
+            src, got = _own_rows(key, spec.get('clips') or '', names, had[0], slot, files, infos, log)
+            own_files.update(got)
+            mode = c.get('mode') or 'replace'
+            if mode == 'replace':
+                new_rows = [r for r in new_rows if r['slot'] != slot]
+            new_rows += src
+            notes.append(f"{action_label(clip_name(had[0]['anim']))}: your {', '.join(clip_name(n) for n in names)} "
+                         f"{'instead of' if mode == 'replace' else 'added to'} its {len(had)} clip(s)")
+            continue
+        src_key = (c.get('from') or '').lower()
+        if src_key not in tables.entries:
+            raise uc.Problem(f'{key}: no animation table {src_key} in the game')
+        if tables.entries[src_key]['skeleton'] != base['skeleton']:
+            raise uc.Problem(f"{key}: {src_key} plays on {tables.entries[src_key]['skeleton']}, the unit on "
+                             f"{base['skeleton']}")
+        src = [dict(r) for r in tables.frg(src_key)['rows'] if r['slot'] == slot]
+        if not src:
+            raise uc.Problem(f'{key}: {src_key} has no clips for that action (slot {slot})')
+        for r in src:
+            if not files.exists(r['anim']):
+                raise uc.Problem(f"{key}: the clip {r['anim']} is not in the game's packs")
+        mode = c.get('mode') or 'replace'
+        had = [r for r in new_rows if r['slot'] == slot]
+        if mode == 'replace':
+            new_rows = [r for r in new_rows if r['slot'] != slot]
+        new_rows += src
+        notes.append(f"{action_label(clip_name((had or src)[0]['anim']))}: "
+                     f"{'instead of' if mode == 'replace' else 'added to'} its {len(had)} clip(s), {len(src)} from {src_key}")
+    frg = dict(f, rows=new_rows)
+    frg['min'] = min(f['min'], *(r['slot'] for r in new_rows))
+    frg['max'] = max(f['max'], *(r['slot'] for r in new_rows))
+    data = write_frg(frg)
+    if read_frg(data)['rows'] != new_rows:
+        raise uc.Problem('animations: the new fragment does not read back the same')
+    GENERATED[key] = data
+    entry = dict(base, name=key)
+    bat = next((r for r in gdb.table('battle_animations_table')['rows'] if r.get('key') == base_key), None)
+    row = dict(bat) if bat else {'key': key, 'skeleton': base['skeleton']}
+    row['key'] = key
+    rows.setdefault('battle_animations_table', []).append(row)
+    for r in land:
+        r['man_animation'] = key
+    log.setdefault('notes', []).append(f"Animations: its own table {key} (from {base_key}): " + '; '.join(notes))
+    OWN_FILES.update(own_files)
+    return entry, {f'animations/animation_tables/{key}.frg': data}, own_files
+
+
+def pack(mod, ver, entries, frgs):
+    """The mod's animpack, with its .bin listing the units' own tables."""
+    if not entries:
+        return {}
+    name = f'animations/animation_tables/{mod.lower()}_tables'
+    files = {f'{name}.bin': write_bin(ver, entries)}
+    files.update(frgs)
+    return {f'{name}.animpack': write_animpack(files)}

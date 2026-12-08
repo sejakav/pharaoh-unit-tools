@@ -1,0 +1,386 @@
+"""Pharaoh battle animations (.anim) written straight from Blender, and CA's read back onto the rig.
+
+Added by a separate AI (Claude) in v0.6.0, not the add-on's original author.
+
+The format (checked on CA's Pharaoh clips, e.g. hu1_sws_stand_01.anim, read to the last byte by the unit editor's
+tw_anim.py, a port of AssetEditor's AnimationFile.cs), version 7:
+    u32 7 | u32 1 | f32 frames per second (20) | i16-length skeleton name | u32 0 (no extra names) | f32 length
+    (seconds; (frames - 1) / fps) | u32 bones, each: name, i32 parent | i32 x bones: translation index per bone,
+    i32 x bones: rotation index per bone (-1 none, 10000 + n a static value, n a per-frame one) | u32, u32 static
+    counts, the static values | i32, i32 per-frame counts, i32 frames, then per frame the translations (3 x f32) and
+    rotations (x, y, z, w as i16 / 32767).
+Each bone's translation and rotation are local to its parent, in game axes; world = parent world x T x R.
+CA's clips play on humanoid01 (72 bones, the skirt included, keyed by hand, except skirt_front_0/1/2, which only
+humanoid01s has and the game's cloth moves). Checked: CA's stand and attack clips read onto the rig and written back
+come out the same (translations exact, rotations within 0.003 degrees, the 16-bit rounding).
+
+Blender to game: the rig's rest pose is the game's bind pose (checked: AssetEditor's Pharaoh rig, heads within
+0.1 mm). With C the game-to-armature axes (game (x, y, z) -> armature (-x, -z, y)) and, per bone, the fixed offset
+R = (C x bind world)^-1 x rest world (Blender's bones point along their own y, the game's do not), a posed bone's
+game world matrix is C^-1 x posed world x R^-1, and its local one parent^-1 x world.
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+from pathlib import Path
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+FPS = 20
+C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+C_INV = C.inverted()
+# the kilt: in humanoid01 the front flaps (skirt_front_left/right_0) are children of the thighs, so they follow them
+# anyway, and skirt_front_0/1/2 (humanoid01s only) are the game's cloth. The back panel (skirt_back_0/1/2) hangs from
+# root. Measured on CA's walk, run and attack: it barely follows the legs (a near-constant 5-28 degree bend), and a
+# rule turning it with the thighs came out further from CA's than leaving it at its bind pose (walk: 9 against 5
+# degrees on skirt_back_0). So nothing follows by default; SKIRT_FOLLOW is kept for a unit that wants it.
+SKIRT_FOLLOW = {}
+PELVIS = "root"
+
+
+def skeletons() -> dict:
+    p = Path(__file__).resolve().parent.parent / "profiles" / "skeletons" / "pharaoh_anim_skeletons.json"
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _local(t, q) -> Matrix:
+    return Matrix.Translation(Vector(t)) @ Quaternion((q[3], q[0], q[1], q[2])).normalized().to_matrix().to_4x4()
+
+
+def bind_worlds(sk: dict) -> dict:
+    """Game-space bind world matrix of every bone of humanoid01s."""
+    bones = sk["humanoid01s"]["bones"]
+    out = {}
+    for name, parent in bones:
+        L = _local(*sk["bind"][name])
+        out[name] = (out[bones[parent][0]] @ L) if parent >= 0 else L
+    return out
+
+
+def offsets(arm, bind_w: dict) -> dict:
+    """Per bone: R = (C x bind world)^-1 x rest world (armature space)."""
+    return {b.name: (C @ bind_w[b.name]).inverted() @ b.matrix_local for b in arm.data.bones if b.name in bind_w}
+
+
+# ---------------------------------------------------------------- writing
+
+def _wstr(s: str) -> bytes:
+    b = s.encode("utf-8")
+    return struct.pack("<h", len(b)) + b
+
+
+def write_anim(path, skeleton: str, bones: list, frames: list, fps: float = FPS) -> int:
+    """bones: [(name, parent index)]; frames: [[(t xyz, q xyzw) per bone]]. Every bone per frame (no static data)."""
+    nb = len(bones)
+    out = [struct.pack("<IIf", 7, 1, float(fps)), _wstr(skeleton), struct.pack("<I", 0),
+           struct.pack("<f", (len(frames) - 1) / fps), struct.pack("<I", nb)]
+    for name, parent in bones:
+        out += [_wstr(name), struct.pack("<i", parent)]
+    out.append(struct.pack(f"<{nb}i", *range(nb)))
+    out.append(struct.pack(f"<{nb}i", *range(nb)))
+    out.append(struct.pack("<II", 0, 0))
+    out.append(struct.pack("<iii", nb, nb, len(frames)))
+    for fr in frames:
+        out.append(struct.pack(f"<{3 * nb}f", *[c for t, _q in fr for c in t]))
+        qs = []
+        for _t, q in fr:
+            q = np.asarray(q, np.float64)
+            q = q / max(np.linalg.norm(q), 1e-12)
+            qs += [int(round(max(-1.0, min(1.0, c)) * 32767)) for c in q]
+        out.append(struct.pack(f"<{4 * nb}h", *qs))
+    data = b"".join(out)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(data)
+    return len(data)
+
+
+def read_anim(data: bytes) -> dict:
+    """Version 7 only (Pharaoh's), every layout CA uses: static and per-frame values."""
+    o = 0
+
+    def u(fmt):
+        nonlocal o
+        v = struct.unpack_from(fmt, data, o)
+        o += struct.calcsize(fmt)
+        return v
+
+    def s():
+        nonlocal o
+        n = struct.unpack_from("<h", data, o)[0]
+        v = data[o + 2:o + 2 + n].decode("utf-8")
+        o += 2 + n
+        return v
+    ver, _one, fps = u("<IIf")
+    if ver != 7:
+        raise ValueError(f"animation version {ver}; Pharaoh's are 7")
+    skel = s()
+    for _ in range(u("<I")[0]):
+        s()
+    dur, = u("<f")
+    nb, = u("<I")
+    bones = []
+    for _ in range(nb):
+        bones.append((s(), u("<i")[0]))
+    tm, qm = u(f"<{nb}i"), u(f"<{nb}i")
+
+    def block(nt, nq):
+        ts = [u("<3f") for _ in range(nt)]
+        qs = [tuple(c / 32767.0 for c in u("<4h")) for _ in range(nq)]
+        return ts, qs
+    sp, sr = u("<II")
+    st = block(sp, sr) if (sp or sr) else ([], [])
+    ap, ar, fc = u("<iii")
+    frames = []
+    for _ in range(fc if (ap or ar) else 0):
+        frames.append(block(ap, ar))
+    if o != len(data):
+        raise ValueError("the animation has bytes this reader does not know")
+
+    def value(m, static, dyn):
+        if m < 0:
+            return None
+        return static[m - 10000] if m >= 10000 else dyn[m]
+    out = []
+    for ts, qs in frames or [([], [])]:
+        out.append([(value(tm[i], st[0], ts), value(qm[i], st[1], qs)) for i in range(nb)])
+    return {"fps": fps, "skeleton": skel, "duration": dur, "bones": bones, "frames": out}
+
+
+# ---------------------------------------------------------------- from the rig
+
+def _swing(pelvis_w: Matrix, thigh_w: Matrix, pelvis_b: Matrix, thigh_b: Matrix) -> Quaternion:
+    """The thigh's rotation away from its bind pose, in the pelvis frame."""
+    now = (pelvis_w.inverted() @ thigh_w).to_quaternion()
+    rest = (pelvis_b.inverted() @ thigh_b).to_quaternion()
+    return now @ rest.inverted()
+
+
+def sample_action(context, arm, action, skeleton="humanoid01", skirt=False, frame_range=None) -> tuple[list, list, dict]:
+    """The action on `arm` as game frames for `skeleton`: (bones, frames, info). Every frame of the action's range at
+    the scene's frame rate (the add-on retargets at 20 for Pharaoh)."""
+    sk = skeletons()
+    bones = sk[skeleton]["bones"]
+    bind_w = bind_worlds(sk)
+    R_inv = {n: r.inverted() for n, r in offsets(arm, bind_w).items()}
+    scene = context.scene
+    old_action = arm.animation_data.action if arm.animation_data else None
+    old_frame = scene.frame_current
+    if arm.animation_data is None:
+        arm.animation_data_create()
+    arm.animation_data.action = action
+    pose_was = arm.data.pose_position
+    arm.data.pose_position = "POSE"
+    f0, f1 = (int(round(x)) for x in (frame_range or action.frame_range))
+    missing = [n for n, _ in bones if n not in arm.pose.bones]
+    frames = []
+    try:
+        for f in range(f0, f1 + 1):
+            scene.frame_set(f)
+            W = {}
+            for n, _p in bones:
+                pb = arm.pose.bones.get(n)
+                W[n] = (C_INV @ pb.matrix @ R_inv[n]) if pb is not None else None
+            # bones the rig lacks keep their bind pose under their (posed) parent
+            for i, (n, p) in enumerate(bones):
+                if W[n] is None:
+                    L = _local(*sk["bind"][n])
+                    W[n] = (W[bones[p][0]] @ L) if p >= 0 else L
+            if skirt:
+                pel = W.get(PELVIS)
+                for n, (thighs, k) in SKIRT_FOLLOW.items():
+                    if n not in W or pel is None or any(t not in W for t in thighs):
+                        continue
+                    sw = [_swing(pel, W[t], bind_w[PELVIS], bind_w[t]) for t in thighs]
+                    q = sw[0] if len(sw) == 1 else sw[0].slerp(sw[1], 0.5)
+                    q = Quaternion().slerp(q, k)
+                    pi = dict(bones)[n]
+                    par_w = W[bones[pi][0]]
+                    bind_local = bind_w[bones[pi][0]].inverted() @ bind_w[n]
+                    to_par = (par_w.inverted() @ pel).to_quaternion()      # pelvis frame -> the skirt bone's parent
+                    rot = to_par @ q @ to_par.inverted()
+                    # turned about its own root (where it hangs from the belt) by the thigh's share
+                    W[n] = par_w @ Matrix.Translation(bind_local.to_translation()) @ \
+                        (rot @ bind_local.to_quaternion()).to_matrix().to_4x4()
+            fr = []
+            for n, p in bones:
+                L = (W[bones[p][0]].inverted() @ W[n]) if p >= 0 else W[n]
+                t = L.to_translation()
+                q = L.to_quaternion()
+                fr.append(((t.x, t.y, t.z), (q.x, q.y, q.z, q.w)))
+            frames.append(fr)
+    finally:
+        arm.animation_data.action = old_action
+        arm.data.pose_position = pose_was
+        scene.frame_set(old_frame)
+    return bones, frames, {"frames": len(frames), "fps": scene.render.fps, "missing": missing}
+
+
+def apply_clip(context, arm, clip: dict, name: str):
+    """A game clip (read_anim) as a Blender action on `arm`: the bones the rig has, keyed every frame."""
+    sk = skeletons()
+    bind_w = bind_worlds(sk)
+    R = offsets(arm, bind_w)
+    bones = clip["bones"]
+    act = bpy.data.actions.new(name)
+    if arm.animation_data is None:
+        arm.animation_data_create()
+    arm.animation_data.action = act
+    scene = context.scene
+    rest = {b.name: b.matrix_local for b in arm.data.bones}
+    for f, fr in enumerate(clip["frames"]):
+        W = {}
+        for i, (n, p) in enumerate(bones):
+            t, q = fr[i]
+            if t is None or q is None:
+                bt, bq = sk["bind"].get(n, ((0, 0, 0), (0, 0, 0, 1)))
+                t, q = t or bt, q or bq
+            L = _local(t, q)
+            W[n] = (W[bones[p][0]] @ L) if p >= 0 else L
+        for n, _p in bones:
+            pb = arm.pose.bones.get(n)
+            if pb is None:
+                continue
+            arm_m = C @ W[n] @ R[n]
+            par = pb.parent
+            if par is None:
+                basis = rest[n].inverted() @ arm_m
+            else:
+                par_m = C @ W[par.name] @ R[par.name] if par.name in W else par.matrix
+                basis = (par_m @ rest[par.name].inverted() @ rest[n]).inverted() @ arm_m
+            pb.matrix_basis = basis
+            pb.keyframe_insert("location", frame=f + 1)
+            pb.keyframe_insert("rotation_quaternion", frame=f + 1)
+    return act
+
+
+IMPACT_MARKER = "IMPACT"
+WEAPON_BONE = "be_prop_1"      # the right hand's weapon in Pharaoh's one-hand sets
+
+
+def _worlds(bones, fr):
+    """Game-space world matrices of one frame of local (t, q xyzw) pairs."""
+    W = []
+    for (n, p), (t, q) in zip(bones, fr):
+        L = _local(t, q)
+        W.append(W[p] @ L if p >= 0 else L)
+    return {n: W[i] for i, (n, _p) in enumerate(bones)}
+
+
+def impact_frame(action, bones, frames, frame_start):
+    """(frame into frames, may be fractional; 'marked' or 'guessed'). A pose marker named IMPACT on the action wins;
+    else the middle of the step where the weapon moves fastest against the soldier's root, in the first 80% of the
+    clip. On CA's hu1_sws_attack_01 that guess is frame 16.5, CA's own impact 16.6 (0.828 s)."""
+    for m in getattr(action, "pose_markers", []):
+        if m.name.strip().upper() == IMPACT_MARKER:
+            return max(0, min(len(frames) - 1, int(round(m.frame - frame_start)))), "marked"
+    names = [n for n, _p in bones]
+    if WEAPON_BONE not in names or len(frames) < 4:
+        return None, ""
+    rel = []
+    for fr in frames:
+        W = _worlds(bones, fr)
+        rel.append((W["animroot"].inverted() @ W[WEAPON_BONE]).to_translation())
+    last = max(2, int(len(frames) * 0.8))
+    speeds = [((rel[i + 1] - rel[i]).length, i) for i in range(1, last)]
+    return max(speeds)[1] + 0.5, "guessed"
+
+
+def end_at_start(frames) -> float:
+    """CA's attacks step in and back: the root ends where it started. A clip that travels (Mixamo's lunging attack)
+    has the travel taken off evenly over its length. Returns the metres taken off."""
+    if len(frames) < 2:
+        return 0.0
+    t0, t1 = Vector(frames[0][0][0]), Vector(frames[-1][0][0])
+    drift = Vector((t1.x - t0.x, 0.0, t1.z - t0.z))       # along the ground only (y is up)
+    n = len(frames) - 1
+    for k, fr in enumerate(frames):
+        t, q = fr[0]
+        d = drift * (k / n)
+        fr[0] = ((t[0] - d.x, t[1], t[2] - d.z), q)
+    return drift.length
+
+
+def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=False, role=None,
+                  attacks_return=True) -> dict:
+    """role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
+    None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
+    where they start."""
+    bones, frames, info = sample_action(context, arm, action, skeleton, skirt)
+    role = role_of(Path(out_path).stem) if role is None else role
+    marked = any(m.name.strip().upper() == IMPACT_MARKER for m in getattr(action, "pose_markers", []))
+    if role == "attack" or marked:
+        if attacks_return and role == "attack":
+            info["returned_m"] = end_at_start(frames)
+        k, how = impact_frame(action, bones, frames, int(round(action.frame_range[0])))
+        if k is not None:
+            t, q = frames[min(len(frames) - 1, int(k + 0.5))][0]
+            info.update(impact=k / FPS, impact_how=how, impact_root=[*t, *q])
+    size = write_anim(out_path, skeleton, bones, frames, FPS)
+    root = [fr[0][0] for fr in frames]
+    travel = math.dist(root[0], root[-1]) if len(root) > 1 else 0.0
+    secs = (len(frames) - 1) / FPS
+    fwd = (root[-1][2] - root[0][2]) if len(root) > 1 else 0.0      # the game's forward is +z (CA's walk and run)
+    direction = "still" if travel < 0.15 else "forward" if fwd > 0.7 * travel else "backward" if -fwd > 0.7 * travel else "sideways"
+    info.update(path=str(out_path), bytes=size, seconds=secs, speed=travel / secs if secs else 0.0, direction=direction)
+    return info
+
+
+# ---------------------------------------------------------------- the clips list for the unit editor
+
+CLIPS_FORMAT = "tw_unit_bridge pharaoh clips 1"
+ROLES = (("death", ("death", "die", "dying")), ("celebrate", ("celebrat", "cheer", "victory", "power up", "taunt")),
+         ("attack", ("attack", "slash", "stab", "strike", "kick", "swing")), ("charge", ("charge",)),
+         ("run", ("run", "sprint")), ("walk", ("walk",)), ("stand", ("idle", "stand", "block idle")))
+
+
+def safe(name: str) -> str:
+    keep = "".join(ch if ch.isalnum() else "_" for ch in name.lower())
+    while "__" in keep:
+        keep = keep.replace("__", "_")
+    return keep.strip("_") or "clip"
+
+
+def role_of(name: str) -> str:
+    n = name.lower()
+    return next((role for role, words in ROLES if any(w in n for w in words)), "")
+
+
+def role_by_travel(info: dict) -> str:
+    """When the name says nothing: a clip that walks forward at a walking pace is a walk, faster is a run."""
+    if info.get("direction") != "forward":
+        return ""
+    return "run" if info["speed"] > 2.5 else "walk" if info["speed"] > 0.8 else ""
+
+
+def write_clips_list(folder, infos: list) -> Path:
+    """<folder>/clips.json: every .anim there with its length, travel speed and a guessed role (stand, walk, run,
+    charge, attack, death, celebrate), merged with what the file already listed."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "clips.json"
+    old = {}
+    if path.is_file():
+        try:
+            old = {c["file"]: c for c in json.loads(path.read_text(encoding="utf-8")).get("clips", [])}
+        except (ValueError, KeyError):
+            old = {}
+    for info in infos:
+        f = Path(info["path"]).name
+        role = old.get(f, {}).get("role") or role_of(Path(f).stem) or role_by_travel(info)
+        if role in ("walk", "run", "charge") and info.get("direction") != "forward":
+            role = ""      # a walk backwards or sideways is not the unit's walk
+        old[f] = {"file": f, "name": Path(f).stem, "seconds": round(info["seconds"], 3), "frames": info["frames"],
+                  "speed": round(info["speed"], 3), "direction": info.get("direction", ""), "role": role}
+        if "impact" in info:   # v0.6.1: when the blow lands, and the root there (for the game's IMPACT_POS)
+            old[f].update(impact=round(info["impact"], 3), impact_how=info["impact_how"],
+                          impact_root=[round(x, 5) for x in info["impact_root"]])
+        if info.get("returned_m"):
+            old[f]["returned_m"] = round(info["returned_m"], 3)
+    data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
+            "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return path

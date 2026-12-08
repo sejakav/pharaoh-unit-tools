@@ -1,0 +1,14 @@
+{
+  "mod_name": "claude_test_units",
+  "units": [
+    {
+      "clone_from": "phar_main_fac_amen_kushite_runners",
+      "key": "claude_test_kushite_runners",
+      "name": "Claude's Test Runners",
+      "set": {
+        "land_units.melee_attack": 60,
+        "main_units.num_men": 150
+      }
+    }
+  ]
+}

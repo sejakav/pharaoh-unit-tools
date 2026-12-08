@@ -1,0 +1,31 @@
+{
+ "mod_name": "test1",
+ "units": [
+  {
+   "clone_from": "phar_map_nat_ach_achaean_bowmen",
+   "key": "test1_new_achaean_bowmen",
+   "name": "New Achaean Bowmen",
+   "set": {
+    "main_units.num_men": 300,
+    "main_units.multiplayer_cost": 1
+   },
+   "custom_battle_factions": [
+    "phar_main_bay",
+    "phar_main_kurunta",
+    "phar_main_merneptah",
+    "phar_main_ramesses",
+    "phar_main_seti",
+    "phar_main_setnakhte",
+    "phar_main_tausret",
+    "phar_sea_peleset",
+    "phar_sea_sherden",
+    "troy_main_dan_achilles",
+    "troy_main_dan_argos",
+    "troy_main_dan_ithaca",
+    "troy_main_dan_mycenae",
+    "troy_main_dan_salamis",
+    "troy_main_trj_troy"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+schema_version = "1.0.0"
+id = "tw_unit_bridge"
+version = "0.6.1"
+name = "Total War Unit Bridge"
+tagline = "Retarget Mixamo rigs and clips onto Total War units"
+maintainer = "Local Developer"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+
+[permissions]
+files = "Write .glb exports and bone maps to your output folder"

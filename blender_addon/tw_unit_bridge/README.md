@@ -1,0 +1,274 @@
+# Total War Unit Bridge 0.6.1
+
+Get Mixamo characters and animations onto Total War (Pharaoh / Dynasties and Warhammer III `humanoid01`) rigs in Blender, then into
+TheAssetEditor through its glTF importer.
+
+## Workflow
+
+1. In AssetEditor, export a unit to glTF and import that glTF into Blender. It brings the TW rig, the meshes
+   and a `//skeleton//humanoid01` empty that tells AssetEditor which game skeleton to use later.
+2. Import a Mixamo FBX (FBX Binary, With Skin, 30 FPS).
+3. **1. Mixamo -> TW Rig**: set **Game** and **Weapons** (see Weapon bones below), pick the Mixamo rig as Source and
+   the TW rig as Target, then press **Auto-Align**.
+   - **Move Mesh Skin to TW Rig** bends the selected Mixamo mesh into the TW rest pose, moves its weights onto
+     TW bones (Mixamo middle/pinky fingers go to the index/ring bones), and rebinds it. With **Fit to TW
+     Proportions** (on by default) it also moves every joint onto the game skeleton's; see below.
+   - **Bind Prop** binds a weapon, shield or helmet mesh to the weapon set's bone for that slot (Pharaoh:
+     weapon `be_prop_1`, shield `be_prop_2`; helmet `head`). Model the weapon in the hand; see Weapon bones below.
+4. **2. Animation**: **Retarget Active Mixamo Action** bakes the clip onto the TW rig at the
+   game's frame rate: 20 FPS for Pharaoh (like CA's clips), 30 FPS for Warhammer III. **Batch
+   Retarget Folder** does a whole folder and writes one `.glb` per clip to `<Output Folder>/anims`.
+   **Include Mesh in Clip Files** (on by default) puts the unit's meshes in each clip file, because AssetEditor
+   0.79's importer only imports animations from files that also contain a mesh.
+5. **3. Export to AssetEditor**: check the triangle count against the budget (**Reduce to Budget** if it's over),
+   then **Validate & Export .glb**, then import the file with AssetEditor's glTF importer.
+   For Warhammer III, AssetEditor turns the embedded textures into game DDS files itself. For Pharaoh, see below.
+
+## Notes
+
+- The built-in bone map targets WH3 `humanoid01` (also used by Pharaoh). For other skeletons, press
+  **Save Map JSON**, edit the file and load it in **Skeleton Map JSON**. If the core bones don't match, every
+  step stops with a message listing what's missing instead of doing half a job.
+- **Match TW Rest Pose** (on by default) measures motion from the TW rig's A-pose rather than Mixamo's
+  T-pose. Without it the arms sit about 30 degrees low in every clip.
+- Clips are sampled end to end: the last baked frame is the clip's last pose, so walk and run loops stay
+  seamless. When the clip's length isn't a whole number of game frames it plays up to half a frame longer or
+  shorter (a 1.033 s Mixamo walk becomes 1.05 s at 20 FPS).
+- Exported clip files hold exactly the baked frames, even with other actions in the file (Blender's glTF
+  exporter used to pull every armature action's frame range into the clip).
+- Every exported `.glb` carries exactly one animation, named after the clip, plus the skeleton marker. When
+  the scene has no marker, one is made from the **Game Skeleton** field. Leave that field blank to have
+  AssetEditor build a new skeleton instead.
+
+## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
+
+Retargeted clips can now go straight into the game, with no AssetEditor step.
+
+- **Export Pharaoh Animation** (panel 2, under Retarget) writes the TW rig's active action as a `.anim`, the game's own
+  clip format (version 7, humanoid01, 20 FPS, every bone keyed), to `<Output Folder>/anims/pharaoh`.
+- **Batch Retarget** with **Write Pharaoh .anim Files** on (the default for Pharaoh) does the same for every clip in the
+  folder.
+- Both keep `clips.json` beside the files: each clip's length, how fast and which way it travels (forward, backward,
+  sideways, still) and a guessed role (stand, walk, run, charge, attack, death, celebrate) from its name or, failing
+  that, its travel. A walk or run that goes backwards gets no role.
+- The unit editor's section 10 reads that folder ("Your clips"): give a clip to an action and it replaces CA's clips
+  there. It keeps the replaced clip's hand poses, weapon docking and sounds.
+- Checked: a clip written and read back lands every bone where the Blender action put it (check 16). CA's own clips
+  survive a read and rewrite through Blender within 0.003 degrees.
+- The skirt bones keep their bind pose; making them follow the thighs measured further from CA's than leaving them.
+
+**Attacks (v0.6.1).**
+- **Mark Impact Here** puts a marker named IMPACT on the action at the current frame: the moment the blow lands.
+  The game deals the damage there.
+- Without a mark, a clip named as an attack gets a guessed impact: the middle of the step where the weapon moves
+  fastest against the soldier's root. On CA's hu1_sws_attack_01 the guess is 0.825 s; CA's own mark is 0.828 s.
+- The impact goes into `clips.json`. The unit editor uses it to move the replaced CA clip's damage, camera shake
+  and swing sounds onto your clip.
+- **Attacks Return** (on by default): CA's attacks step in and back, ending where they started. A clip named as an
+  attack that travels has its travel taken off evenly over its length. That takes off 3.3 m for Mixamo's jumping
+  attack, so its feet slide; the slash hardly travels.
+- Check 17 tests the mark and the return.
+
+**Shield hold.** Mixamo's sword-and-shield pack holds the shield strapped along the back of the forearm, fist upright.
+CA's clips grip it with the knuckles pointing through the shield, so CA's measured grip turns the shield flat, like a
+tray, in Mixamo's poses. The new default weapon set for Pharaoh, **One-Hand Weapon + Shield (Mixamo hold)**, lays
+be_prop_2 along the forearm instead:
+
+- the shield's face points out from the back of the hand;
+- it sits 8 cm out from the bones and 12 cm lower;
+- measured on the idle, walk and slash clips with CA's shield, no hand or forearm vertex comes through it.
+
+The CA grip is still in the list for clips made with CA's hold.
+
+## Armour on CA's bodies (added by a separate AI, v0.5.5)
+
+Make only what the soldier wears, on CA's own body, so it fits, shares the army's skin (blood, mud, faces) and plays every
+animation. Section 3, box "Armour on CA's bodies":
+
+1. In the unit editor, set up the unit (section 8 "Look" picks its body, helmet...) and click **Copy parts for Blender**.
+   It copies the previewed soldier's models and textures, read-only, into a folder, with a `parts.json`.
+2. **Import CA Model**: pick that `parts.json` (or single `.rigid_model_v2` files). The parts load onto the Target Rig (TW),
+   skinned, textured, in the bind pose, into a "CA reference parts" collection. They are marked as reference: Export
+   Pharaoh Unit never writes them. Props on be_prop bones (weapons, shields) are left out.
+3. Model or bring in your armour over the body.
+4. **Weights from CA Body** (with your armour selected): each vertex gets the bone weights of the CA skin straight under it
+   (along its normal, up to 12 cm; else the nearest point), at most 4 bones, normalised, and is bound to the rig. Choose
+   "All CA parts" to take weights from helmets and armour too.
+   **Skirt or kilt** (v0.5.6), for a skirt or kilt in one closed piece: import CA's kilt too (the Armor part of a
+   kilted unit) so yours follows its skirt bones. The weights come from every CA part, CA's side-flap bones are left out
+   (CA's kilts are wrapped, and those bones swing the flaps outward in attacks, which would fold a closed kilt into a
+   wedge and tear its front), and the weights are smoothed. Without the tick, the report warns when a mesh follows the
+   side-flap bones. Paint details such as an apron onto the kilt rather than modelling them as a separate layer: a
+   layer just over the kilt sinks into it when the skirt bones swing.
+5. **Export Pharaoh Unit** with **The model is: Armour only**: reference parts are skipped, no far-away stand-in is written
+   (the unit keeps CA's, since its body is CA's), and the armour budget (8,200 triangles) applies.
+6. In the unit editor, section 7: own model, mode "armour only". The armour goes in the Armor slot; body, head and the rest
+   come from section 8.
+
+Checked by check 11 of the check script: CA's body imported and exported again matches CA's file (positions to
+half-float precision, every vertex's bones and weight shares, triangle winding); weights copied onto a shell round the
+body match the body's own (median difference 0.000 on a single-layer body).
+Check 12 checks Skirt or kilt on a made-up kilt with CA's skirt bones: no weight on the side-flap bones, at most 4
+bones per vertex summing to 1, and smaller weight jumps between neighbouring vertices than without the tick.
+
+## Far away: a stand-in built from the parts (added by a separate AI, v0.5.9)
+
+Past 500 m the game draws each soldier as one small "stand-in" model instead of its parts. CA's (checked on
+`troy_imposter_tunic_small_shield`) is one part with its own small textures, levels 4 and 5 (500 m and 10,000 m),
+178 / 88 triangles, every vertex on one bone, and **the weapon and shield are in it** (on be_prop_1 and be_prop_2).
+
+**Export Pharaoh Unit** (Whole soldier or Parts) now builds it that way (**Far Away: Built from the parts**, the
+default): a convex hull per body segment (head, torso, hips with the kilt, upper and lower arms and legs), each on one
+bone, plus the weapons and shields imported with **Import CA Model** (they now come in as reference, in their
+be_prop bone's own frame, at the rig's origin), cut down; then a 256 x 256 texture baked from the real meshes in the
+bind pose (colour, metal and faction mask; Cycles). It writes `<name>_standin.rigid_model_v2` and
+`<name>_standin_*.dds`; the unit editor packs both. **Cut-down copy** is the old way (the model decimated). With parts,
+the first version of each slot is used. If it cannot be built, the export falls back to the cut-down copy and says why.
+
+Checked by check 15 of the check script.
+
+## The Pharaoh look (added by a separate AI, v0.5.8)
+
+Box "Pharaoh look", for art that should sit next to CA's soldiers:
+
+- **Set Up Faction Paint** (active mesh): each material gets a "TW Mask" image (a new black one if it has none) and
+  you are put in Texture Paint on it, in Material Preview. **Primary / Second / Third / Erase** set the brush to red,
+  green, blue or black: where the mask is red the game tints with the faction's primary colour, and so on.
+  **Preview On / Off** shows the selected meshes tinted in the three colours next to it (change them to see other
+  factions). The preview is a node group the export reads straight through: it never changes the textures. Save or
+  pack painted masks with the .blend (Image > Save, or File > External Data > Pack Resources).
+- **Bake Normals**: select the detailed mesh(es) (a sculpt, a subdivided copy, the original bought or Mixamo mesh),
+  then the game mesh last. Cycles bakes their surface into a normal map per material of the game mesh, packed in the
+  .blend and wired in, so Export uses it. **Reach** is how far apart the two surfaces may be (2 cm by default).
+- **Looks Like CA?** (selected meshes): measures each material's textures as Export would write them and compares
+  them with CA's own soldiers (measured from eight of CA's Pharaoh textures: body, wig, legs, bracelet, two armours, a
+  helmet, boots): brightness (CA's whitest linen is 0.28 linear; whites brighter than that look like plastic in
+  battle), metal brightness, gloss, surface detail in the normal map, faction colour on armour, texture pixels per
+  metre (CA's 625-2,920) and triangles per part. The full report goes to the Text Editor ("TW Look Report"), what is
+  outside CA's range to the issues list. CA's own unchanged textures (from Start from CA Model) are left out.
+
+Also in 0.5.8: metal keeps 30% of its colour in the exported diffuse, as CA's metal does (it was black).
+
+Checked by check 14 of the check script.
+
+## A character in parts (added by a separate AI, v0.5.7)
+
+A soldier of your own made of parts, each with versions the game picks from per soldier, so a unit is not clones.
+
+1. **Start from CA Model** (box "Armour on CA's bodies"): pick the `parts.json` of "Copy parts for Blender" (or single
+   models). The parts load as **yours to change**, into a "Your parts (from CA)" collection: CA's weights, its slot
+   (Body, Helm, Armor, Boots, Bracelet, Amulet, Beard) and CA's textures as **Pharaoh texture nodes** (Image Texture
+   nodes named "TW Diffuse", "TW Specular", "TW Normal", "TW Mask"). Weapons and shields stay CA's and are left out.
+2. Change them and add your own pieces. Each mesh gets a **TW Slot** and a **Version** (box "Pharaoh unit", with The
+   model is: Parts; shown for the active mesh). Meshes with the same slot and version are written as one model.
+3. **Export Pharaoh Unit** with **The model is: Parts** writes `<name>_<slot>_<version>.rigid_model_v2` per slot and
+   version, one far-away stand-in built from the first version of each slot, the textures, and `<name>_parts.json`
+   (the list of parts; Import CA Model and Start from CA Model read it back).
+4. In the unit editor, section 7: "parts, with versions". Slots your parts don't fill are emptied (the game's weapons,
+   shield and quiver stay), or kept with "keep the copied unit's parts"; section 8 can fill them with the game's parts.
+
+**Pharaoh texture nodes** work in any material: a node named "TW Mask" is that material's own faction mask (instead
+of the scene-wide Faction Mask image); "TW Diffuse"/"TW Specular"/"TW Normal" are used as they are instead of being
+worked out from the Principled BSDF. An unchanged `.dds` on disk is copied byte for byte (CA's compression and size
+kept); a painted image is written from its pixels. A material with the custom property `tw_skin` (Start from CA Model
+sets it on CA's body) is listed as skin in the parts list, so the editor gives it CA's skin material.
+
+Checked by check 13 of the check script.
+
+## Export Pharaoh Unit: no AssetEditor (added by a separate AI, v0.5.4)
+
+**3. Export to AssetEditor > Export Pharaoh Unit** writes everything Section 7 of the unit editor needs to
+`<Output Folder>/textures`, in one click and without AssetEditor:
+- the four textures per material and `<name>_parts.json` (as Textures Only does);
+- `<name>.rigid_model_v2`: the game's model, laid out like CA's Pharaoh soldiers: 4 LODs at 10 / 20 / 30 / 500 m
+  keeping about 100 / 55 / 27 / 12 % of the triangles (each made by simplifying the mesh, symmetry and weights kept),
+  4 bone weights per vertex, one part per material named as AssetEditor names them, CA's attachment points;
+- `<name>_standin.rigid_model_v2`: the far-away stand-in, about 300 and 150 triangles, which the game draws past
+  500 m (the variant's `low_poly_filename`). Its texture paths are filled in by the unit editor when it packs it.
+
+The model writer was checked against AssetEditor's glTF import of the same mesh: positions within one step of the
+format's 16-bit floats, the same UVs, normals, triangle facing and tangent directions, weights within 1/255; and
+CA's own Pharaoh models read and write back byte for byte. The skeleton is the scene's `//skeleton//` marker
+(humanoid01s for Pharaoh soldiers); both Pharaoh bone tables are in `profiles/skeletons/pharaoh_bone_tables.json`.
+
+## Fit to TW Proportions (added by a separate AI, v0.5.3)
+
+Mixamo bodies are built differently from CA's `humanoid01`: after Auto-Align the Mixamo joints still sit 2-6 cm
+from the game's (the X Bot's elbow 5.8 cm, its shoulder 6.5 cm). The game bends the skin at its own joints, so
+without fitting the elbows, knees and wrists fold a few centimetres off and a weapon sits off the hand.
+
+With **Fit to TW Proportions**, Move Mesh Skin to TW Rig reshapes the mesh as it bends it:
+- each limb, spine, neck and finger segment turns and stretches (or shortens) along its length so its next joint
+  lands on the game's; thickness is kept, and the head, hands and feet keep their size;
+- the hips, chest and hands, where several joints branch, get one smooth reshape that brings those joints as near
+  as it can, squashing or stretching no more than 0.8x-1.25x in any direction; the next segment takes up the rest
+  (CA's lower back starts only 8 cm above the hip joints, Mixamo's 17 cm);
+- CA's collarbones start on the body's centre line, Mixamo's 4.5 cm out: their starts stay put and the collarbone
+  stretches so the upper arm still lands on CA's shoulder (`fit_free_heads` in the bone map).
+
+Measured on the Y Bot and X Bot: the skin around every checked joint sits on the game's joint within 0.6 cm of how
+it sat on Mixamo's own; no face is turned over; 98% of triangles change area by 0.71x-1.53x.
+
+## Triangle budget (added by a separate AI, v0.5.3)
+
+A battle draws thousands of soldiers, so CA keeps them light. Full-detail triangles of CA's Pharaoh models: body
+6,800, armour 8,203, hair 4,888, legs 1,108, bracelet 1,608 (a whole soldier about 22,600), khopesh 452, shield 560.
+Mixamo's Y Bot is 55,320.
+
+- Panel **3** shows the selected meshes' triangles against the **Triangle Budget** (Whole Soldier 23,000, Body,
+  Armour, Hair or Helmet, Shield, Weapon, or Custom). **Validate** warns when it's over.
+- **Reduce to Budget** simplifies the selected meshes until together they fit: UVs, skin weights (re-limited to
+  4 bones, summing to 1) and left-right symmetry are kept, and pieces under 5% of the total are left alone. On
+  the Y Bot: 55,320 -> 22,998 in under a second, the surface within 1.2 mm of the original. Ctrl+Z undoes it.
+- AssetEditor's farther LODs are made from this (Default strategy: 65%, 30%, 10%), so they come out near CA's.
+
+## Weapon bones (added by a separate AI, v0.5.2)
+
+CA's clips hold each weapon bone at a fixed spot in a hand (it moves less than 0.15 cm over a whole clip), but
+the skeleton's rest pose keeps all weapon bones at the feet, about 1.3 m from that spot. The add-on stores the
+grips measured from CA's clips, per **Weapons** set:
+
+| Weapons | Right hand holds | Left hand holds | Measured from |
+| --- | --- | --- | --- |
+| Pharaoh: One-Hand Weapon + Shield | `be_prop_1`, 0.100 m from `hand_right` | `be_prop_2`, 0.054 m from `hand_left` | `hu1_sws_*` (sword and shield) |
+| Warhammer III: Two-Handed Weapon | `be_prop_0`, 0.477 m from `hand_right` | - | `hu1_2hh_stand_idle_01` |
+| Keep Rest Offset (old rule) | `be_prop_0` | `be_prop_1` | not measured: weapons stay about 1.3 m away |
+
+- **Weapon Bones Follow Hands** keys those bones at the grip in every baked clip, so a weapon bound to them sits
+  in the hand exactly where CA's own clips put it. Choosing a **Game** picks its set.
+- **Bind Prop**: place the weapon in the hand (at the rest pose, or at any frame of a baked clip) and press it.
+  The mesh is moved to the weapon bone's rest spot at the feet, which is where CA builds its weapon models
+  (the khopesh and shield sit within 0.3 m of it), and bound there; when a clip plays it lands back in the hand
+  where you put it. A mesh already near the rest spot (a CA weapon) is bound without moving.
+- Before using a grip, the add-on compares the rig's rest pose with the skeleton the grip was measured on. If
+  they differ (an unusual rig or bone axes), that bone keeps its rest offset and a warning says so.
+- Other weapon types (spears, bows, two-handed axes) are not measured yet; extract one of CA's clips for them to
+  add a set to the bone map JSON (`weapon_sets`).
+
+## Importing in AssetEditor 0.79
+
+Right-click a **folder** in your project (not the project itself) and choose **Import > Advanced Import**. If texture
+conversion fails with "DirectXTexNetImpl.dll could not be located", untick **Import Materials**.
+
+## Pharaoh textures
+
+Pharaoh uses an older specular/gloss texture layout, and AssetEditor's glTF importer only builds Warhammer III
+materials. **3. Export to AssetEditor > Export Pharaoh Textures** writes each selected mesh's material as Pharaoh's
+four textures, to `<Output Folder>/textures`, named after **Export Name**:
+
+| File | Contents |
+|---|---|
+| `_diffuse.dds` (BC3, sRGB) | colour, with metal parts dark (base colour x (1 - 0.7 x metallic), as CA keeps ~30% of a metal's colour there); alpha = cut-out |
+| `_specular.dds` (BC3, sRGB) | shine colour (4% grey for non-metal, the base colour for metal); alpha = gloss (1 - roughness) |
+| `_normal.dds` (DXT5) | the normal map in CA's layout (R 255, G = Y, B 0, A = X) |
+| `_mask.dds` (DXT5) | where faction colours go: red, green, blue of the optional **Faction Mask** image; black without one |
+
+The layout was read from CA's own Pharaoh textures. The materials are read, not baked: each Principled BSDF input
+may be a plain value or go through Image Texture, Mix, Math, Separate Color, Invert, RGB and Value nodes (what glTF
+and FBX imports make). Anything else uses the input's plain value and is listed in the panel. One material gives
+`<name>_diffuse.dds` and so on; several give `<name>_<material>_diffuse.dds`. It also writes `<name>_parts.json`,
+which says which texture set each object's materials became: AssetEditor names the model's parts after the Blender
+objects, so the unit editor can give every part its own textures. Export the textures and the `.glb` from the same
+scene, without renaming objects in between. **Texture Size** Auto takes the
+biggest image (256 to 4096). The unit editor's "Own model and textures" box takes these files and AssetEditor's
+`.rigid_model_v2`. Not yet tested in game.

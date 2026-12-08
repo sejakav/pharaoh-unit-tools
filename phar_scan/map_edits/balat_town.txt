@@ -1,0 +1,2 @@
+# Balat town: 7-hex main slot, same shape as Khesef's
+516,553 517,553 518,553 516,554 517,554 518,554 517,555

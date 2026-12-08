@@ -1,0 +1,445 @@
+{
+  "name": "Mixamo -> Warhammer III humanoid01",
+  "_notes": "Target names are the humanoid01 skeleton used by WH3 (and Pharaoh). Mixamo middle/pinky fingers merge into the index/ring bones.",
+  "root_motion": {
+    "source_hips": "mixamorig:Hips",
+    "target_root_candidates": [
+      "animroot"
+    ],
+    "target_hips_candidates": [
+      "root"
+    ]
+  },
+  "required": [
+    "mixamorig:Hips",
+    "mixamorig:Spine",
+    "mixamorig:Spine1",
+    "mixamorig:Spine2",
+    "mixamorig:Neck",
+    "mixamorig:Head",
+    "mixamorig:LeftShoulder",
+    "mixamorig:LeftArm",
+    "mixamorig:LeftForeArm",
+    "mixamorig:LeftHand",
+    "mixamorig:LeftUpLeg",
+    "mixamorig:LeftLeg",
+    "mixamorig:LeftFoot",
+    "mixamorig:RightShoulder",
+    "mixamorig:RightArm",
+    "mixamorig:RightForeArm",
+    "mixamorig:RightHand",
+    "mixamorig:RightUpLeg",
+    "mixamorig:RightLeg",
+    "mixamorig:RightFoot"
+  ],
+  "direct_map": {
+    "mixamorig:Hips": [
+      "root"
+    ],
+    "mixamorig:Spine": [
+      "spine_0"
+    ],
+    "mixamorig:Spine1": [
+      "spine_1"
+    ],
+    "mixamorig:Spine2": [
+      "spine_2"
+    ],
+    "mixamorig:Neck": [
+      "neck_0"
+    ],
+    "mixamorig:Head": [
+      "head"
+    ],
+    "mixamorig:LeftShoulder": [
+      "clav_left"
+    ],
+    "mixamorig:LeftArm": [
+      "upperarm_left"
+    ],
+    "mixamorig:LeftForeArm": [
+      "lowerarm_left"
+    ],
+    "mixamorig:LeftHand": [
+      "hand_left"
+    ],
+    "mixamorig:LeftUpLeg": [
+      "upperleg_left"
+    ],
+    "mixamorig:LeftLeg": [
+      "lowerleg_left"
+    ],
+    "mixamorig:LeftFoot": [
+      "foot_left"
+    ],
+    "mixamorig:LeftToeBase": [
+      "toe_left_0"
+    ],
+    "mixamorig:LeftHandIndex1": [
+      "finger_index_left_0"
+    ],
+    "mixamorig:LeftHandRing1": [
+      "finger_ring_left_0"
+    ],
+    "mixamorig:LeftHandThumb1": [
+      "thumb_left_0"
+    ],
+    "mixamorig:LeftHandIndex2": [
+      "finger_index_left_1"
+    ],
+    "mixamorig:LeftHandRing2": [
+      "finger_ring_left_1"
+    ],
+    "mixamorig:LeftHandThumb2": [
+      "thumb_left_1"
+    ],
+    "mixamorig:LeftHandIndex3": [
+      "finger_index_left_2"
+    ],
+    "mixamorig:LeftHandRing3": [
+      "finger_ring_left_2"
+    ],
+    "mixamorig:LeftHandThumb3": [
+      "thumb_left_2"
+    ],
+    "mixamorig:RightShoulder": [
+      "clav_right"
+    ],
+    "mixamorig:RightArm": [
+      "upperarm_right"
+    ],
+    "mixamorig:RightForeArm": [
+      "lowerarm_right"
+    ],
+    "mixamorig:RightHand": [
+      "hand_right"
+    ],
+    "mixamorig:RightUpLeg": [
+      "upperleg_right"
+    ],
+    "mixamorig:RightLeg": [
+      "lowerleg_right"
+    ],
+    "mixamorig:RightFoot": [
+      "foot_right"
+    ],
+    "mixamorig:RightToeBase": [
+      "toe_right_0"
+    ],
+    "mixamorig:RightHandIndex1": [
+      "finger_index_right_0"
+    ],
+    "mixamorig:RightHandRing1": [
+      "finger_ring_right_0"
+    ],
+    "mixamorig:RightHandThumb1": [
+      "thumb_right_0"
+    ],
+    "mixamorig:RightHandIndex2": [
+      "finger_index_right_1"
+    ],
+    "mixamorig:RightHandRing2": [
+      "finger_ring_right_1"
+    ],
+    "mixamorig:RightHandThumb2": [
+      "thumb_right_1"
+    ],
+    "mixamorig:RightHandIndex3": [
+      "finger_index_right_2"
+    ],
+    "mixamorig:RightHandRing3": [
+      "finger_ring_right_2"
+    ],
+    "mixamorig:RightHandThumb3": [
+      "thumb_right_2"
+    ]
+  },
+  "merge_weights": {
+    "mixamorig:HeadTop_End": "head",
+    "mixamorig:LeftHandMiddle1": "finger_index_left_0",
+    "mixamorig:LeftHandPinky1": "finger_ring_left_0",
+    "mixamorig:LeftHandMiddle2": "finger_index_left_1",
+    "mixamorig:LeftHandPinky2": "finger_ring_left_1",
+    "mixamorig:LeftHandMiddle3": "finger_index_left_2",
+    "mixamorig:LeftHandPinky3": "finger_ring_left_2",
+    "mixamorig:LeftHandIndex4": "finger_index_left_2",
+    "mixamorig:LeftHandMiddle4": "finger_index_left_2",
+    "mixamorig:LeftHandRing4": "finger_ring_left_2",
+    "mixamorig:LeftHandPinky4": "finger_ring_left_2",
+    "mixamorig:LeftHandThumb4": "thumb_left_2",
+    "mixamorig:LeftToe_End": "toe_left_0",
+    "mixamorig:RightHandMiddle1": "finger_index_right_0",
+    "mixamorig:RightHandPinky1": "finger_ring_right_0",
+    "mixamorig:RightHandMiddle2": "finger_index_right_1",
+    "mixamorig:RightHandPinky2": "finger_ring_right_1",
+    "mixamorig:RightHandMiddle3": "finger_index_right_2",
+    "mixamorig:RightHandPinky3": "finger_ring_right_2",
+    "mixamorig:RightHandIndex4": "finger_index_right_2",
+    "mixamorig:RightHandMiddle4": "finger_index_right_2",
+    "mixamorig:RightHandRing4": "finger_ring_right_2",
+    "mixamorig:RightHandPinky4": "finger_ring_right_2",
+    "mixamorig:RightHandThumb4": "thumb_right_2",
+    "mixamorig:RightToe_End": "toe_right_0"
+  },
+  "prop_follow": {
+    "be_prop_0": "hand_right",
+    "be_prop_1": "hand_left"
+  },
+  "prop_bone_candidates": {
+    "right_weapon": [
+      "be_prop_0"
+    ],
+    "left_shield": [
+      "be_prop_1"
+    ],
+    "head_helmet": [
+      "head"
+    ]
+  },
+  "batch_root_motion_keywords": {
+    "locomotion": [
+      "walk",
+      "run",
+      "sprint",
+      "charge",
+      "march",
+      "jog",
+      "strafe",
+      "step",
+      "lunge",
+      "advance",
+      "retreat"
+    ],
+    "in_place": [
+      "idle",
+      "stand",
+      "ready",
+      "guard",
+      "block",
+      "parry",
+      "taunt",
+      "cheer",
+      "aim",
+      "reload",
+      "fire",
+      "shoot"
+    ]
+  },
+  "weapon_sets_note": "Added by a separate AI (v0.5.2). 'grip' = where the weapon bone sits in the hand bone's frame while held; 'rest' = the same relation in the skeleton's rest pose (used to check the rig's bone axes). Both in the game's own (.anim) axes, measured from CA's clips; the add-on mirrors them to Blender's AssetEditor-glTF axes.",
+  "weapon_sets": {
+    "pharaoh_one_hand_shield": {
+      "label": "Pharaoh: one-hand weapon + shield",
+      "game": "PHARAOH",
+      "measured_from": "CA hu1_sws_* clips (sword_and_shield): attack, charge, run, stand, walk; 231 frames, grip spread under 0.03 cm",
+      "slots": {
+        "right_weapon": "be_prop_1",
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_1": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.09326,
+              0.00011,
+              0.03541
+            ],
+            "q_xyzw": [
+              -0.499993,
+              -0.5,
+              0.500002,
+              0.500005
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        },
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          }
+        }
+      }
+    },
+    "pharaoh_mixamo_shield": {
+      "label": "Pharaoh: one-hand weapon + shield, Mixamo hold",
+      "game": "PHARAOH",
+      "measured_from": "CA hu1_sws_* clips (sword_and_shield): attack, charge, run, stand, walk; 231 frames, grip spread under 0.03 cm; shield laid along the forearm for Mixamo's sword-and-shield pack (v0.6.0, separate AI): no hand or forearm vertex in front of the shield over the idle, walk and slash clips",
+      "slots": {
+        "right_weapon": "be_prop_1",
+        "left_shield": "be_prop_2",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_1": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.09326,
+              0.00011,
+              0.03541
+            ],
+            "q_xyzw": [
+              -0.499993,
+              -0.5,
+              0.500002,
+              0.500005
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        },
+        "be_prop_2": {
+          "hand": "hand_left",
+          "grip": {
+            "t": [
+              0.01425,
+              -1e-05,
+              0.05162
+            ],
+            "q_xyzw": [
+              0.705278,
+              0.050966,
+              -0.053824,
+              0.705045
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              -1.29447
+            ],
+            "q_xyzw": [
+              -0.053546,
+              -0.252808,
+              -0.184811,
+              0.948191
+            ]
+          },
+          "forearm_shield": {
+            "face_axis": 2,
+            "face_sign": -1.0,
+            "clearance_cm": 8.0,
+            "slide_cm": -12.0,
+            "knuckles": [
+              "finger_index_left_0",
+              "finger_ring_left_0"
+            ]
+          }
+        }
+      }
+    },
+    "wh3_two_handed": {
+      "label": "Warhammer III: two-handed weapon",
+      "game": "WH3",
+      "measured_from": "CA hu1_2hh_stand_idle_01 (2handed_hammer); 64 frames, grip spread 0.15 cm",
+      "slots": {
+        "right_weapon": "be_prop_0",
+        "left_shield": "be_prop_1",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_0": {
+          "hand": "hand_right",
+          "grip": {
+            "t": [
+              0.0771,
+              -0.46968,
+              -0.02971
+            ],
+            "q_xyzw": [
+              -0.614006,
+              -0.633011,
+              0.282913,
+              0.377166
+            ]
+          },
+          "rest": {
+            "t": [
+              0.02579,
+              -0.08052,
+              1.29447
+            ],
+            "q_xyzw": [
+              -0.184811,
+              -0.948191,
+              -0.053546,
+              0.252808
+            ]
+          }
+        }
+      }
+    },
+    "rest_offset": {
+      "label": "Keep rest offset (old rule, not measured)",
+      "game": "",
+      "measured_from": "",
+      "slots": {
+        "right_weapon": "be_prop_0",
+        "left_shield": "be_prop_1",
+        "head_helmet": "head"
+      },
+      "follow": {
+        "be_prop_0": {
+          "hand": "hand_right"
+        },
+        "be_prop_1": {
+          "hand": "hand_left"
+        }
+      }
+    }
+  },
+  "fit_free_heads": [
+    "clav_left",
+    "clav_right"
+  ],
+  "fit_free_heads_note": "Added by a separate AI (v0.5.3). Fit to TW Proportions does not pull these bones' starts onto the skeleton's: CA's collarbones start on the body's centre line, Mixamo's about 4.5 cm out, and pulling them in would fold the chest. The collarbone segment takes up the difference so the upper arm still lands on CA's shoulder joint."
+}

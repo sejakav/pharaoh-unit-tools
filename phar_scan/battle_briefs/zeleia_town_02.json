@@ -1,0 +1,5 @@
+{
+ "name": "zeleia_town_02",
+ "place": "Zeleia",
+ "battles": [{"kind": "unfortified"}, {"kind": "field"}]
+}

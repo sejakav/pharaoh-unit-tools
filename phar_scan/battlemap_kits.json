@@ -1,0 +1,670 @@
+{
+ "anatolian": {
+  "source": "phar_minor_settlement/phar_anatolian_hit_low_360_01_14x10",
+  "battle": "phar_anatolian_hit_high_360_01_14x10",
+  "triangle_density": "128",
+  "settings": {
+   "texture_1": "grass02_low",
+   "texture_2": "grass01_low",
+   "texture_3": "scree01",
+   "texture_4": "mud02_low",
+   "texture_5": "forest01_low",
+   "texture_6": "sand_01",
+   "texture_7": "rock01",
+   "texture_8": "scree02_low",
+   "sand_a": "1",
+   "sand_b": "2",
+   "river_material": "materials/campaign_water_plane_default.xml.material",
+   "climate_mask": "troy_anatolian_aegean",
+   "preset_to_load": ""
+  },
+  "tile_database": {
+   "colour": "128 198 146 255",
+   "custom_alpha_blend_texture": "",
+   "normal_common": "",
+   "is_random_rotatable": "false",
+   "requires_infield_loding": "true",
+   "requires_sea_in_infield": "false",
+   "sea_water_plane": "true",
+   "is_subterranean": "false",
+   "global_texture_rotation": "0",
+   "is_encampable": "false",
+   "use_alternative_lf": "false",
+   "normal_strength": "1",
+   "shadow_camera_depth": "0",
+   "terrain_clutter_seed": "0"
+  },
+  "water": {
+   "water_plane_material": "materials/campaign_water_plane_default.xml.material",
+   "normal_tiling": "0.00200000009",
+   "normal_strength_scale": "1",
+   "normal_time_scale": "1",
+   "depth_distortion_coef": "0.00999999978",
+   "caustics_scale": "1",
+   "caustics_min_depth_coef": "0.200000003",
+   "caustics_max_depth_coef": "0.109999999",
+   "caustics_uv_scale": "0.0900000036 0.0700000003",
+   "water_colour": "0 0 0 255",
+   "water_opacity": "0.075000003",
+   "water_speed": "0",
+   "water_direction": "0",
+   "shore_waves": "true",
+   "preset_name": ""
+  },
+  "parts": {
+   "base": 1,
+   "alt": 2,
+   "scree": 3,
+   "mud": 4,
+   "floor": 5,
+   "sand": 6,
+   "rock": 7
+  },
+  "edge_level": 1.0,
+  "plants": {
+   "trees": {
+    "per_ha": 48.8,
+    "count": 2952,
+    "max_slope": 13.3,
+    "models": [
+     [
+      "trees/troy_mountainpine_tree/troy_anatolia_low_mountainpine_02.rigid_model_v2",
+      754,
+      0.57,
+      1.26
+     ],
+     [
+      "trees/troy_mountainpine_tree/troy_anatolia_low_mountainpine_01.rigid_model_v2",
+      728,
+      0.56,
+      1.25
+     ],
+     [
+      "trees/troy_mountainpine_tree/troy_anatolia_low_mountainpine_03.rigid_model_v2",
+      511,
+      0.56,
+      1.31
+     ],
+     [
+      "trees/phar_gen_trees_poplar/phar_gen_trees_poplar_04.rigid_model_v2",
+      213,
+      0.48,
+      1.7
+     ],
+     [
+      "trees/phar_gen_trees_poplar/phar_gen_trees_poplar_03.rigid_model_v2",
+      166,
+      0.4,
+      1.44
+     ],
+     [
+      "trees/troy_juniperus_macrocarpa/troy_juniperus_macrocarpa_04.rigid_model_v2",
+      104,
+      0.48,
+      1.0
+     ],
+     [
+      "trees/phar_gen_trees_poplar/phar_gen_trees_poplar_01.rigid_model_v2",
+      100,
+      0.4,
+      1.0
+     ],
+     [
+      "trees/troy_juniperus_macrocarpa/troy_juniperus_macrocarpa_01.rigid_model_v2",
+      92,
+      0.4,
+      0.83
+     ],
+     [
+      "trees/troy_juniperus_macrocarpa/troy_juniperus_macrocarpa_03.rigid_model_v2",
+      60,
+      0.48,
+      1.0
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tarmalisk_bare_06.rigid_model_v2",
+      60,
+      2.99,
+      5.16
+     ],
+     [
+      "trees/troy_juniperus_macrocarpa/troy_juniperus_macrocarpa_02.rigid_model_v2",
+      31,
+      0.53,
+      1.0
+     ],
+     [
+      "trees/troy_poplar_tree/troy_poplar_tree_04.rigid_model_v2",
+      22,
+      0.4,
+      0.79
+     ],
+     [
+      "trees/troy_poplar_tree/troy_poplar_tree_01.rigid_model_v2",
+      17,
+      0.35,
+      1.0
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_04.rigid_model_v2",
+      15,
+      0.58,
+      1.0
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_03.rigid_model_v2",
+      15,
+      0.48,
+      1.19
+     ],
+     [
+      "trees/troy_poplar_tree/troy_poplar_tree_03.rigid_model_v2",
+      14,
+      0.44,
+      0.75
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_02.rigid_model_v2",
+      13,
+      0.48,
+      1.27
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_01.rigid_model_v2",
+      10,
+      0.48,
+      0.83
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tarmalisk_bare_01.rigid_model_v2",
+      9,
+      1.6,
+      2.99
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tarmalisk_bare_02.rigid_model_v2",
+      6,
+      1.83,
+      2.99
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_06.rigid_model_v2",
+      5,
+      0.58,
+      0.83
+     ],
+     [
+      "trees/troy_olive_tree/troy_olive_tree_05.rigid_model_v2",
+      5,
+      0.58,
+      0.83
+     ],
+     [
+      "trees/troy_laurus_nobilis_tree/troy_laurus_nobilis_tree_04.rigid_model_v2",
+      1,
+      1.15,
+      1.15
+     ],
+     [
+      "trees/phar_olive_tree/phar_gen_olive_tree_01.rigid_model_v2",
+      1,
+      0.69,
+      0.69
+     ]
+    ]
+   },
+   "stones": {
+    "per_ha": 48.8,
+    "count": 2464,
+    "max_slope": 13.4,
+    "models": [
+     [
+      "trees/troy_stones/troy_anatolian_stone_04.rigid_model_v2",
+      486,
+      0.87,
+      1.27
+     ],
+     [
+      "trees/troy_stones/troy_anatolian_stone_03.rigid_model_v2",
+      448,
+      0.87,
+      1.28
+     ],
+     [
+      "trees/troy_stones/troy_anatolian_stone_05.rigid_model_v2",
+      441,
+      0.87,
+      1.25
+     ],
+     [
+      "trees/troy_stones/troy_anatolian_stone_01.rigid_model_v2",
+      438,
+      0.87,
+      1.29
+     ],
+     [
+      "trees/troy_stones/troy_anatolian_stone_02.rigid_model_v2",
+      437,
+      0.87,
+      1.33
+     ],
+     [
+      "trees/troy_stonepine/troy_stonepine_01.rigid_model_v2",
+      121,
+      0.58,
+      1.27
+     ],
+     [
+      "trees/troy_stonepine/troy_stonepine_03.rigid_model_v2",
+      55,
+      0.58,
+      1.73
+     ],
+     [
+      "trees/troy_stonepine/troy_stonepine_02.rigid_model_v2",
+      38,
+      0.58,
+      1.44
+     ]
+    ]
+   },
+   "scrub": {
+    "per_ha": 58.6,
+    "count": 3608,
+    "max_slope": 13.2,
+    "models": [
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_01.rigid_model_v2",
+      953,
+      0.58,
+      1.21
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_02.rigid_model_v2",
+      927,
+      0.83,
+      1.29
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_03.rigid_model_v2",
+      874,
+      0.87,
+      1.24
+     ],
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_01.rigid_model_v2",
+      385,
+      0.48,
+      3.58
+     ],
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_02.rigid_model_v2",
+      222,
+      0.48,
+      4.3
+     ],
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_03.rigid_model_v2",
+      116,
+      0.58,
+      3.58
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_01.rigid_model_v2",
+      35,
+      0.4,
+      0.6
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_white_03.rigid_model_v2",
+      27,
+      0.58,
+      1.24
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_03.rigid_model_v2",
+      26,
+      0.69,
+      1.7
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_white_01.rigid_model_v2",
+      20,
+      0.31,
+      0.61
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_02.rigid_model_v2",
+      18,
+      0.41,
+      0.76
+     ],
+     [
+      "trees/troy_oleander_shrub/troy_oleander_shrub_white_02.rigid_model_v2",
+      3,
+      0.58,
+      1.0
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_est_chenopod_03.rigid_model_v2",
+      1,
+      4.3,
+      4.3
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_est_chenopod_02.rigid_model_v2",
+      1,
+      3.58,
+      3.58
+     ]
+    ]
+   }
+  }
+ },
+ "oasis": {
+  "source": "phar_oas/phar_oas_river_16x16_choke",
+  "battle": "phar_oas_river_16x16_choke",
+  "triangle_density": "128",
+  "settings": {
+   "texture_1": "oas_sand_01",
+   "texture_2": "oas_sand_02",
+   "texture_3": "oas_sand_03",
+   "texture_4": "oas_sand_04",
+   "texture_5": "oas_rocks_01",
+   "texture_6": "oas_grass_01",
+   "texture_7": "oas_grass_02",
+   "texture_8": "oas_forest_01",
+   "sand_a": "1",
+   "sand_b": "2",
+   "river_material": "materials/environment/wh2_env_battle/riversplines/battle_river_water_rapids.xml.material",
+   "climate_mask": "phar_oas",
+   "preset_to_load": "phar_nile_01_mud_90"
+  },
+  "tile_database": {
+   "colour": "255 201 70 255",
+   "custom_alpha_blend_texture": "terrain/textures/battle/alpha/16x16.dds",
+   "normal_common": "",
+   "is_random_rotatable": "true",
+   "requires_infield_loding": "true",
+   "requires_sea_in_infield": "false",
+   "sea_water_plane": "true",
+   "is_subterranean": "false",
+   "global_texture_rotation": "0",
+   "is_encampable": "false",
+   "use_alternative_lf": "false",
+   "normal_strength": "1",
+   "shadow_camera_depth": "0",
+   "terrain_clutter_seed": "0"
+  },
+  "water": {
+   "water_plane_material": "materials/campaign_water_plane_default.xml.material",
+   "normal_tiling": "0.0199999996",
+   "normal_strength_scale": "1",
+   "normal_time_scale": "1",
+   "depth_distortion_coef": "0.00999999978",
+   "caustics_scale": "1",
+   "caustics_min_depth_coef": "0.129999995",
+   "caustics_max_depth_coef": "0.109999999",
+   "caustics_uv_scale": "0.0900000036 0.0700000003",
+   "water_colour": "115 82 44 255",
+   "water_opacity": "0.600000024",
+   "water_speed": "0.00800000038",
+   "water_direction": "90",
+   "shore_waves": "false",
+   "preset_name": "phar_nile_01_mud_90"
+  },
+  "parts": {
+   "base": 1,
+   "alt": 2,
+   "sand": 3,
+   "rock": 5,
+   "grass": 6,
+   "floor": 8
+  },
+  "edge_level": 0.0,
+  "plants": {
+   "scrub": {
+    "per_ha": 58.6,
+    "count": 3159,
+    "max_slope": 14.9,
+    "models": [
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_01.rigid_model_v2",
+      763,
+      0.74,
+      1.06
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_03.rigid_model_v2",
+      501,
+      0.77,
+      1.12
+     ],
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_03.rigid_model_v2",
+      492,
+      0.75,
+      1.15
+     ],
+     [
+      "trees/phar_gen_dry_lavender/phar_gen_dry_lavender_02.rigid_model_v2",
+      488,
+      0.75,
+      1.15
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_01.rigid_model_v2",
+      467,
+      0.77,
+      1.12
+     ],
+     [
+      "trees/phar_gen_chenopod/phar_gen_chenopod_02.rigid_model_v2",
+      448,
+      0.77,
+      1.12
+     ]
+    ]
+   },
+   "trees": {
+    "per_ha": 48.8,
+    "count": 3443,
+    "max_slope": 18.3,
+    "models": [
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_09.rigid_model_v2",
+      434,
+      0.75,
+      1.15
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_10.rigid_model_v2",
+      371,
+      0.76,
+      1.14
+     ],
+     [
+      "trees/phar_gen_juniperus_macrocarpa/phar_gen_juniperus_macrocarpa_01.rigid_model_v2",
+      246,
+      0.79,
+      1.07
+     ],
+     [
+      "trees/phar_gen_juniperus_macrocarpa/phar_gen_juniperus_macrocarpa_02.rigid_model_v2",
+      221,
+      0.75,
+      1.14
+     ],
+     [
+      "trees/phar_pinus_halepensis/phar_gen_tree_pinus_halepensis_02.rigid_model_v2",
+      209,
+      0.78,
+      1.07
+     ],
+     [
+      "trees/phar_pinus_halepensis/phar_gen_tree_pinus_halepensis_03.rigid_model_v2",
+      197,
+      0.78,
+      1.06
+     ],
+     [
+      "trees/phar_pinus_halepensis/phar_gen_tree_pinus_halepensis_01.rigid_model_v2",
+      178,
+      0.74,
+      1.06
+     ],
+     [
+      "trees/phar_gen_mountainpine/phar_gen_mountainpine_03.rigid_model_v2",
+      130,
+      0.77,
+      1.06
+     ],
+     [
+      "trees/phar_gen_juniperus_macrocarpa/phar_gen_juniperus_macrocarpa_03.rigid_model_v2",
+      126,
+      0.78,
+      1.06
+     ],
+     [
+      "trees/phar_gen_mountainpine/phar_gen_mountainpine_02.rigid_model_v2",
+      125,
+      0.79,
+      1.06
+     ],
+     [
+      "trees/phar_gen_mountainpine/phar_gen_mountainpine_01.rigid_model_v2",
+      125,
+      0.78,
+      1.08
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_05.rigid_model_v2",
+      97,
+      0.73,
+      1.11
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_02.rigid_model_v2",
+      95,
+      0.76,
+      1.14
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_08.rigid_model_v2",
+      90,
+      0.76,
+      1.13
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_01.rigid_model_v2",
+      83,
+      0.8,
+      1.17
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_03.rigid_model_v2",
+      83,
+      0.75,
+      1.1
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_04.rigid_model_v2",
+      82,
+      0.77,
+      1.16
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_07.rigid_model_v2",
+      76,
+      0.77,
+      1.13
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_05.rigid_model_v2",
+      57,
+      0.78,
+      1.07
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_05.rigid_model_v2",
+      44,
+      0.73,
+      1.13
+     ],
+     [
+      "trees/phar_palm_date/phar_gen_tree_palm_date_06.rigid_model_v2",
+      43,
+      0.78,
+      1.16
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_06.rigid_model_v2",
+      43,
+      0.82,
+      1.08
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_07.rigid_model_v2",
+      43,
+      0.71,
+      1.15
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_03.rigid_model_v2",
+      39,
+      0.78,
+      1.09
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_06.rigid_model_v2",
+      38,
+      0.76,
+      1.16
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_04.rigid_model_v2",
+      33,
+      0.78,
+      1.07
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_02.rigid_model_v2",
+      29,
+      0.77,
+      1.16
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_03.rigid_model_v2",
+      26,
+      0.8,
+      1.14
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_02.rigid_model_v2",
+      23,
+      0.78,
+      1.18
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_04.rigid_model_v2",
+      20,
+      0.83,
+      1.16
+     ],
+     [
+      "trees/phar_gen_trees_doum_palm/phar_gen_trees_palm_doum_01.rigid_model_v2",
+      19,
+      0.8,
+      1.16
+     ],
+     [
+      "trees/phar_gen_trees_tamarisk/phar_gen_trees_tamarisk_01.rigid_model_v2",
+      18,
+      0.87,
+      1.16
+     ]
+    ]
+   }
+  }
+ }
+}

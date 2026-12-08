@@ -1,0 +1,37 @@
+{
+ "mod_name": "teest",
+ "units": [],
+ "items": [],
+ "techs": [],
+ "tips": [],
+ "faction_texts": [],
+ "campaign": {
+  "regions": {
+   "phar_main_hardai_tep_aha": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_saww_mefka_beh": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_sinai_tchu_sh": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_kom_ombo_kha_sba": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_kom_ombo_tchu_ua": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_akhmim_ur_men": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_memphis_petpeh": {
+    "owner": "phar_main_seti"
+   },
+   "phar_main_memphis_helwan": {
+    "owner": "phar_main_seti"
+   }
+  }
+ },
+ "factions": []
+}

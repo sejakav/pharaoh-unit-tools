@@ -1,0 +1,5 @@
+# Split Khesef: new region Balat with its own town. Run by "Apply map edits.bat".
+fill-swatches --layer regions --key phar_mod_dakhla_oasis_balat
+paint --layer regions --swatch phar_mod_dakhla_oasis_balat --hexes-file map_edits\balat_region.txt
+paint --layer town-sprawl --hexes-file map_edits\balat_town.txt
+paint --layer town-slots --swatch "Main slot" --hexes-file map_edits\balat_town.txt

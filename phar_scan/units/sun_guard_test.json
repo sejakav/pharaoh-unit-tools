@@ -1,0 +1,153 @@
+{
+ "mod_name": "sun_guard_test",
+ "units": [
+  {
+   "clone_from": "phar_main_pharaoh_elite_royal_khopesh_guards",
+   "key": "sun_guard_test_sun_guard",
+   "name": "Sun Guard",
+   "art": {
+    "folder": "C:\\TWTest\\myunit\\textures",
+    "mode": "whole",
+    "skin": [
+     "sun_guard_alpha_body_mat"
+    ]
+   }
+  },
+  {
+   "clone_from": "phar_main_pharaoh_elite_royal_khopesh_guards",
+   "key": "sun_guard_test_bronze_scale_guards",
+   "name": "Bronze Scale Guards",
+   "art": {
+    "folder": "C:\\TWTest\\armour1\\textures",
+    "mode": "armour"
+   }
+  },
+  {
+   "clone_from": "phar_main_pharaoh_elite_royal_khopesh_guards",
+   "key": "sun_guard_test_sherden_khopesh_guards",
+   "name": "Sherden Khopesh Guards",
+   "look": {
+    "slots": {
+     "helm": {
+      "from": "phar_sea_fac_shr_sherden_axemen"
+     },
+     "armor": {
+      "from": "phar_sea_fac_shr_sherden_axemen"
+     },
+     "boots": {
+      "from": "phar_sea_fac_shr_sherden_axemen"
+     },
+     "shield": {
+      "from": "phar_sea_fac_pel_renowned_philistian_swordsmen"
+     }
+    },
+    "standin": "auto"
+   }
+  },
+  {
+   "clone_from": "phar_main_pharaoh_elite_royal_khopesh_guards",
+   "key": "sun_guard_test_leopard_guard",
+   "name": "Leopard Guard",
+   "art": {
+    "folder": "C:\\TWTest\\leopard_guard\\textures",
+    "mode": "parts",
+    "skin": [
+     "leopard_guard_phar_egy_gen_generic_body_01"
+    ],
+    "decals": true
+   },
+   "anim": {
+    "slots": {
+     "1": {
+      "own": [
+       "sword_and_shield_idle.anim"
+      ],
+      "mode": "replace"
+     },
+     "42": {
+      "own": [
+       "sword_and_shield_walk.anim"
+      ],
+      "mode": "replace"
+     },
+     "43": {
+      "own": [
+       "sword_and_shield_walk.anim"
+      ],
+      "mode": "replace"
+     },
+     "53": {
+      "own": [
+       "sword_and_shield_run.anim"
+      ],
+      "mode": "replace"
+     },
+     "54": {
+      "own": [
+       "sword_and_shield_run.anim"
+      ],
+      "mode": "replace"
+     },
+     "239": {
+      "own": [
+       "sword_and_shield_death.anim"
+      ],
+      "mode": "replace"
+     },
+     "240": {
+      "own": [
+       "sword_and_shield_death.anim"
+      ],
+      "mode": "replace"
+     },
+     "505": {
+      "own": [
+       "sword_and_shield_slash.anim"
+      ],
+      "mode": "replace"
+     },
+     "506": {
+      "own": [
+       "sword_and_shield_slash.anim"
+      ],
+      "mode": "replace"
+     },
+     "507": {
+      "own": [
+       "sword_and_shield_slash.anim"
+      ],
+      "mode": "replace"
+     },
+     "508": {
+      "own": [
+       "sword_and_shield_slash.anim"
+      ],
+      "mode": "replace"
+     },
+     "512": {
+      "own": [
+       "sword_and_shield_slash.anim"
+      ],
+      "mode": "replace"
+     }
+    },
+    "clips": "C:\\TWTest\\leopard_guard\\anims"
+   }
+  }
+ ],
+ "items": [],
+ "techs": [],
+ "tips": [],
+ "faction_texts": [],
+ "campaign": {},
+ "effect_bundles": [],
+ "areas": [],
+ "generals": [],
+ "buildings": [],
+ "events": [],
+ "deities": [],
+ "deity_rules": null,
+ "legacies": [],
+ "court": [],
+ "factions": []
+}

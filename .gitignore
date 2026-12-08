@@ -1,0 +1,24 @@
+# Game data and anything derived from it stays out of the repository (it belongs to Creative Assembly).
+phar_scan/out/
+phar_scan/battle_maps/
+phar_scan/caime_projects/
+phar_scan/battlemap_patterns.json
+phar_scan/battlemap_patterns_review.html
+phar_scan/battlemap_catalogue.json
+phar_scan/schema_ph_dyn.ron
+*.pack
+*.rigid_model_v2
+*.dds
+*.anim
+*.esf
+*.hex
+*.blend
+*.blend1
+*.glb
+*.fbx
+
+# Python and editor clutter
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

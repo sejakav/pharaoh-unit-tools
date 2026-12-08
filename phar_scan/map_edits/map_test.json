@@ -1,0 +1,7 @@
+{
+ "pack": "balat_test",
+ "regions": [
+  {"key": "phar_mod_dakhla_oasis_balat", "name": "Balat", "template": "phar_main_dakhla_oasis_khesef",
+   "colour": [180, 131, 156], "index": 409}
+ ]
+}

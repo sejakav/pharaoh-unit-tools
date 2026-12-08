@@ -1,0 +1,952 @@
+"""
+Total War Unit Bridge 0.6.1 - check script for your own Blender.
+
+Runs the add-on on YOUR files (a Total War unit exported from AssetEditor, Mixamo downloads) and prints a
+PASS / FAIL / INFO report. It works in throwaway scenes and writes only into OUTPUT_DIR.
+
+How to run (Windows, from a Command Prompt; adjust the Blender path):
+
+    "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe" -b -P run_tw_bridge_checks.py
+
+The add-on must already be installed and enabled in that Blender. Fill in the paths below first.
+Leave a path empty ("") to skip the checks that need it.
+"""
+
+# ----------------------------------------------------------------------------- settings
+# glTF/GLB of a humanoid unit exported from AssetEditor (Import/Export -> RMV2 to glTF).
+TW_RIG_GLTF = r""
+# A Mixamo character download: FBX Binary, "With Skin", 30 FPS (for skin transfer + retarget).
+MIXAMO_FBX = r""
+# Optional folder of Mixamo animation FBX files (for the batch check). 2-3 clips is plenty.
+MIXAMO_CLIPS_DIR = r""
+# Optional bone map JSON. Leave empty to use the built-in Mixamo -> WH3 humanoid01 map.
+BONE_MAP_JSON = r""
+# Scratch output folder. Created if missing. Leave empty for a temp folder.
+OUTPUT_DIR = r""
+# Which game the rig is for: "PHARAOH" (clips at 20 FPS) or "WH3" (30 FPS). Picks that game's weapon set.
+GAME = "PHARAOH"
+# ----------------------------------------------------------------------------------------
+
+import importlib
+import json
+import math
+import struct
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+import bpy
+import addon_utils
+from mathutils import Vector
+
+ADDON = "bl_ext.user_default.tw_unit_bridge"
+report = []
+CHECKS = []
+
+
+def log(status, check, msg):
+    line = f"[{status:4}] {check}: {msg}"
+    report.append(line)
+    print(line)
+
+
+def need(*paths):
+    return all(p and Path(p).exists() for p in paths)
+
+
+def fresh():
+    bpy.ops.wm.read_homefile(use_empty=True)
+    if not hasattr(bpy.types.Scene, "tw_bridge"):
+        addon_utils.enable(ADDON)
+    p = bpy.context.scene.tw_bridge
+    p.output_dir = str(OUT)
+    p.game = GAME or "PHARAOH"  # also picks that game's weapon set
+    if BONE_MAP_JSON:
+        p.custom_skeleton_map = BONE_MAP_JSON
+    return p
+
+
+def import_any(path):
+    before = set(bpy.data.objects)
+    if str(path).lower().endswith(".fbx"):
+        bpy.ops.import_scene.fbx(filepath=str(path))
+    else:
+        bpy.ops.import_scene.gltf(filepath=str(path))
+    return [o for o in bpy.data.objects if o not in before]
+
+
+def arm_of(objs):
+    return next(o for o in objs if o.type == "ARMATURE")
+
+
+def select_only(objs, active=None):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o in objs)
+    bpy.context.view_layer.objects.active = active or (objs[0] if objs else None)
+
+
+def height(obj):
+    zs = [(obj.matrix_world @ Vector(c)).z for c in obj.bound_box]
+    return max(zs) - min(zs)
+
+
+def glb_json(path):
+    data = Path(path).read_bytes()
+    n = struct.unpack_from("<I", data, 12)[0]
+    return json.loads(data[20:20 + n])
+
+
+def bone_map(src, tgt):
+    pl = importlib.import_module(ADDON + ".core.profile_loader")
+    return pl.resolve_bone_map([b.name for b in src.data.bones], [b.name for b in tgt.data.bones],
+                               pl.load_skeleton_profile(BONE_MAP_JSON))
+
+
+def limb_errors(src, tgt, m):
+    """Angle between matching limbs (bone head -> next mapped bone head) on the two rigs, in degrees."""
+    out = {}
+    for s, t in m.items():
+        kids = [c.name for c in src.data.bones[s].children if c.name in m]
+        if len(kids) != 1:
+            continue
+        c = kids[0]
+        ds = (src.matrix_world @ src.pose.bones[c].head) - (src.matrix_world @ src.pose.bones[s].head)
+        dt = (tgt.matrix_world @ tgt.pose.bones[m[c]].head) - (tgt.matrix_world @ tgt.pose.bones[t].head)
+        if ds.length > 1e-5 and dt.length > 1e-5:
+            out[t] = math.degrees(ds.angle(dt))
+    return out
+
+
+def check(name):
+    def deco(fn):
+        def run():
+            try:
+                fn(name)
+            except Exception as exc:
+                log("FAIL", name, f"crashed: {type(exc).__name__}: {exc}")
+                traceback.print_exc()
+        CHECKS.append(run)
+        return fn
+    return deco
+
+
+@check("1 add-on enabled")
+def c_enabled(name):
+    mod = importlib.import_module(ADDON)
+    manifest = Path(mod.__file__).with_name("blender_manifest.toml").read_text()
+    ver = next((l.split('"')[1] for l in manifest.splitlines() if l.startswith("version")), "?")
+    log("PASS" if tuple(int(x) for x in ver.split(".")[:2]) >= (0, 4) else "FAIL", name, f"version {ver} in Blender {bpy.app.version_string}")
+
+
+@check("2 bone map fits your rig")
+def c_map(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    m = bone_map(src, tgt)
+    p.source_armature, p.target_armature = src, tgt
+    try:
+        r = bpy.ops.tw_bridge.auto_align()
+    except RuntimeError as exc:
+        return log("FAIL", name, str(exc).strip().splitlines()[-1])
+    fingers = sum(1 for v in m.values() if "finger" in v or "thumb" in v)
+    log("PASS" if r == {"FINISHED"} else "FAIL", name, f"{len(m)} bones matched ({fingers} finger bones) on '{tgt.name}'")
+
+
+@check("3 auto-align")
+def c_align(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    src.rotation_euler.z += math.radians(90)
+    bpy.context.view_layer.update()
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    m = bone_map(src, tgt)
+    sl = next(b for b in m if b.lower().endswith("leftarm"))
+    sr = next(b for b in m if b.lower().endswith("rightarm"))
+
+    def line(a, l, r):
+        v = (a.matrix_world @ a.data.bones[r].head_local) - (a.matrix_world @ a.data.bones[l].head_local)
+        v.z = 0
+        return v
+    facing = math.degrees(line(src, sl, sr).angle(line(tgt, m[sl], m[sr])))
+    log("PASS" if facing < 2 else "FAIL", name, f"after a 90 deg turn, the rigs now face {facing:.1f} deg apart")
+
+
+@check("4 skin transfer")
+def c_skin(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    objs = import_any(MIXAMO_FBX)
+    src = arm_of(objs)
+    meshes = [o for o in objs if o.type == "MESH" and o.parent is src]
+    if not meshes:
+        return log("SKIP", name, "the Mixamo FBX has no skinned mesh (download it 'With Skin')")
+    mesh = max(meshes, key=lambda o: len(o.data.vertices))
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    if src.animation_data:
+        src.animation_data.action = None  # compare heights in rest pose
+    for pb in src.pose.bones:
+        pb.matrix_basis.identity()
+    bpy.context.view_layer.update()
+    h0 = height(mesh)
+    # Fit to TW Proportions: the skin around each joint should sit on the TW joint as it sat on Mixamo's own joint
+    m = bone_map(src, tgt)
+    joints = [(s_, t_) for s_, t_ in m.items() if t_ in ("lowerarm_left", "hand_left", "lowerleg_left", "foot_left", "upperarm_left")]
+    rest = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
+    rings = {}
+    for s_, t_ in joints:
+        j = src.matrix_world @ src.data.bones[s_].head_local
+        near = sorted(range(len(rest)), key=lambda i: (rest[i] - j).length)[:30]
+        rings[t_] = (near, ((sum((rest[i] for i in near), Vector()) / 30) - j).length)
+    select_only([mesh])
+    r = bpy.ops.tw_bridge.transfer_skin()
+    bpy.context.view_layer.update()
+    h1 = height(mesh)
+    after = [mesh.matrix_world @ v.co for v in mesh.data.vertices]
+    drift = {t_: abs(((sum((after[i] for i in near), Vector()) / 30) - (tgt.matrix_world @ tgt.data.bones[t_].head_local)).length - d0)
+             for t_, (near, d0) in rings.items()}
+    worst_joint = max(drift.values()) if drift else 0.0
+    stray = [g.name for g in mesh.vertex_groups if g.name not in tgt.data.bones]
+    over4 = sum(1 for v in mesh.data.vertices if len([g for g in v.groups if g.weight > 1e-5]) > 4)
+    fit_ok = not p.fit_proportions or worst_joint < 0.015
+    ok = r == {"FINISHED"} and abs(h1 / h0 - 1) < 0.1 and not stray and not over4 and fit_ok
+    log("PASS" if ok else "FAIL", name,
+        f"{mesh.name}: height {h0:.2f} m -> {h1:.2f} m, {len(stray)} stray groups, {over4} verts over 4 bones; "
+        f"Fit to TW Proportions {'on' if p.fit_proportions else 'off'}: the skin at the left shoulder, elbow, wrist, knee "
+        f"and ankle sits on the TW joints within {worst_joint * 100:.1f} cm of how it sat on Mixamo's")
+
+
+@check("5 retarget one clip")
+def c_retarget(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    src_fps = bpy.context.scene.render.fps
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.retarget_anim()
+    secs = time.time() - t0
+    fps = bpy.context.scene.render.fps  # the add-on's Game setting: 20 for Pharaoh, 30 for Warhammer III
+    m = bone_map(src, tgt)
+    sact, tact = src.animation_data.action, tgt.animation_data.action
+    s0, s1 = sact.frame_range
+    s_len = (s1 - s0) / src_fps
+    t_len = (tact.frame_range[1] - tact.frame_range[0]) / fps
+    worst = 0.0
+    k_end = int(tact.frame_range[1] - tact.frame_range[0])
+    for k in sorted(set(range(0, k_end + 1, max(1, k_end // 10))) | {k_end}):  # always include the last frame (loop seam)
+        sf = s0 + (s1 - s0) * k / k_end
+        bpy.context.scene.frame_set(int(sf), subframe=sf - int(sf))
+        s_dirs = {n: (src.matrix_world @ src.pose.bones[n].head).copy() for n in m}
+        bpy.context.scene.frame_set(int(tact.frame_range[0]) + k)
+        # source heads were read at the source time; compare against target heads at the target frame
+        for s, t in m.items():
+            kids = [c.name for c in src.data.bones[s].children if c.name in m]
+            if len(kids) != 1:
+                continue
+            ds = s_dirs[kids[0]] - s_dirs[s]
+            dt = (tgt.matrix_world @ tgt.pose.bones[m[kids[0]]].head) - (tgt.matrix_world @ tgt.pose.bones[t].head)
+            if ds.length > 1e-5 and dt.length > 1e-5:
+                worst = max(worst, math.degrees(ds.angle(dt)))
+    ok = r == {"FINISHED"} and worst < 2 and abs(s_len - t_len) < 0.05
+    log("PASS" if ok else "FAIL", name,
+        f"{secs:.1f}s; limbs point within {worst:.2f} deg of the Mixamo pose (last frame included); "
+        f"clip {s_len:.2f}s -> {t_len:.2f}s at {fps} FPS")
+    # the clip exported while the Mixamo rig (with its own, longer or shorter action) is still in the scene
+    select_only([tgt], tgt)
+    glb, _m = importlib.import_module(ADDON + ".core.gltf_exporter").export_staging_glb(
+        bpy.context, OUT, "check_single_clip", export_animations=True, game_skeleton=p.game_skeleton)
+    jj = glb_json(glb)
+    keys = {jj["accessors"][smp["input"]]["count"] for a in jj.get("animations", []) for smp in a["samplers"]}
+    log("PASS" if keys == {k_end + 1} else "FAIL", name + " (export)",
+        f"check_single_clip.glb has {sorted(keys)} keys per channel for a {k_end + 1}-frame clip")
+    # weapon bones: held at CA's measured grip for the weapon set (see the add-on's core/weapon_sets.py)
+    ws = importlib.import_module(ADDON + ".core.weapon_sets")
+    prof = importlib.import_module(ADDON + ".core.profile_loader").load_skeleton_profile(BONE_MAP_JSON)
+    follow, notes = ws.resolve(prof, p.weapon_set, tgt)
+    if not follow:
+        return log("INFO", name + " (weapons)", f"no weapon bones to follow on this rig for weapon set {p.weapon_set}")
+    err, dist = 0.0, {}
+    for k in range(0, k_end + 1, max(1, k_end // 10)):
+        bpy.context.scene.frame_set(int(tact.frame_range[0]) + k)
+        for prop, (hand, local) in follow.items():
+            rel = tgt.pose.bones[hand].matrix.inverted() @ tgt.pose.bones[prop].matrix
+            err = max(err, ws.difference(rel, local)[0])
+            dist[prop] = (tgt.pose.bones[prop].head - tgt.pose.bones[hand].head).length
+    held = ", ".join(f"{pr} {dist[pr]:.3f} m from {h}" for pr, (h, _) in follow.items())
+    log("PASS" if err < 0.1 and not notes else "WARN", name + " (weapons)",
+        f"weapon set {p.weapon_set}: {held}; grip off by at most {err:.3f} cm" + (f". {'; '.join(notes)}" if notes else ""))
+
+
+@check("6 batch retarget")
+def c_batch(name):
+    if not need(TW_RIG_GLTF, MIXAMO_CLIPS_DIR):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_CLIPS_DIR")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    p.target_armature = tgt
+    p.batch_input_dir = MIXAMO_CLIPS_DIR
+    select_only([tgt])
+    counts = {c: len(getattr(bpy.data, c)) for c in ("objects", "meshes", "materials", "images", "actions")}
+    bpy.ops.tw_bridge.batch_retarget()
+    left = {c: len(getattr(bpy.data, c)) - n for c, n in counts.items() if len(getattr(bpy.data, c)) != n}
+    rep = json.loads((OUT / "anims" / "batch_report.json").read_text())
+    for c in rep:
+        if c["status"] != "OK":
+            log("FAIL", name, f"{c['clip']}: {c.get('reason')}")
+            continue
+        j = glb_json(c["output_glb"])
+        anims = [a.get("name") for a in j.get("animations", [])]
+        marker = [n["name"] for n in j["nodes"] if n.get("name", "").startswith("//skeleton//")]
+        keys = {j["accessors"][smp["input"]]["count"] for a in j.get("animations", []) for smp in a["samplers"]}
+        ok = len(anims) == 1 and len(marker) == 1 and keys == {c["frames"]}
+        log("PASS" if ok else "FAIL", name, f"{c['clip']}: {len(anims)} animation {anims}, {c['frames']} frames at {c.get('fps')} FPS "
+            f"(file has {sorted(keys)} keys per channel), marker {marker}, in_place={c['in_place']}")
+    log("PASS" if not left else "FAIL", name + " (cleanup)", "nothing left behind" if not left else f"left behind: {left}")
+
+
+@check("7 export for AssetEditor")
+def c_export(name):
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    p = fresh()
+    objs = import_any(TW_RIG_GLTF)
+    select_only([o for o in objs if o.type == "MESH"])
+    p.export_name = "check_export"
+    try:
+        r = bpy.ops.tw_bridge.export_for_ae()
+    except RuntimeError as exc:
+        return log("FAIL", name, str(exc).strip().splitlines()[-1])
+    j = glb_json(OUT / "check_export.glb")
+    marker = [n["name"] for n in j["nodes"] if n.get("name", "").startswith("//skeleton//")]
+    joints = len(j["skins"][0]["joints"]) if j.get("skins") else 0
+    log("PASS" if r == {"FINISHED"} and len(marker) == 1 and joints else "FAIL", name,
+        f"check_export.glb: marker {marker}, {joints} joints. Now import it in AssetEditor to finish the test.")
+
+
+
+@check("8 Pharaoh textures")
+def c_textures(name):
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    p = fresh()
+    objs = import_any(TW_RIG_GLTF)
+    meshes = [o for o in objs if o.type == "MESH"]
+    select_only(meshes)
+    p.export_name = "check_textures"
+    p.texture_size = "512"
+    mats = {s.material.name for o in meshes for s in o.material_slots if s.material}
+    if not mats:
+        return log("SKIP", name, "the TW rig's meshes have no materials")
+    try:
+        r = bpy.ops.tw_bridge.export_pharaoh_textures()
+    except RuntimeError as exc:
+        return log("FAIL", name, str(exc).strip().splitlines()[-1])
+    files = sorted((OUT / "textures").glob("check_textures*.dds"))
+    bad = []
+    for f in files:
+        b = f.read_bytes()
+        h, w = struct.unpack_from("<II", b, 12)
+        mips = struct.unpack_from("<I", b, 28)[0]
+        srgb = f.stem.endswith(("_diffuse", "_specular"))
+        head = 148 if srgb else 128
+        fmt_ok = (b[84:88] == b"DX10" and struct.unpack_from("<I", b, 128)[0] == 78) if srgb else b[84:88] == b"DXT5"
+        size = head + sum(max(1, (w >> i) // 4 or 1) * max(1, (h >> i) // 4 or 1) * 16 for i in range(mips))
+        if not fmt_ok or len(b) != size or (w, h) != (512, 512):
+            bad.append(f.name)
+    parts = OUT / "textures" / "check_textures_parts.json"
+    ok = r == {"FINISHED"} and len(files) == 4 * len(mats) and not bad and parts.exists()
+    warn = [i.message for i in p.issues]
+    log("PASS" if ok else "FAIL", name, f"{len(files)} .dds files for {len(mats)} material(s) in {OUT / 'textures'}"
+        + ("" if parts.exists() else "; no check_textures_parts.json") + (f"; wrong: {bad}" if bad else "") + (f"; notes: {warn[:3]}" if warn else ""))
+
+
+@check("9 triangle budget")
+def c_budget(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    objs = import_any(MIXAMO_FBX)
+    src = arm_of(objs)
+    meshes = [o for o in objs if o.type == "MESH" and o.parent is src]
+    if not meshes:
+        return log("SKIP", name, "the Mixamo FBX has no skinned mesh")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    select_only(meshes)
+    bpy.ops.tw_bridge.transfer_skin()
+    bud = importlib.import_module(ADDON + ".core.budget")
+    before = bud.total(meshes)
+    p.tri_budget = "WHOLE"
+    limit = bud.BUDGETS["WHOLE"][1]
+    select_only(meshes)
+    r = bpy.ops.tw_bridge.reduce_to_budget()
+    after = bud.total(meshes)
+    over4 = sum(1 for o in meshes for v in o.data.vertices if len([g for g in v.groups if g.weight > 1e-5]) > 4)
+    unweighted = sum(1 for o in meshes for v in o.data.vertices if not v.groups)
+    ok = r == {"FINISHED"} and after <= limit and (before <= limit or after > 0.9 * limit) and not over4 and not unweighted
+    log("PASS" if ok else "FAIL", name, f"{before:,} -> {after:,} triangles (CA's whole soldier budget {limit:,}); "
+        f"{over4} verts over 4 bones, {unweighted} without weights")
+
+
+@check("10 Pharaoh unit export (no AssetEditor)")
+def c_unit_export(name):
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    for o in tobjs:
+        if o.type == "MESH":
+            bpy.data.objects.remove(o)      # the unit's own model only
+    objs = import_any(MIXAMO_FBX)
+    src = arm_of(objs)
+    meshes = [o for o in objs if o.type == "MESH" and o.parent is src]
+    if not meshes:
+        return log("SKIP", name, "the Mixamo FBX has no skinned mesh")
+    p.source_armature, p.target_armature = src, tgt
+    p.export_name, p.texture_size, p.tri_budget = "check_unit", "512", "WHOLE"
+    bpy.ops.tw_bridge.auto_align()
+    select_only(meshes)
+    bpy.ops.tw_bridge.transfer_skin()
+    select_only(meshes)
+    bpy.ops.tw_bridge.reduce_to_budget()
+    select_only(meshes)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    secs = time.time() - t0
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    tables = importlib.import_module(ADDON + ".core.rmv2_export").bone_tables()
+    folder = OUT / "textures"
+    model_file, stand_file = folder / "check_unit.rigid_model_v2", folder / "check_unit_standin.rigid_model_v2"
+    if r != {"FINISHED"} or not model_file.exists() or not stand_file.exists():
+        return log("FAIL", name, f"{r}; model written: {model_file.exists()}, stand-in written: {stand_file.exists()}")
+    m, s_ = rm.read(model_file.read_bytes()), rm.read(stand_file.read_bytes())
+    table = tables.get(m.skeleton, [])
+    parts_json = json.loads((folder / "check_unit_parts.json").read_text())
+    objects = {e["object"] for e in parts_json["parts"]}
+    problems = []
+    tris = [sum(len(x.indices) // 3 for x in lod.parts) for lod in m.lods]
+    if len(m.lods) != 4 or tris != sorted(tris, reverse=True):
+        problems.append(f"LOD triangles {tris}")
+    for lod in m.lods + s_.lods:
+        for part in lod.parts:
+            v = part.vertices
+            if v is None or (v["weight"].astype(int).sum(1) != 255).any() or (v["bone"] >= len(table)).any():
+                problems.append(f"bad weights/bones in {part.material.name}")
+            # since 0.5.9 the stand-in is its own shapes, not cut-down objects, so only the full model's parts are objects
+            if lod in m.lods and part.material.name.rsplit("_part", 1)[0] not in objects:
+                problems.append(f"part {part.material.name} is not an object in the parts.json")
+            if len(part.indices) and part.indices.max() >= len(v):
+                problems.append(f"index out of range in {part.material.name}")
+    stand_ok = [l.level for l in s_.lods] == [4, 5] and all(x.material.textures for l in s_.lods for x in l.parts)
+    if not stand_ok:
+        problems.append("the stand-in is not LOD 4/5 with texture paths")
+    log("PASS" if not problems else "FAIL", name,
+        f"{secs:.1f}s; {model_file.name}: skeleton {m.skeleton}, LOD triangles {' / '.join(f'{t:,}' for t in tris)}, "
+        f"parts {[x.material.name for x in m.lods[0].parts]}; stand-in "
+        f"{' / '.join(str(sum(len(x.indices) // 3 for x in l.parts)) for l in s_.lods)} triangles"
+        + (f"; problems: {problems[:4]}" if problems else ""))
+
+
+@check("11 armour on a CA body (Import CA Model, Weights from CA Body, armour only)")
+def c_armour(name):
+    """Added by a separate AI (v0.5.5). Exports your unit's own mesh as a model, imports it back as a CA part, then
+    copies its weights onto a 4 mm shell round it (stand-in armour) and exports that as armour only."""
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    import numpy as np
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    unit = [o for o in tobjs if o.type == "MESH" and o.vertex_groups]
+    if not unit:
+        return log("SKIP", name, "the glTF has no skinned mesh")
+    p.target_armature = tgt
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    rx = importlib.import_module(ADDON + ".core.rmv2_export")
+    folder = OUT / "check_armour"
+    folder.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    rx.export_model(bpy.context, unit[:1], tgt, folder / "ca_body.rigid_model_v2", "humanoid01s")
+    src_co = np.array([tuple(unit[0].matrix_world @ v.co) for v in unit[0].data.vertices])
+    for o in tobjs:
+        if o.type == "MESH":
+            bpy.data.objects.remove(o)
+    bpy.context.view_layer.update()
+    objs, notes = ci.import_folder(bpy.context, folder, tgt, files=[folder / "ca_body.rigid_model_v2"])
+    problems = []
+    if len(objs) != 1 or not objs[0].get(ci.REF):
+        problems.append(f"imported {len(objs)} object(s) {notes[:2]}")
+        return log("FAIL", name, "; ".join(problems))
+    body = objs[0]
+    body[ci.SLOT] = "Body"
+    co = np.array([tuple(body.matrix_world @ v.co) for v in body.data.vertices])
+    from mathutils.kdtree import KDTree
+    kd = KDTree(len(src_co))
+    for i, q in enumerate(src_co):
+        kd.insert(q, i)
+    kd.balance()
+    drift = max(kd.find(q)[2] for q in co)
+    if drift > 0.002:
+        problems.append(f"imported vertices are up to {drift * 1000:.1f} mm from your mesh")
+    shell = body.copy(); shell.data = body.data.copy(); bpy.context.scene.collection.objects.link(shell)
+    del shell[ci.REF]
+    shell.name = "check_armour_shell"
+    for g in list(shell.vertex_groups):
+        shell.vertex_groups.remove(g)
+    for v in shell.data.vertices:     # 4 mm: a unit's model has layers (skin, armour, cloak) a thicker shell would cross
+        v.co = v.co + v.normal * 0.004
+    bpy.context.view_layer.update()
+    select_only([shell])
+    bpy.ops.tw_bridge.weights_from_ca()
+
+    def wmap(o):
+        n = {g.index: g.name for g in o.vertex_groups}
+        return [{n[g.group]: g.weight for g in v.groups} for v in o.data.vertices]
+    wb, ws = wmap(body), wmap(shell)
+    limbs = ("spine", "clav", "upperarm", "lowerarm", "upperleg", "lowerleg", "root", "pelvis", "neck", "foot")
+    err = [sum(abs(a.get(k, 0) - b.get(k, 0)) for k in set(a) | set(b)) for a, b in zip(wb, ws)
+           if a and max(a, key=a.get).split("_")[0] in limbs]
+    # A unit's model has layers (skin, armour plates, cloak) within millimetres of each other, so some shell vertices
+    # sit over another layer and take its weights; a CA body has one layer. The typical vertex must match.
+    off = float(np.mean(np.array(err) > 0.25)) if err else 1.0
+    if not err or np.median(err) > 0.05 or off > 0.15 or max(len(x) for x in ws) > 4:
+        problems.append(f"shell weights off: median {np.median(err) if err else -1:.3f}, {off * 100:.0f}% of vertices off by over 0.25")
+    p.output_dir, p.export_name, p.texture_size, p.export_part = str(folder), "check_armour", "512", "ARMOUR"
+    select_only([shell, body], shell)
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    tex = folder / "textures"
+    if r != {"FINISHED"} or not (tex / "check_armour.rigid_model_v2").exists() or (tex / "check_armour_standin.rigid_model_v2").exists():
+        problems.append(f"armour-only export: {r}")
+    else:
+        rm = importlib.import_module(ADDON + ".core.rmv2")
+        m = rm.read((tex / "check_armour.rigid_model_v2").read_bytes())
+        if len(m.lods[0].parts) != 1:
+            problems.append(f"armour export has {len(m.lods[0].parts)} parts (the CA reference must be left out)")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; import within {drift * 1000:.2f} mm; shell weights where armour goes "
+        f"({len(err)} vertices): median difference {np.median(err):.3f}, {off * 100:.1f}% off by over 0.25 (where layers of your model overlap); "
+        f"armour-only export without stand-in" + (f"; problems: {problems[:3]}" if problems else ""))
+
+
+@check("12 skirt or kilt (Weights from CA Body with Skirt or kilt)")
+def c_skirt(name):
+    """Added by a separate AI (v0.5.6). A made-up rig with CA's skirt bones, a made-up wrapped CA kilt (front, side
+    flaps, sides on the legs, back) and a closed kilt round it: with Skirt or kilt, the closed kilt must carry no
+    side-flap weight, keep the skirt bones, and change bone more gently from vertex to vertex than without it."""
+    import numpy as np
+    p = fresh()
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    arm_data = bpy.data.armatures.new("check_skirt_rig")
+    arm = bpy.data.objects.new("check_skirt_rig", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+    def bone(n, head, tail, parent=None):
+        b = eb.new(n); b.head, b.tail = head, tail
+        if parent:
+            b.parent = eb[parent]
+        return b
+    bone("root", (0, 0, 0.9), (0, 0, 1.0))
+    bone("pelvis", (0, 0, 1.0), (0, 0, 1.1), "root")
+    bone("upperleg_left", (0.1, 0, 0.95), (0.1, 0, 0.5), "pelvis")
+    bone("upperleg_right", (-0.1, 0, 0.95), (-0.1, 0, 0.5), "pelvis")
+    bone("skirt_front_0", (0, -0.2, 1.0), (0, -0.2, 0.8), "pelvis")
+    bone("skirt_front_left_0", (0.12, -0.16, 1.0), (0.12, -0.16, 0.8), "pelvis")
+    bone("skirt_front_right_0", (-0.12, -0.16, 1.0), (-0.12, -0.16, 0.8), "pelvis")
+    bone("skirt_back_0", (0, 0.2, 1.0), (0, 0.2, 0.8), "pelvis")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    p.target_armature = arm
+
+    def tube(nm, r, seg, rings):
+        import bmesh
+        me = bpy.data.meshes.new(nm)
+        bm = bmesh.new()
+        vs = [[bm.verts.new((r * math.sin(2 * math.pi * j / seg), -r * math.cos(2 * math.pi * j / seg), 1.0 - 0.45 * i / (rings - 1)))
+               for j in range(seg)] for i in range(rings)]
+        for i in range(rings - 1):
+            for j in range(seg):
+                bm.faces.new((vs[i][j], vs[i][(j + 1) % seg], vs[i + 1][(j + 1) % seg], vs[i + 1][j]))
+        bm.normal_update(); bm.to_mesh(me); bm.free()
+        ob = bpy.data.objects.new(nm, me)
+        bpy.context.scene.collection.objects.link(ob)
+        bpy.context.view_layer.update()
+        return ob
+
+    ca = tube("check_ca_kilt", 0.20, 48, 10)
+    ca[ci.REF] = True; ca[ci.SLOT] = "Armor"
+    ca.parent = arm
+    for v in ca.data.vertices:                  # angle 0 = front (-y), growing towards +x (the left)
+        a = math.degrees(math.atan2(v.co.x, -v.co.y))
+        n = ("skirt_front_0" if abs(a) < 25 else "skirt_front_left_0" if 25 <= a < 75 else
+             "skirt_front_right_0" if -75 < a <= -25 else "upperleg_left" if 75 <= a < 135 else
+             "upperleg_right" if -135 < a <= -75 else "skirt_back_0")
+        (ca.vertex_groups.get(n) or ca.vertex_groups.new(name=n)).add([v.index], 1.0, "REPLACE")
+
+    def run(cloth):
+        k = tube("check_kilt", 0.215, 64, 14)
+        p.ca_weights_cloth = cloth
+        select_only([k])
+        r = bpy.ops.tw_bridge.weights_from_ca()
+        names = [b.name for b in arm.data.bones]
+        W = ci.bone_weights(k, names)
+        e = np.array([tuple(x.vertices) for x in k.data.edges])
+        jump = float(np.abs(W[e[:, 0]] - W[e[:, 1]]).sum(1).max())
+        flaps = float(W[:, [names.index(n) for n in ("skirt_front_left_0", "skirt_front_right_0")]].sum(1).max())
+        per = [len(v.groups) for v in k.data.vertices]
+        return r, W, jump, flaps, per, names
+
+    r0, W0, jump0, flaps0, _, names = run(False)
+    r1, W1, jump1, flaps1, per1, _ = run(True)
+    problems = []
+    if r0 != {"FINISHED"} or r1 != {"FINISHED"}:
+        problems.append(f"operator returned {r0} / {r1}")
+    if flaps0 < 0.5:
+        problems.append(f"the made-up kilt took no side-flap weight without the tick ({flaps0:.2f})")
+    if flaps1 > 1e-4:
+        problems.append(f"side-flap weight left with the tick: {flaps1:.3f}")
+    if max(per1) > 4 or np.abs(W1.sum(1) - 1).max() > 0.01:
+        problems.append(f"weights not 4 bones summing to 1 (up to {max(per1)} bones, sums off by {np.abs(W1.sum(1) - 1).max():.3f})")
+    if W1[:, names.index("skirt_front_0")].max() < 0.5 or W1[:, names.index("skirt_back_0")].max() < 0.5:
+        problems.append("the skirt bones were lost")
+    if not jump1 < jump0 * 0.75:
+        problems.append(f"weights not smoother: biggest jump between neighbours {jump1:.2f} with the tick, {jump0:.2f} without")
+    log("PASS" if not problems else "FAIL", name,
+        f"side-flap weight {flaps0:.2f} without the tick, {flaps1:.3f} with it; biggest weight jump between neighbouring "
+        f"vertices {jump0:.2f} -> {jump1:.2f}; up to {max(per1)} bones per vertex" + (f"; problems: {problems}" if problems else ""))
+
+
+@check("13 a character in parts (TW Slot and Version, Export Pharaoh Unit as Parts, Start from CA Model)")
+def c_parts(name):
+    """Added by a separate AI (v0.5.7). Your unit's mesh as Body version 1 and a copy as Body version 2, a box on the
+    head as Helm 1, exported as parts; then the export imported back as a starting mesh, its CA-style textures (Pharaoh
+    texture nodes) exported again unchanged."""
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    import filecmp
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    unit = [o for o in tobjs if o.type == "MESH" and o.vertex_groups]
+    if not unit:
+        return log("SKIP", name, "the glTF has no skinned mesh")
+    p.target_armature = tgt
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    b1 = unit[0]
+    b2 = b1.copy(); b2.data = b1.data.copy(); bpy.context.scene.collection.objects.link(b2); b2.name = "check_body_2"
+    bpy.ops.mesh.primitive_cube_add(size=0.12, location=tuple(tgt.matrix_world @ tgt.data.bones["head"].head_local))
+    helm = bpy.context.active_object; helm.name = "check_helm"
+    helm.data.materials.append(b1.active_material)
+    hg = helm.vertex_groups.new(name="head"); hg.add(list(range(len(helm.data.vertices))), 1.0, "REPLACE")
+    helm.parent = tgt; md = helm.modifiers.new("Armature", "ARMATURE"); md.object = tgt
+    for o in [o for o in tobjs if o.type == "MESH" and o is not b1]:
+        bpy.data.objects.remove(o)
+    bpy.context.view_layer.update()
+    for o, (sl, ver) in ((b1, ("Body", "1")), (b2, ("Body", "2")), (helm, ("Helm", "1"))):
+        o.tw_part.slot, o.tw_part.version = sl, ver
+    folder = OUT / "check_parts"
+    p.output_dir, p.export_name, p.texture_size, p.export_part = str(folder), "check_parts", "512", "PARTS"
+    select_only([b1, b2, helm], b1)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    tex = folder / "textures"
+    problems = []
+    man = json.loads((tex / "check_parts_parts.json").read_text()) if (tex / "check_parts_parts.json").exists() else {}
+    got = sorted((m["slot"], m["version"]) for m in man.get("models", []))
+    if r != {"FINISHED"} or got != [("Body", "1"), ("Body", "2"), ("Helm", "1")]:
+        problems.append(f"export {r}, parts {got}")
+    if not (tex / "check_parts_standin.rigid_model_v2").exists():
+        problems.append("no far-away stand-in")
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    for m in man.get("models", []):
+        try:
+            rm.read((tex / m["file"]).read_bytes())
+        except Exception as exc:
+            problems.append(f"{m['file']} unreadable: {exc}")
+    # back in as a starting mesh: editable, slots kept, textures as Pharaoh texture nodes
+    for o in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+        bpy.data.objects.remove(o)
+    bpy.context.view_layer.update()
+    objs, notes = ci.import_folder(bpy.context, tex, tgt, editable=True, manifest_name="check_parts_parts.json")
+    bpy.context.view_layer.update()
+    slots = sorted((o.tw_part.slot, o.get(ci.REF) is None) for o in objs)
+    if slots != [("Body", True), ("Body", True), ("Helm", True)]:
+        problems.append(f"start import: {slots} {notes[:2]}")
+    p.export_name = "check_parts_again"
+    select_only(objs, objs[0])
+    for o in objs:
+        o.tw_part.version = o.name[-1] if o.name[-1].isdigit() else "1"
+    r2 = bpy.ops.tw_bridge.export_pharaoh_unit()
+    man2 = json.loads((tex / "check_parts_again_parts.json").read_text()) if (tex / "check_parts_again_parts.json").exists() else {}
+    same = 0
+    for m1 in man.get("models", []):
+        for t in m1["textures"]:
+            src = tex / t["diffuse"]
+            outs = [tex / t2["diffuse"] for m2 in man2.get("models", []) for t2 in m2["textures"]]
+            same += any(o.exists() and filecmp.cmp(src, o, shallow=False) for o in outs)
+    if r2 != {"FINISHED"} or not same:
+        problems.append(f"second export {r2}: unchanged textures copied as they are: {same}")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; parts {', '.join(f'{a} {b}' for a, b in got)}; stand-in written; imported back as a "
+        f"starting mesh with slots kept; {same} texture(s) copied byte for byte on the second export"
+        + (f"; problems: {problems[:3]}" if problems else ""))
+
+
+@check("14 the Pharaoh look (Set Up Faction Paint, Faction Preview, Bake Normals, Looks Like CA?)")
+def c_look(name):
+    """Added by a separate AI (v0.5.8). A plain white sphere: the report must call it too bright, flat and without
+    faction colour; faction paint gives it a mask; the preview must not change what is exported; normals baked from a
+    bumpy copy must give it surface detail, which the report then sees."""
+    import filecmp
+    import numpy as np
+    p = fresh()
+    look = importlib.import_module(ADDON + ".core.look")
+    import bmesh
+
+    def sphere(nm, seg, rings):
+        me = bpy.data.meshes.new(nm)
+        bm = bmesh.new()
+        bm.loops.layers.uv.new("UVMap")
+        bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=rings, radius=0.3, calc_uvs=True)
+        bm.to_mesh(me); bm.free()
+        ob = bpy.data.objects.new(nm, me)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.location = (0, 0, 1)
+        bpy.context.view_layer.update()
+        return ob
+    low = sphere("check_look", 32, 16)
+    m = bpy.data.materials.new("check_look_mat"); m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (0.9, 0.9, 0.9, 1)
+    low.data.materials.append(m)
+    p.texture_size = "512"
+    select_only([low], low)
+    t0 = time.time()
+    problems = []
+    bpy.ops.tw_bridge.look_report()
+    first = bpy.data.texts["TW Look Report"].as_string()
+    for want in ("brighter than CA", "flat", "no faction colour"):
+        if want not in first:
+            problems.append(f"the report on a white, flat sphere did not say '{want}'")
+    look.setup_faction_paint(low, 512)
+    mask = next((n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.name == "TW Mask"), None)
+    if mask is None or mask.image is None:
+        problems.append("Set Up Faction Paint made no TW Mask")
+    else:
+        px = np.zeros((512, 512, 4), np.float32); px[..., 3] = 1; px[200:300, :, 0] = 1      # a red band
+        mask.image.pixels.foreach_set(px.ravel())
+    folder = OUT / "check_look"
+    p.output_dir, p.export_name = str(folder / "a"), "check_look"
+    bpy.ops.tw_bridge.export_pharaoh_textures()
+    look.set_preview(low, True)
+    p.output_dir = str(folder / "b")
+    bpy.ops.tw_bridge.export_pharaoh_textures()
+    same = all(filecmp.cmp(folder / "a" / "textures" / f"check_look_{k}.dds", folder / "b" / "textures" / f"check_look_{k}.dds",
+                           shallow=False) for k in ("diffuse", "specular", "normal", "mask"))
+    if not same:
+        problems.append("the faction preview changed the exported textures")
+    look.set_preview(low, False)
+    high = sphere("check_look_detail", 96, 48)
+    tex = bpy.data.textures.new("check_bumps", "CLOUDS"); tex.noise_scale = 0.05
+    d = high.modifiers.new("d", "DISPLACE"); d.texture = tex; d.strength = 0.01
+    select_only([high, low], low)
+    r = bpy.ops.tw_bridge.bake_normals()
+    bpy.data.objects.remove(high)
+    bpy.context.view_layer.update()
+    select_only([low], low)
+    bpy.ops.tw_bridge.look_report()
+    after = bpy.data.texts["TW Look Report"].as_string()
+    if r != {"FINISHED"} or "flat" in after:
+        problems.append(f"after Bake Normals ({r}) the report still calls it flat")
+    tilt = next((l.strip() for l in after.splitlines() if "normal detail" in l), "?")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; report on a white flat sphere flags brightness, flatness and no faction colour; "
+        f"mask painted; preview leaves the export byte for byte the same; baked: {tilt}"
+        + (f"; problems: {problems}" if problems else ""))
+
+
+@check("15 far-away stand-in built from the parts (with a weapon on be_prop_1)")
+def c_standin(name):
+    """Added by a separate AI (v0.5.9). Your unit's mesh exported as a whole soldier with a reference 'weapon' (a box on
+    be_prop_1): the stand-in must be one part per level (4 at 500 m, 5 at 10,000 m), a few hundred triangles, every
+    vertex on one bone, the weapon on be_prop_1, and its own baked textures, not one flat colour."""
+    if not need(TW_RIG_GLTF):
+        return log("SKIP", name, "needs TW_RIG_GLTF")
+    import numpy as np
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    unit = [o for o in tobjs if o.type == "MESH" and o.vertex_groups]
+    if not unit:
+        return log("SKIP", name, "the glTF has no skinned mesh")
+    p.target_armature = tgt
+    ci = importlib.import_module(ADDON + ".core.ca_import")
+    rm = importlib.import_module(ADDON + ".core.rmv2")
+    import bmesh
+    me = bpy.data.meshes.new("check_weapon")
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co.x *= 0.8; v.co.y *= 0.04; v.co.z *= 0.06
+    bm.loops.layers.uv.new("UVMap"); bm.to_mesh(me); bm.free()
+    weapon = bpy.data.objects.new("check_weapon", me)
+    bpy.context.scene.collection.objects.link(weapon)
+    wm = bpy.data.materials.new("check_weapon_mat"); wm.use_nodes = True
+    next(n for n in wm.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.8, 0.1, 0.05, 1)
+    me.materials.append(wm)
+    weapon[ci.REF] = True; weapon[ci.ATTACH] = "be_prop_1"; weapon[ci.SLOT] = "weapon_2"
+    bpy.context.view_layer.update()
+    folder = OUT / "check_standin"
+    p.output_dir, p.export_name, p.texture_size, p.export_part, p.standin_kind = str(folder), "check_far", "512", "WHOLE", "SHAPES"
+    select_only(unit, unit[0])
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    tex = folder / "textures"
+    problems = []
+    path = tex / "check_far_standin.rigid_model_v2"
+    if r != {"FINISHED"} or not path.exists():
+        return log("FAIL", name, f"export {r}, no stand-in")
+    m = rm.read(path.read_bytes())
+    table = json.loads((Path(importlib.import_module(ADDON).__file__).parent / "profiles" / "skeletons" /
+                        "pharaoh_bone_tables.json").read_text())[m.skeleton]
+    levels = [(l.level, len(l.parts), sum(len(q.indices) // 3 for q in l.parts)) for l in m.lods]
+    if [x[0] for x in levels] != [4, 5] or any(x[1] != 1 for x in levels) or levels[0][2] > 400:
+        problems.append(f"levels {levels}")
+    v = m.lods[0].parts[0].vertices
+    if (v["weight"][:, 1:] > 0).any():
+        problems.append("vertices on more than one bone")
+    bones = {table[b] for b in v["bone"][:, 0]}
+    if "be_prop_1" not in bones:
+        problems.append("no weapon on be_prop_1")
+    for k in ("diffuse", "specular", "normal", "mask"):
+        if not (tex / f"check_far_standin_{k}.dds").exists():
+            problems.append(f"no check_far_standin_{k}.dds")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; levels {', '.join(f'{a}: {c} triangles' for a, b, c in levels)}; one bone per vertex; "
+        f"bones {len(bones)} incl. be_prop_1; its own textures" + (f"; problems: {problems}" if problems else ""))
+
+
+@check("16 Pharaoh animation files")
+def c_pharaoh_anim(name):
+    """Added by a separate AI (v0.6.0). A retargeted clip written as the game's own .anim, read back and replayed on
+    the rig: every bone must land where the Blender action put it."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    select_only([tgt], tgt)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_anim()
+    folder = OUT / "anims" / "pharaoh"
+    files = sorted(folder.glob("*.anim"), key=lambda f: f.stat().st_mtime)
+    if r != {"FINISHED"} or not files:
+        return log("FAIL", name, f"export returned {r}, no .anim in {folder}")
+    clip = ae.read_anim(files[-1].read_bytes())
+    listed = json.loads((folder / "clips.json").read_text())["clips"]
+    f0 = int(act.frame_range[0])
+    n = len(clip["frames"])
+    want = {}
+    for k in range(0, n, max(1, n // 8)):
+        bpy.context.scene.frame_set(f0 + k)
+        want[k] = {b.name: (tgt.matrix_world @ b.matrix).copy() for b in tgt.pose.bones}
+    back = ae.apply_clip(bpy.context, tgt, clip, "check_read_back")
+    cm = deg = 0.0
+    for k, mats in want.items():
+        bpy.context.scene.frame_set(int(back.frame_range[0]) + k)
+        for b in tgt.pose.bones:
+            if b.name not in mats or b.name not in clip["bones"]:
+                continue
+            m = tgt.matrix_world @ b.matrix
+            cm = max(cm, (m.translation - mats[b.name].translation).length * 100)
+            a = m.to_quaternion().rotation_difference(mats[b.name].to_quaternion()).angle
+            deg = max(deg, math.degrees(min(a, 2 * math.pi - a)))
+    entry = next((c for c in listed if c["file"] == files[-1].name), None)
+    ok = clip["skeleton"] == "humanoid01" and len(clip["bones"]) == 72 and cm < 0.1 and deg < 0.1 and entry is not None
+    log("PASS" if ok else "FAIL", name,
+        f"{time.time() - t0:.1f}s; {files[-1].name}: {clip['skeleton']}, {len(clip['bones'])} bones, {n} frames at "
+        f"{clip['fps']:.0f} FPS; read back and replayed: bones within {cm:.3f} cm and {deg:.3f} deg; "
+        + (f"clips.json lists it ({entry['seconds']} s, {entry['speed']} m/s, role '{entry['role'] or 'none'}')" if entry else "not in clips.json"))
+
+
+@check("17 attack timing (Mark Impact Here)")
+def c_attack_timing(name):
+    """Added by a separate AI (v0.6.1). A clip named as an attack: the impact marked on it lands in clips.json for the
+    unit editor, and its travel is taken off so it ends where it started (as CA's attacks do)."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    act.name = "check_attack_TW"
+    f0 = int(act.frame_range[0])
+    bpy.context.scene.frame_set(f0 + 10)
+    select_only([tgt], tgt)
+    r1 = bpy.ops.tw_bridge.mark_impact()
+    r2 = bpy.ops.tw_bridge.export_pharaoh_anim()
+    folder = OUT / "anims" / "pharaoh"
+    entry = next((c for c in json.loads((folder / "clips.json").read_text())["clips"] if c["file"] == "check_attack.anim"), None)
+    clip = ae.read_anim((folder / "check_attack.anim").read_bytes()) if (folder / "check_attack.anim").exists() else None
+    problems = []
+    if r1 != {"FINISHED"} or r2 != {"FINISHED"} or entry is None or clip is None:
+        return log("FAIL", name, f"mark {r1}, export {r2}, in clips.json: {entry is not None}")
+    if entry.get("role") != "attack":
+        problems.append(f"role {entry.get('role')}")
+    if abs((entry.get("impact") or -1) - 0.5) > 1e-3 or entry.get("impact_how") != "marked":
+        problems.append(f"impact {entry.get('impact')} ({entry.get('impact_how')}), marked at 0.50 s")
+    r0, rn = clip["frames"][0][0][0], clip["frames"][-1][0][0]
+    gap = math.hypot(rn[0] - r0[0], rn[2] - r0[2])
+    if gap > 0.01:
+        problems.append(f"root ends {gap:.3f} m from its start")
+    log("PASS" if not problems else "FAIL", name,
+        f"impact at {entry.get('impact')} s ({entry.get('impact_how')}); the walk's {entry.get('returned_m', 0)} m of travel taken "
+        f"off, root ends {gap * 100:.1f} cm from its start" + (f"; problems: {problems}" if problems else ""))
+
+
+if __name__ == "__main__":
+    if not bpy.app.background:
+        raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
+    OUT = Path(OUTPUT_DIR) if OUTPUT_DIR else Path(tempfile.mkdtemp(prefix="tw_bridge_checks_"))
+    OUT.mkdir(parents=True, exist_ok=True)
+    if not hasattr(bpy.types.Scene, "tw_bridge"):
+        addon_utils.enable(ADDON)
+    for run in CHECKS:
+        run()
+    out_file = OUT / "tw_bridge_check_report.txt"
+    out_file.write_text("\n".join(report), encoding="utf-8")
+    print("\n" + "=" * 70 + "\n" + "\n".join(report) + f"\n\nReport and test files are in {OUT}")
