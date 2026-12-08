@@ -30,16 +30,14 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
+from .skirt_clear import skirt_clear
+
 FPS = 20
 C = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 C_INV = C.inverted()
-# the kilt: in humanoid01 the front flaps (skirt_front_left/right_0) are children of the thighs, so they follow them
-# anyway, and skirt_front_0/1/2 (humanoid01s only) are the game's cloth. The back panel (skirt_back_0/1/2) hangs from
-# root. Measured on CA's walk, run and attack: it barely follows the legs (a near-constant 5-28 degree bend), and a
-# rule turning it with the thighs came out further from CA's than leaving it at its bind pose (walk: 9 against 5
-# degrees on skirt_back_0). So nothing follows by default; SKIRT_FOLLOW is kept for a unit that wants it.
-SKIRT_FOLLOW = {}
-PELVIS = "root"
+# the kilt (D4, separate AI): the back panel is turned out of the legs' way frame by frame, as CA's clips do; see
+# core/skirt_clear.py. An earlier rule that turned it with the thighs came out further from CA's than leaving it.
+SKIRT_PANEL = ("skirt_back_0", "skirt_back_1")
 
 
 def skeletons() -> dict:
@@ -152,14 +150,7 @@ def read_anim(data: bytes) -> dict:
 
 # ---------------------------------------------------------------- from the rig
 
-def _swing(pelvis_w: Matrix, thigh_w: Matrix, pelvis_b: Matrix, thigh_b: Matrix) -> Quaternion:
-    """The thigh's rotation away from its bind pose, in the pelvis frame."""
-    now = (pelvis_w.inverted() @ thigh_w).to_quaternion()
-    rest = (pelvis_b.inverted() @ thigh_b).to_quaternion()
-    return now @ rest.inverted()
-
-
-def sample_action(context, arm, action, skeleton="humanoid01", skirt=False, frame_range=None) -> tuple[list, list, dict]:
+def sample_action(context, arm, action, skeleton="humanoid01", frame_range=None) -> tuple[list, list, dict]:
     """The action on `arm` as game frames for `skeleton`: (bones, frames, info). Every frame of the action's range at
     the scene's frame rate (the add-on retargets at 20 for Pharaoh)."""
     sk = skeletons()
@@ -189,22 +180,6 @@ def sample_action(context, arm, action, skeleton="humanoid01", skirt=False, fram
                 if W[n] is None:
                     L = _local(*sk["bind"][n])
                     W[n] = (W[bones[p][0]] @ L) if p >= 0 else L
-            if skirt:
-                pel = W.get(PELVIS)
-                for n, (thighs, k) in SKIRT_FOLLOW.items():
-                    if n not in W or pel is None or any(t not in W for t in thighs):
-                        continue
-                    sw = [_swing(pel, W[t], bind_w[PELVIS], bind_w[t]) for t in thighs]
-                    q = sw[0] if len(sw) == 1 else sw[0].slerp(sw[1], 0.5)
-                    q = Quaternion().slerp(q, k)
-                    pi = dict(bones)[n]
-                    par_w = W[bones[pi][0]]
-                    bind_local = bind_w[bones[pi][0]].inverted() @ bind_w[n]
-                    to_par = (par_w.inverted() @ pel).to_quaternion()      # pelvis frame -> the skirt bone's parent
-                    rot = to_par @ q @ to_par.inverted()
-                    # turned about its own root (where it hangs from the belt) by the thigh's share
-                    W[n] = par_w @ Matrix.Translation(bind_local.to_translation()) @ \
-                        (rot @ bind_local.to_quaternion()).to_matrix().to_4x4()
             fr = []
             for n, p in bones:
                 L = (W[bones[p][0]].inverted() @ W[n]) if p >= 0 else W[n]
@@ -289,6 +264,25 @@ def impact_frame(action, bones, frames, frame_start):
     return max(speeds)[1] + 0.5, "guessed"
 
 
+def fall_direction(bones, frames) -> str:
+    """Which way a death falls (v0.7.0, roadmap A1): 'back', 'forward', 'left', 'right' or '' when the head ends
+    within 20 cm of where it started (all against the soldier's own facing at the clip's start). The unit editor puts
+    a fall backwards in CA's 'death front' actions (hit from the front), and so on round."""
+    names = {n for n, _p in bones}
+    if len(frames) < 2 or not {"animroot", "head", "upperleg_left"} <= names:
+        return ""
+    w0, w1 = _worlds(bones, frames[0]), _worlds(bones, frames[-1])
+    to_start = w0["animroot"].inverted()
+    d = (to_start @ w1["head"]).to_translation() - (to_start @ w0["head"]).to_translation()
+    d.y = 0.0                                                  # the game's y is up
+    if d.length < 0.2:
+        return ""
+    if abs(d.z) >= abs(d.x):                                   # the game's forward is +z
+        return "forward" if d.z > 0 else "back"
+    left_x = (to_start @ w0["upperleg_left"]).to_translation().x
+    return "left" if d.x * left_x > 0 else "right"
+
+
 def end_at_start(frames) -> float:
     """CA's attacks step in and back: the root ends where it started. A clip that travels (Mixamo's lunging attack)
     has the travel taken off evenly over its length. Returns the metres taken off."""
@@ -304,13 +298,31 @@ def end_at_start(frames) -> float:
     return drift.length
 
 
-def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=False, role=None,
+def keyed_bones(action) -> set:
+    """Bones the action has its own keys for (Blender 4.4+ layered actions and older ones)."""
+    paths = []
+    for fc in getattr(action, "fcurves", None) or []:
+        paths.append(fc.data_path)
+    for layer in getattr(action, "layers", []):
+        for strip in layer.strips:
+            for bag in getattr(strip, "channelbags", []):
+                paths += [fc.data_path for fc in bag.fcurves]
+    return {p.split('"')[1] for p in paths if p.startswith('pose.bones["')}
+
+
+def export_action(context, arm, action, out_path, skeleton="humanoid01", skirt=True, role=None,
                   attacks_return=True) -> dict:
-    """role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
+    """skirt (D4): turn the kilt's back panel out of the legs (core/skirt_clear.py). role: the clip's role (stand, walk, run, charge, attack, death, celebrate); guessed from the file name when
     None. Attacks (v0.6.1) get an impact moment (a marker named IMPACT, or guessed) and, with attacks_return, end
     where they start."""
-    bones, frames, info = sample_action(context, arm, action, skeleton, skirt)
+    bones, frames, info = sample_action(context, arm, action, skeleton)
+    if skirt:   # D4: the kilt's back panel kept out of the legs, unless the action keys it itself
+        keep = keyed_bones(action) & set(SKIRT_PANEL)
+        turned = skirt_clear(bones, frames, skeletons()["bind"], keep=keep)
+        info["skirt"] = {n: round(float(max(0.0, -a.min())), 1) for n, a in turned.items()}   # largest turn, degrees
     role = role_of(Path(out_path).stem) if role is None else role
+    if role == "death":   # v0.7.0 (A1): which way it falls, for the editor's death actions
+        info["fall"] = fall_direction(bones, frames)
     marked = any(m.name.strip().upper() == IMPACT_MARKER for m in getattr(action, "pose_markers", []))
     if role == "attack" or marked:
         if attacks_return and role == "attack":
@@ -380,6 +392,8 @@ def write_clips_list(folder, infos: list) -> Path:
                           impact_root=[round(x, 5) for x in info["impact_root"]])
         if info.get("returned_m"):
             old[f]["returned_m"] = round(info["returned_m"], 3)
+        if info.get("fall"):   # v0.7.0
+            old[f]["fall"] = info["fall"]
     data = {"format": CLIPS_FORMAT, "skeleton": "humanoid01", "fps": FPS,
             "clips": [old[k] for k in sorted(old) if (folder / k).is_file()]}
     path.write_text(json.dumps(data, indent=1), encoding="utf-8")

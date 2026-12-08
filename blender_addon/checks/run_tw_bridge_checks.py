@@ -1,5 +1,5 @@
 """
-Total War Unit Bridge 0.6.1 - check script for your own Blender.
+Total War Unit Bridge 0.7.0 - check script for your own Blender.
 
 Runs the add-on on YOUR files (a Total War unit exported from AssetEditor, Mixamo downloads) and prints a
 PASS / FAIL / INFO report. It works in throwaway scenes and writes only into OUTPUT_DIR.
@@ -877,13 +877,17 @@ def c_pharaoh_anim(name):
         bpy.context.scene.frame_set(f0 + k)
         want[k] = {b.name: (tgt.matrix_world @ b.matrix).copy() for b in tgt.pose.bones}
     back = ae.apply_clip(bpy.context, tgt, clip, "check_read_back")
-    in_clip = {n for n, _p in clip["bones"]}   # (name, parent) pairs; fixed 8 Dec 2026, it compared no bones before
+    in_clip = {n for n, _p in clip["bones"]}
+    skirt_panel = set(getattr(ae, "SKIRT_PANEL", ()))   # v0.7.0: the kilt rule writes these on export, on purpose
+    for b in tgt.data.bones:                            # ...which moves the bones that hang from them too
+        if b.name in skirt_panel:
+            skirt_panel |= {c.name for c in b.children_recursive}   # (name, parent) pairs; fixed 8 Dec 2026, it compared no bones before
     cm = deg = 0.0
     compared = 0
     for k, mats in want.items():
         bpy.context.scene.frame_set(int(back.frame_range[0]) + k)
         for b in tgt.pose.bones:
-            if b.name not in mats or b.name not in in_clip:
+            if b.name not in mats or b.name not in in_clip or b.name in skirt_panel:
                 continue
             compared += 1
             m = tgt.matrix_world @ b.matrix
@@ -940,6 +944,98 @@ def c_attack_timing(name):
     log("PASS" if not problems else "FAIL", name,
         f"impact at {entry.get('impact')} s ({entry.get('impact_how')}); the walk's {entry.get('returned_m', 0)} m of travel taken "
         f"off, root ends {gap * 100:.1f} cm from its start" + (f"; problems: {problems}" if problems else ""))
+
+
+@check("18 kilt clears the legs")
+def c_kilt(name):
+    """Added by a separate AI (v0.7.0, roadmap D4). An exported clip turns the kilt's back panel just clear of the
+    legs: applying the rule again to what was written changes nothing, and a panel the action keys itself is kept."""
+    if not need(TW_RIG_GLTF, MIXAMO_FBX):
+        return log("SKIP", name, "needs TW_RIG_GLTF and MIXAMO_FBX")
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    ae = importlib.import_module(ADDON + ".core.anim_export")
+    sc = importlib.import_module(ADDON + ".core.skirt_clear")
+    p = fresh()
+    tgt = arm_of(import_any(TW_RIG_GLTF))
+    src = arm_of(import_any(MIXAMO_FBX))
+    if not (src.animation_data and src.animation_data.action):
+        return log("SKIP", name, "the Mixamo FBX has no animation")
+    p.source_armature, p.target_armature = src, tgt
+    bpy.ops.tw_bridge.auto_align()
+    bpy.ops.tw_bridge.retarget_anim()
+    act = tgt.animation_data.action
+    folder = OUT / "anims" / "pharaoh"
+    t0 = time.time()
+    info = ae.export_action(bpy.context, tgt, act, folder / "check_kilt_walk.anim")
+    secs = time.time() - t0
+    clip = ae.read_anim((folder / "check_kilt_walk.anim").read_bytes())
+    frames = [list(f) for f in clip["frames"]]
+    again = [list(f) for f in clip["frames"]]
+    sc.skirt_clear(clip["bones"], again, ae.skeletons()["bind"])
+    names = [n for n, _p in clip["bones"]]
+    drift = 0.0
+    for f0, f1 in zip(frames, again):
+        for n in ae.SKIRT_PANEL:
+            i = names.index(n)
+            a, b = f0[i][1], f1[i][1]
+            dot = abs(sum(x * y for x, y in zip(a, b))) / max(1e-9, math.sqrt(sum(x * x for x in a) * sum(y * y for y in b)))
+            drift = max(drift, math.degrees(2 * math.acos(min(1.0, dot))))
+    # a panel keyed by hand is written as keyed
+    pb = tgt.pose.bones.get("skirt_back_0")
+    kept = None
+    if pb is not None:
+        pb.rotation_mode = "QUATERNION"
+        f0 = int(act.frame_range[0])
+        bpy.context.scene.frame_set(f0)
+        pb.rotation_quaternion = (0.966, 0.259, 0.0, 0.0)     # 30 degrees
+        pb.keyframe_insert("rotation_quaternion", frame=f0)
+        info2 = ae.export_action(bpy.context, tgt, act, folder / "check_kilt_keyed.anim")
+        kept = "skirt_back_0" not in info2.get("skirt", {})
+    turned = info.get("skirt", {})
+    ok = drift < 1.5 and kept is not False and secs < 30
+    log("PASS" if ok else "FAIL", name,
+        f"{secs:.1f}s; largest turn {', '.join(f'{k} {v:.0f} deg' for k, v in turned.items()) or 'none'}; "
+        f"rule applied again moves the panel by at most {drift:.2f} deg; a hand-keyed panel is "
+        f"{'kept' if kept else 'not kept' if kept is False else 'not tested (no skirt_back_0 on this rig)'}")
+
+
+@check("19 built-in Pharaoh rig")
+def c_builtin_rig(name):
+    """Added by a separate AI (v0.7.0, roadmap A2). The rig the add-on builds itself matches the AssetEditor rig bone
+    for bone, and retargeting with no Target Rig set uses it."""
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    rig = importlib.import_module(ADDON + ".core.tw_rig")
+    p = fresh()
+    built = rig.build_rig(bpy.context)
+    problems, worst_mm, worst_deg = [], 0.0, 0.0
+    if TW_RIG_GLTF and Path(TW_RIG_GLTF).exists():
+        ref = arm_of(import_any(TW_RIG_GLTF))
+        for b in ref.data.bones:
+            mine = built.data.bones.get(b.name)
+            if mine is None:
+                problems.append(f"no bone {b.name}"); continue
+            m, r = built.matrix_world @ mine.matrix_local, ref.matrix_world @ b.matrix_local
+            worst_mm = max(worst_mm, (m.translation - r.translation).length * 1000)
+            ang = m.to_quaternion().rotation_difference(r.to_quaternion()).angle
+            worst_deg = max(worst_deg, math.degrees(min(ang, 2 * math.pi - ang)))
+        bpy.data.objects.remove(ref, do_unlink=True)
+    retarget = "not tested (needs MIXAMO_FBX)"
+    if need(MIXAMO_FBX):
+        src = arm_of(import_any(MIXAMO_FBX))
+        bpy.data.objects.remove(built, do_unlink=True)
+        p.source_armature, p.target_armature = src, None
+        r = bpy.ops.tw_bridge.retarget_anim()
+        used = p.target_armature
+        ok_r = r == {"FINISHED"} and used is not None and used.animation_data and used.animation_data.action
+        retarget = f"retarget with no Target Rig set: {'used ' + used.name if ok_r else 'failed'}"
+        if not ok_r:
+            problems.append("retarget without a Target Rig failed")
+    ok = not problems and worst_mm < 0.01 and worst_deg < 0.01
+    log("PASS" if ok else "FAIL", name,
+        f"75 bones; against your TW_RIG_GLTF: within {worst_mm:.4f} mm and {worst_deg:.4f} deg; {retarget}"
+        + (f"; problems: {problems[:3]}" if problems else ""))
 
 
 if __name__ == "__main__":

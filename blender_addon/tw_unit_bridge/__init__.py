@@ -5,7 +5,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerPro
 from mathutils import Vector
 
 from .bridge import ae_bridge
-from .core import anim_export, batch_retargeter, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
+from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
 
 
 def _is_armature(self, obj):
@@ -256,6 +256,9 @@ class _RigOperator:
     """Shared checks and error reporting for operators that need both rigs."""
 
     def rigs(self, props, need_source=True):
+        if props.target_armature is None and props.game == "PHARAOH":   # v0.7.0 (A2): the add-on's own rig
+            props.target_armature = tw_rig.build_rig(bpy.context)
+            self.report({"INFO"}, "No Target Rig was set: added Pharaoh's rig (humanoid01s) and used it.")
         if (need_source and not props.source_armature) or not props.target_armature:
             self.report({"ERROR"}, "Assign the Source Rig (Mixamo) and Target Rig (TW) first.")
             return False
@@ -264,6 +267,20 @@ class _RigOperator:
     def fail(self, exc):
         self.report({"ERROR"}, str(exc))
         return {"CANCELLED"}
+
+
+class TWBRIDGE_OT_add_pharaoh_rig(bpy.types.Operator):
+    """Added by a separate AI (v0.7.0, roadmap A2)."""
+    bl_idname = "tw_bridge.add_pharaoh_rig"
+    bl_label = "Add Pharaoh Rig"
+    bl_description = ("Add Pharaoh's soldier skeleton (humanoid01s) and make it the Target Rig. The same rig AssetEditor "
+                      "exports, built from data the add-on carries, so no AssetEditor export is needed")
+
+    def execute(self, context):
+        props = context.scene.tw_bridge
+        props.target_armature = tw_rig.build_rig(context)
+        self.report({"INFO"}, f"Added {props.target_armature.name} (75 bones) as the Target Rig.")
+        return {"FINISHED"}
 
 
 class TWBRIDGE_OT_validate(bpy.types.Operator):
@@ -1071,6 +1088,8 @@ class TWBRIDGE_PT_rigging(_Panel, bpy.types.Panel):
         box.prop(props, "weapon_set", text="Weapons")
         box.prop(props, "source_armature")
         box.prop(props, "target_armature")
+        if props.game == "PHARAOH" and props.target_armature is None:   # v0.7.0 (A2)
+            box.operator("tw_bridge.add_pharaoh_rig", icon="ARMATURE_DATA")
         box.prop(props, "custom_skeleton_map")
         box.prop(props, "match_rest_pose")
         row = box.row(align=True)
@@ -1228,6 +1247,7 @@ CLASSES = (
     TWBRIDGE_OT_import_ca_model,
     TWBRIDGE_OT_weights_from_ca,
     TWBRIDGE_OT_export_pharaoh_anim,
+    TWBRIDGE_OT_add_pharaoh_rig,
     TWBRIDGE_OT_mark_impact,
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,

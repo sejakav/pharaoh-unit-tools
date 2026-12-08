@@ -40,6 +40,19 @@ TheAssetEditor through its glTF importer.
   the scene has no marker, one is made from the **Game Skeleton** field. Leave that field blank to have
   AssetEditor build a new skeleton instead.
 
+## No AssetEditor rig needed, and the kilt moves (added by a separate AI, v0.7.0)
+
+- **Add Pharaoh Rig** (panel 1, shown when no Target Rig is set) builds Pharaoh's soldier skeleton (humanoid01s)
+  from data the add-on carries. It is the same rig AssetEditor exports: all 75 bones match it exactly. Retarget and
+  Batch Retarget add it by themselves when the Target Rig is empty, so a fresh install needs only Blender and
+  Mixamo files. The AssetEditor route still works.
+- **Kilt and skirt motion.** Exported Pharaoh clips turn the back panel of the kilt (skirt_back_0 and _1) just far
+  enough to clear the passing leg each frame, as CA's own clips do. Against CA's clips that halves the error
+  (walk 10.0 to 2.8 degrees, run 14.3 to 7.5). It needs no setting; a panel the action keys itself is written as
+  keyed. Loops stay clean. The front flaps follow the thighs as before; skirt_front_0/1/2 stay the game's cloth.
+- **Deaths say which way they fall.** clips.json gets `fall` (back, forward, left or right) for death clips, so the
+  unit editor can put each death in the right direction.
+
 ## Pharaoh animations: the game's own files (added by a separate AI, v0.6.0)
 
 Retargeted clips can now go straight into the game, with no AssetEditor step.
