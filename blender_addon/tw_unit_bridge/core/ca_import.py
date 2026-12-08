@@ -158,6 +158,9 @@ def import_model(context, path, arm, textures=None, slot="", name=None, editable
     model = rmv2.read(path.read_bytes())
     tables = bone_tables()
     skel = model.skeleton or "humanoid01s"
+    if skel not in tables and not skel.startswith("humanoid"):   # D10 P3 (separate AI, builder "horse")
+        raise ValueError(f"{path.name} is bound to the {skel} skeleton: add its rig first (Add Rig from Skeleton File "
+                         f"with {skel}.anim), so its bones are known")
     table = tables.get(skel) or tables["humanoid01s"]
     have = set(arm.data.bones.keys())
     col = _collection(context, START_COLLECTION if editable else COLLECTION)

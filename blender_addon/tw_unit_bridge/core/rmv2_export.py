@@ -94,7 +94,12 @@ _TABLES = Path(__file__).resolve().parent.parent / "profiles" / "skeletons" / "p
 
 
 def bone_tables() -> dict:
-    return json.loads(_TABLES.read_text(encoding="utf-8"))
+    tables = json.loads(_TABLES.read_text(encoding="utf-8"))
+    # D10 P3 (separate AI, builder "horse"): rigs made from a skeleton file (horse01 ...) carry their bone order
+    from .game_skeleton import bone_orders
+    for name, order in bone_orders().items():
+        tables.setdefault(name, order)
+    return tables
 
 
 def to_game(v: np.ndarray) -> np.ndarray:
