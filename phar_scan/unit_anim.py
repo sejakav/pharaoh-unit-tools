@@ -177,6 +177,8 @@ class Tables:
         for name, e in self.entries.items():
             if name == base_key.lower() or e['skeleton'] != skel or e['mount']:
                 continue
+            if '_wm_chariot' in name and '_wm_chariot' not in base_key.lower():   # D10 note (separate AI): crew clips
+                continue                                                           # stand still on a chariot
             try:
                 rs = [r for r in self.frg(name)['rows'] if r['slot'] == slot]
             except uc.Problem:
