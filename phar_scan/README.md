@@ -110,6 +110,17 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - Refused for now: an own model on a horseman unit, dressing the crew of a general's chariot. Own chariots and
   horses are not offered yet. Not tested in game. Files: `unit_chariot.py`; `py test_chariot.py` tests it with
   fakes. Design: `docs/designs/d10-chariots-and-mounts.md`, "Build notes, round 4".
+- **The crew's own animations** (added by a separate AI, builder "chariot2", D10 P1). Each crew role also has
+  **Animations**: *CA's* (the default) or *your clips*: a clips folder or a clip set from the library, made in
+  Blender with **Who moves: Chariot crew** (the root stays on the chariot), and **Use my clips**. It fills only the
+  crewman's own actions (CA's clips under `rider/chariot01`): standing, idles (clips named idle), shield up (clips
+  named shield, block or guard), the four shooting directions (bow and javelin men) and the spear's four thrusts.
+  CA's crewmen shoot and thrust in four directions (bow 12 / -54 / 86 / -163 degrees from forward), so one clip of
+  yours is turned to each, then fitted on its release (the arrow, the bow string) or its blow as for foot units.
+  Everything else in CA's table (deaths, falls, the foot set) stays CA's. The role gets a copy of CA's table under
+  `<key>_<role>` in the mod's animpack and its copied personality points at it (with or without a look of its own).
+  Files: `unit_crew_anim.py` (and small additions to `unit_anim.py` and `unit_chariot.py`); `py test_chariot_anim.py`
+  tests it over CA's animation samples with fakes. Design: "Build notes, round 5". Not tested in game.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 
