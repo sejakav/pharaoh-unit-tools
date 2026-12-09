@@ -28,3 +28,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Chariot body: your own chariot on CA's skeleton](chariotbody.md) (round 6) | D10 P3 | M, in parts P0-P1 |
 | [Oxen and camels: your own mount on any mount skeleton](beasts.md) (round 8) | D10 P3 | S-M |
 | [Sounds and voices: whose voice and sounds a new unit has](sounds.md) (round 10) | sounds | M |
+| [Test in a battle: start with only this mod, find the unit, read what broke](testbattle.md) (round 10) | (new) | M |
