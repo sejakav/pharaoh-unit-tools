@@ -149,6 +149,16 @@ def suggest_standin(cat, base, chosen):
     return base['standin'] if score[base['standin']] == best else next(p for p, s in score.most_common() if s == best)
 
 
+def armoury_library(files, cat):
+    """CA's parts library for the build (separate AI, builder "armoury"): the editor sets cat.armoury to its own
+    (cached) one; otherwise one is made over the build's files."""
+    lib = getattr(cat, 'armoury', None)
+    if lib is None:
+        import armoury
+        lib = cat.armoury = armoury.Library(files, cat)
+    return lib
+
+
 def changes(u):
     look = u.get('look') or {}
     return bool(look.get('slots')) or (look.get('standin') not in (None, '', 'auto'))
@@ -187,6 +197,13 @@ def build(gdb, files, cat, u, rows, art_files, log):
     locked = locked_slots(u, root)
     notes = []
     for name, c in sorted(chosen.items(), key=lambda kv: ORDER.index(kv[0]) if kv[0] in ORDER else 99):
+        if c.get('library') is not None:   # CA's parts library (separate AI, builder "armoury", armoury.py)
+            import armoury
+            if name in locked and not armoury.may_fill(u, name, c):
+                raise uc.Problem(f"{key}: the {name} slot holds your own model, so it cannot take the game's parts")
+            notes.append(armoury.fill_slot(armoury_library(files, cat), root, slots, name, c, base['anim'], key,
+                                           log.setdefault('look_warnings', [])))
+            continue
         if name in locked:
             raise uc.Problem(f"{key}: the {name} slot holds your own model, so it cannot take the game's parts")
         target = slots.get(name)
