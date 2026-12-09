@@ -31,6 +31,7 @@ import general_mounted as gmount, campaign_clips as cclips   # chariot/horse gen
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import unit_horse_anim as uhanim   # D10 P3 P1 your own horse clips (separate AI, builder "horseanim")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
+import unit_stats as ustats   # stats with a comparison: similar CA units, worth by CA's prices (separate AI, builder "stats", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1559,6 +1560,7 @@ class Data:
                         def get_rix():
                             return self._rix(area_rows, spec.get('areas')) if area_rows else self._rix()
                         new, over, rem, lnew, lover = uch.change_unit(self.gdb, self.defs, u, get_rix, log)
+                        warns += ustats.warnings(self.gdb, u, STAT_FIELDS, ustats.unit_namer(self.gdb, self.tr))   # stats far off (separate AI, builder "stats")
                         for t, rs in new.items():
                             all_rows[t] += rs
                         for t, rs in over.items():
@@ -1581,6 +1583,7 @@ class Data:
                         raise uc.Problem(f"{u.get('key') or 'unit'}: give it a display name")
                     log = {}
                     rows, loc = uc.clone_unit(self.gdb, self.defs, self.profile, u, log)
+                    warns += ustats.warnings(self.gdb, u, STAT_FIELDS, ustats.unit_namer(self.gdb, self.tr))   # stats far off (separate AI, builder "stats")
                     if u.get('art'):
                         art_files.update(ua.build(self.gdb, self.files, u, rows, mod, warns, log))
                         art_files.update(gmount.apply(self.gdb, self.files, u, rows, art_files, log, warns))   # a general on a chariot or horse (separate AI "mountedgen")
@@ -2503,6 +2506,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.card_save(body))
             if self.path == '/api/art/check':
                 return self._send(200, DATA_OBJ.art_check(body))
+            if self.path == '/api/stats/compare':   # stats with a comparison (separate AI, builder "stats", unit_stats.py)
+                return self._send(200, ustats.compare(DATA_OBJ.gdb, body.get('unit'), body.get('set'), body.get('costs'), STAT_FIELDS,
+                                                      ustats.unit_namer(DATA_OBJ.gdb, DATA_OBJ.tr)))
             if self.path == '/api/unit/steps':   # A10 guided new-unit steps (separate AI)
                 return self._send(200, DATA_OBJ.unit_steps(body))
             if self.path == '/api/save':

@@ -69,3 +69,15 @@ Size M. The model is linear: units far outside CA's range (attack 200) get a ver
 direction. Generals all sit at tier 4 and differ mostly by equipment, so their "similar" group is all generals of
 the weapon kind. Mounted units' speed is the mount's, not battle_entities' (left as is). Abilities and traits are
 not priced. Needs from the PC for the real-value tests: the db tables listed in the report.
+
+## Build notes (after building)
+- The plain ridge put all of CA's price on morale (CA raises morale with every tier), leaving attack, defence and hit
+  points at zero weight, so a militia given attack 90 was "worth" no more. Now: each stat's price is kept the right
+  way round (more never costs less, a longer reload never costs more; coordinate descent), the ridge is 0.1 per CA
+  unit in the pool (spreads the price over stats that rise together), and a stat CA hardly varies is standardised on
+  at least a tenth of its mean. Left-out error on melee infantry: 5.5% median, 9 in 10 under 21% (stand-in weapon and
+  armour rows; 8.8% / 29% with the Assembly Kit's own columns only).
+- The user's example works as asked: militia given a royal guard's stats at 320 warns "costs 320, less than Levy
+  Fighters (330), but ... worth about 1,570, more than Royal Khopesh Guards (1,400)".
+- Warnings are compact: one line for every changed stat far above similar units, one for far below, one for the
+  price, one for campaign recruitment and upkeep together. The read-out is kept outside the unit (no undo entries).

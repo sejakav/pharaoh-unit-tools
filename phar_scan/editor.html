@@ -419,7 +419,7 @@ async function renderEditor() {
         <div class="stats"><span class="h">Stat</span><span class="h" style="text-align:right">${esc(s.name)}</span><span class="h">New value</span>
         ${items.map(st => { const v = (u.set || {})[st.path]; const o = s.stats[st.path]; const r = INIT.ranges[st.path];
           const shown = typeof o === 'number' && !Number.isInteger(o) ? +o.toFixed(3) : o;
-          return `<span>${esc(st.label)} <span class="hint">${esc(st.hint)}${r ? (st.hint ? ' · ' : '') + 'base game ' + (+r[0].toFixed(3)) + '–' + (+r[1].toFixed(3)) : ''}</span></span>
+          return `<span>${esc(st.label)} <span class="hint">${esc(st.hint)}${r ? (st.hint ? ' · ' : '') + 'base game ' + (+r[0].toFixed(3)) + '–' + (+r[1].toFixed(3)) : ''}<span data-cmp="${st.path}"></span></span></span>
             <span class="orig">${esc(shown)}</span>
             <input type="number" step="any" data-p="${st.path}" value="${v ?? ''}" placeholder="${esc(shown)}" class="${v !== undefined && v !== '' ? 'changed' : ''}">`; }).join('')}
         </div>`; }).join('')}
@@ -428,6 +428,7 @@ async function renderEditor() {
       <div class="hint">Leave blank to keep the original value.${s.caste === 'lord' ? ' For a general, Men is the size of the bodyguard.' : ''}
         Speed, armour, shield and weapon stats are shared by many units, so changing one gives this unit its own copy; no base-game unit changes.</div>
       ${costsHtml(u, s)}
+      <div id="statcmp" class="hint" style="margin-top:10px"></div>
     </section>
     <section><h3>4. Traits and abilities</h3>
       ${listEditor(u, s, 'attributes', 'Traits', INIT.catalogs.attributes, 'Real battle effects, such as hiding in forests or firing while moving.')}
@@ -468,6 +469,7 @@ function wire(u) {
   document.querySelectorAll('[data-p]').forEach(inp => inp.oninput = e => {
     u.set = u.set || {}; u.set[inp.dataset.p] = e.target.value; inp.classList.toggle('changed', e.target.value !== ''); re(); });
   wireCosts($('#editor'));
+  statCmpWire(u);   // stats with a comparison (separate AI, builder "stats")
   $('#weight').onchange = e => { u.weight = e.target.value === srcInfo[u.clone_from].weight ? null : e.target.value; scheduleCheck(); };
   document.querySelectorAll('[data-same]').forEach(c => c.onchange = e => { const f = c.dataset.same;
     u[f] = e.target.checked ? null : [...srcInfo[u.clone_from][f]]; renderEditor(); scheduleCheck(); });
@@ -1623,6 +1625,29 @@ function costsHtml(u, s) {
     set: (c, f, v) => { u.costs = u.costs || {}; u.costs[c] = u.costs[c] || {}; if (v === undefined) delete u.costs[c][f]; else u.costs[c][f] = v; },
     redraw: () => renderEditor(),
     note: 'What recruiting it costs, and its upkeep every turn. The game\'s cost records are shared by many units, so a change gives this unit its own.' });
+}
+// ---- stats with a comparison (separate AI, builder "stats", round 10; unit_stats.py, POST /api/stats/compare) ----
+// Beside each stat: the range of similar CA units; under the stats: who they are, what CA's own prices say the stats are
+// worth, campaign costs, and plain warnings when something is far off. Kept outside the unit (no undo entries, not saved).
+const STATCMP = new WeakMap(); let statCmpTimer = null;
+function statCmpWire(u) {
+  statCmpShow(u); statCmpSoon(u, 50);
+  document.querySelectorAll('#editor [data-p], #editor [data-cv]').forEach(x => x.addEventListener('input', () => statCmpSoon(u)));
+}
+function statCmpSoon(u, wait = 500) { clearTimeout(statCmpTimer); statCmpTimer = setTimeout(() => statCmpLoad(u), wait); }
+async function statCmpLoad(u) {
+  const unit = u.kind === 'change' ? u.unit : u.clone_from; if (!unit) return;
+  const set = {}; for (const [p, v] of Object.entries(u.set || {})) if (v !== '' && v != null && !isNaN(Number(v))) set[p] = Number(v);
+  let r; try { r = await api('/api/stats/compare', { unit, set, costs: costSpec(u) }); } catch (e) { r = { error: e.message || String(e) }; }
+  STATCMP.set(u, r); if (selType === 'unit' && units[cur] === u) statCmpShow(u);
+}
+function statCmpShow(u) {
+  const r = STATCMP.get(u), box = $('#statcmp'); if (!r || !box) return;
+  if (r.error) { box.textContent = 'Comparison with CA units: ' + r.error; return; }
+  document.querySelectorAll('#editor [data-cmp]').forEach(el => { const x = (r.stats || {})[el.dataset.cmp];
+    el.textContent = x && x.text ? ' · ' + x.text : ''; el.style.color = x && /^far_/.test(x.pos || '') ? 'var(--warn)' : ''; });
+  box.innerHTML = (r.lines || []).map(l => `<div>${esc(l)}</div>`).join('') +
+    (r.warnings || []).map(w => `<div class="msg warn" style="margin:4px 0 0">${esc(w)}</div>`).join('');
 }
 function costSpec(u) {
   const out = {}, src = (srcInfo[u.clone_from] || {}).costs || {};
