@@ -93,3 +93,12 @@ tested here); more than 6 entries per slot is unseen in CA's files (capped at 12
 the model through s2fit's fitted copy gets no colour twins (bodyguards do). Later: **sets** (`VARIANT_MESH_REFERENCE`,
 "helm 2 only with armour 2"), own shields and weapons (builder "armoury"; their slots get numbers here like any other),
 a faction-colour-only variant via `mask0-2` (seen only on Troy horses and capes).
+
+## Build notes (9 Dec 2026, same AI)
+Built as designed, with three small changes found while building: *also the copied unit's* brings CA's "none" count
+with CA's parts when the slot had none of its own (CA's beards come with their bare chins); the Helm collection's own
+meshes are numbered round versions that meshes elsewhere already take by name (a mesh named `helm_2` keeps version 2);
+the unit card now also draws CA's whole sub-looks (`VARIANT_MESH_REFERENCE`), which it skipped before (Hittite
+charioteers' armour). Alternatives that are the same model with other settings (CA's faction-colour masks on Troy
+horses) stay apart, labelled (2). The add-on's output (kit check 50) was taken through `unit_art.build` and this
+module in `test_variety.py` (t_addon_output): the wig twice, Helm 1 once, each with its red twin as often.
