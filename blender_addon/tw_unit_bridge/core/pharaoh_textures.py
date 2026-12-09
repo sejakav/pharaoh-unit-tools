@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import dds_bc3 as dds
+from . import faction_colours   # round 10 (separate AI, factioncolours): grey under a marked material's mask
 
 SUFFIXES = ("diffuse", "specular", "normal", "mask")
 F0_DIELECTRIC = 0.04
@@ -380,6 +381,7 @@ def export_pharaoh_textures(objects, out_dir, stem, size=0, mask_image=None):
         maps, warnings, n = convert_material(mat, size=size, mask_image=mask_image)
         res = TextureResult(material=mat.name, warnings=warnings, size=n)
         given = texture_nodes(mat)                                     # v0.5.7: Pharaoh texture nodes win
+        maps = faction_colours.export_hook(mat, maps, given, mask_image)   # round 10 (separate AI, factioncolours)
         for suffix in SUFFIXES:
             path = out_dir / f"{prefixes[mat.name]}_{suffix}.dds"
             img = given.get(suffix)
