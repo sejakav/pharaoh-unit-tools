@@ -5169,6 +5169,29 @@ def c_faction_colours(name):
                  f"{fc.CA_GREY_LINEAR}), bronze mask second colour {g_share:.1%}, unmarked material same bytes "
                  f"{same}, preview leaves the export unchanged {same_prev}")
 
+    # (e) preview colours: a colour set, and a game faction from the unit editor's faction_colours.json
+    pr = bpy.context.preferences.addons[ADDON].preferences
+    old_ps = pr.phar_scan_folder
+    try:
+        ed = folder / "phar_scan"
+        (ed / "out").mkdir(parents=True, exist_ok=True)
+        (ed / "out" / "faction_colours.json").write_text(json.dumps({"factions": [
+            {"key": "phar_main_seti", "name": "Seti", "army": [[30, 60, 140], [230, 220, 200], [200, 150, 40]]}]}))
+        pr.phar_scan_folder = str(ed)
+        r1 = bpy.ops.tw_bridge.faction_preset(preset="BLUE")
+        p_ = bpy.context.scene.tw_bridge
+        blue = tuple(round(x, 3) for x in p_.faction_primary)
+        r2 = bpy.ops.tw_bridge.faction_game(faction="phar_main_seti")
+        seti = tuple(round(x, 3) for x in p_.faction_primary)
+        want = tuple(round(x, 3) for x in fc.srgb255_to_linear((30, 60, 140)))
+        g_node = bpy.data.node_groups[look.PREVIEW_GROUP].nodes.get("faction_0")
+        in_group = g_node is not None and tuple(round(x, 3) for x in g_node.outputs[0].default_value[:3]) == want
+        if r1 != {"FINISHED"} or r2 != {"FINISHED"} or seti != want or blue == seti or not in_group:
+            problems.append(f"preview colours: preset {r1} {blue}, game faction {r2} {seti} (want {want}), group {in_group}")
+        notes.append(f"preview colours: a colour set and a game faction from faction_colours.json ({seti == want})")
+    finally:
+        pr.phar_scan_folder = old_ps
+
     # CA's own masks, when CA_REAL_DIR has some
     real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
     if real and real.is_dir():

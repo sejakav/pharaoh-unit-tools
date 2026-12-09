@@ -29,8 +29,8 @@ mask in Texture Paint is hard, and a mask painted over a coloured cloth comes ou
 - **Two real masks decoded** (1024x1024 DXT5): khopesh guards' armour: red on 1.3% (the bead collar), nothing else;
   Sherden leather armour: red 13.5% (the straps), green 1.5% (a plume), blue none. Channels never overlap (0.0% of
   pixels have two); edges soft (about 1/3 of the red-border pixels are 0.25-0.75).
-- **Under the mask CA's diffuse is grey:** saturation median 0.02 (khopesh 0.02, Sherden 0.02; 90th percentile
-  0.02-0.12) at value 0.42-0.48 sRGB (about 0.17 linear); the unmasked rest has saturation 0.17-0.34. So the faction
+- **Under the mask CA's diffuse is grey:** saturation median 0.02 (khopesh 0.02, Sherden 0.02, and the Hittite
+  chariot's 2048x2048 mask, red 4.5%: 0.03; 90th percentile 0.02-0.12) at value 0.42-0.48 sRGB (about 0.17 linear); the unmasked rest has saturation 0.17-0.34. So the faction
   colour is the cloth's colour; a coloured cloth under the mask would multiply into mud (red cloth x blue faction =
   near black).
 - **How often CA tints** (pack index, humanoid01s / man folders with a `*mask*.dds`): armour 268/316 and 189/320,
@@ -54,19 +54,19 @@ mask in Texture Paint is hard, and a mask painted over a coloured cloth comes ou
    Export makes the diffuse grey under the mask, as CA's is: saturation to 0 by the mask's amount, and the masked
    area's middle brightness moved to CA's 0.17 linear (factor clamped 0.5-4, detail kept). The preview shows the
    greying. Materials not marked by these tools (and CA's own unchanged diffuse) are written as before.
-4. **Faction presets** for the preview: a few of CA's look-alike sets (Egypt red/cream/blue, Hittite, Canaanite, Sea
-   Peoples) as buttons, plus the three colour fields there already; and, when the editor has saved
-   `faction_colours.json` in the library folder, every Pharaoh faction's own army colours by name.
+4. **Colour sets** for the preview: four buttons named by colour (Red = the card renderer's red/cream/blue, Blue,
+   Green, Purple), plus the three colour fields there already; and a search list of every game faction's own army
+   colours by name, read from `<Unit Editor Folder>/out/faction_colours.json` (item 7).
 
 **Editor, new module phar_scan/unit_colours.py (one call each from existing code):**
 5. **The copied unit's own colours kept**: `unit_variants_colours` rows of the unit variants the new unit renames are
    copied for its new variant name (fresh keys), so a unit copied from one with special colours keeps them per
    faction; without such rows the game uses `faction_uniform_colours` as for any unit.
-6. **A check**: each texture set's `_mask.dds` in the art folder is decoded (pure Python BC3); a unit whose masks are
+6. **A check**: each of the unit's `_mask.dds` files going into the pack is decoded (numpy BC1/BC3); a unit whose masks are
    all black gets a note "no faction colours: every faction's unit looks the same (Blender: Faction colours > Auto)";
    shares over 60% of a set get a note too (CA's armour 1-17%).
-7. **Faction colours for Blender**: the editor writes `faction_colours.json` (faction key, name, three army colours
-   from `faction_uniform_colours`) into the library folder when it lists the library, for item 4.
+7. **Faction colours for Blender**: the editor writes `out/faction_colours.json` (faction key, name, three army
+   colours from `faction_uniform_colours`) when the page opens (only if it changed), for item 4.
 
 ## What a layperson sees
 Select the unit's parts, press **Auto**: the bands and cloth take faction colour where CA's unit had it (or the cloth
@@ -88,3 +88,10 @@ Export as usual. In game every faction's copy shows its own colours on those par
 M. Risks: the tint formula is AssetEditor's reading of the shaders (Pharaoh not seen); nearest-surface transfer only
 works where the user's part sits on CA's; unit_variants_colours rows not seen here (no data.pack tables locally), so
 item 5 copies whatever rows exist and changes nothing when there are none.
+
+## Built (9 Dec 2026)
+As above. Add-on: core/faction_colours.py, faction_colours_ui.py; shared code touched: pharaoh_textures.py (2 lines:
+the grey hook), __init__.py (import, one draw line, CLASSES line, one line in Faction Preview to set the greying).
+Editor: unit_colours.py; editor.py (import, one line in init, one line in the build loop). Real check: CA's Sherden
+leather armour imported as reference and again as "your" part without its mask: Auto gave back CA's mask with
+IoU 0.98 (red) and 0.996 (green) in 1.9 s.
