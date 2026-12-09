@@ -4663,6 +4663,9 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
 // the find box, the checks summary in the top bar, and Ctrl+S for Save.
 (function frame() {
   const side = document.querySelector('.side'), ed = $('#editor'), crumbs = $('#crumbs'), res = $('#results');
+  // the top bar can wrap on a narrow window: the sticky parts below it follow its real height
+  new ResizeObserver(() => document.documentElement.style.setProperty('--head-h', document.querySelector('header').offsetHeight + 'px'))
+    .observe(document.querySelector('header'));
 
   // the welcome page, in place of "Add a unit to start."
   const HOME = [
@@ -4678,12 +4681,12 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
   function homeHtml() {
     const saved = INIT && INIT.specs && INIT.specs.length;
     return `<div class="home"><h2 class="big">What do you want to make?</h2>
-      <p>Pick a starting point. Everything you add shows on the left; the checks on the right run by themselves as you work.${saved ? ' To carry on with a mod you saved, use <b>Open saved mod</b> at the top.' : ''}</p>
+      <p>Pick a starting point. Everything you add shows in the list beside this page, and the checks run by themselves as you work.${saved ? ' To carry on with a mod you saved, use <b>Open saved mod</b> at the top.' : ''}</p>
       <div class="cards">${HOME.map(([id, t, d, main]) => `<button data-home="${id}" class="${main ? 'main' : ''}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>
       <section><h3>How it works</h3><ol>
-        <li>Add something on the left, or pick one of the cards above.</li>
+        <li>Add something in the list, or pick one of the cards above.</li>
         <li>Fill in its numbered sections from the top. The links under the title jump between them.</li>
-        <li>When the checks on the right say <b>Ready to build</b>, press <b>Build pack</b>, then tick the mod in the game's launcher. <b>Test in a battle</b> builds and starts the game with only this mod.</li>
+        <li>When the checks say <b>Ready to build</b> (also shown in the top bar), press <b>Build pack</b>, then tick the mod in the game's launcher. <b>Test in a battle</b> builds and starts the game with only this mod.</li>
         <li><b>Save</b> (Ctrl+S) keeps the mod so you can open it again. Undo and Redo work for every change.</li>
       </ol></section></div>`;
   }
@@ -4735,6 +4738,7 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
         else n += l.querySelectorAll('button').length;
       });
       const c = d.querySelector('summary .cnt'); c.textContent = n; c.classList.toggle('zero', !n);
+      if (n && !d.dataset.had) { d.dataset.had = '1'; d.open = true; }
     });
     filter();
   }
@@ -4763,12 +4767,12 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
   function checks() {
     if (folding) return;
     const bad = res.querySelectorAll('.msg.bad').length, warn = res.querySelectorAll('.msg.warn').length, good = res.querySelector('.msg.good');
-    const busy = /^(Checking|Building)…/.test(res.textContent.trim());
+    const busy = /^(Checking|Building)\b.*…$/.test(res.textContent.trim());
+    if (good && !bad && !warn && /^Saved to/.test(good.textContent.trim())) return;   // Save: keep the last check's result in the bar
     let cls = '', t = 'Not checked yet';
     if (busy) { cls = 'busy'; t = res.textContent.trim(); }
     else if (bad) { cls = 'bad'; t = `${bad} problem${bad === 1 ? '' : 's'}` + (warn ? `, ${warn} warning${warn === 1 ? '' : 's'}` : ''); }
     else if (good && /Pack written/.test(good.textContent)) { cls = 'good'; t = 'Pack written' + (warn ? ` (${warn} warning${warn === 1 ? '' : 's'})` : ''); }
-    else if (good && /Saved to/.test(good.textContent)) { cls = 'good'; t = 'Saved'; }
     else if (good) { cls = warn ? 'warn' : 'good'; t = 'Ready to build' + (warn ? `, ${warn} warning${warn === 1 ? '' : 's'}` : ''); }
     else if (warn) { cls = 'warn'; t = `${warn} warning${warn === 1 ? '' : 's'}`; }
     else if (res.querySelector('.hint')) t = 'Not checked yet';
