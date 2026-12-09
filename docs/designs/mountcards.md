@@ -52,11 +52,11 @@ phar_scan/README.md says so). In the game's recruitment bar that card looks like
   group); `render()` sends it to a new Blender script `card_mount_blender.py`, which reuses card_render_blender's
   posing, materials, lights and resampling. `card_render_blender.py` is not changed, so every foot card keeps its id
   and is not rendered again.
-- **Framing** (first choice, numbers in the job so they can be tuned to CA's cards): a three-quarter front view from
-  the side away from the horse's head (azimuth 32 degrees, 6 degrees above), centred on the rider (the chosen crewman:
-  role at `ap_crewposition_1`, else the first), the top of his head about 22% down the card and the card's bottom at
-  the horse's knees (0.45 m; camel 0.75 m) or the chariot's wheel hub (0.3 m). The narrow card crops the rump or the
-  team at the sides, as a portrait card must. Lights scale with the distance so the look matches foot cards.
+- **Framing** (first choice, numbers in the job so they can be tuned to CA's cards; final values in 7): a
+  three-quarter front view, centred on the rider (the chosen crewman: role at `ap_crewposition_1`, else the first)
+  moved part of the way towards the mount's head, the top of his head about 22% down the card. The narrow card crops
+  the rump or the team at the sides, as a portrait card must. Lights scale with the distance so the look matches foot
+  cards.
 - Anything not readable (no mount row, no stand clip of the mount, models missing, a chariot without its tech skeleton)
   falls back to today's card (rider standing), with a note naming what was missing. Never a problem that stops a build.
 - **Opt-out**: section 9 (Render) shows, for a horsemen/camel/chariot unit only, a tick **Show the horse (camel,
@@ -83,3 +83,23 @@ To match CA's framing: `ui/units/icons_big/phar_map_fac_ash_assur_horsemen.png`,
 `.../phar_map_nat_zag_cimmerian_horse_archers.png`, `.../phar_map_nat_aber_ahlamu_camel_riders.png`,
 `.../phar_main_nat_low_egyptian_chariots.png`, `.../phar_sea_fac_pel_oxen_chariots.png`,
 `.../phar_main_fac_irsu_maryannu_chariots.png` (and their `icons/` 136x280 versions).
+
+## 7. Build notes (9 Dec 2026)
+Built as above. Files: `phar_scan/unit_card_mount.py`, `phar_scan/card_mount_blender.py`, `phar_scan/test_mountcards.py`;
+hooks in `unit_card_render.plan()` (`mount=False` keyword, 3 lines) and `render()` (asks for the mount unless
+`card.mount` is false; runs card_mount_blender.py for a job with groups); `editor.html` (the tick, its wiring, one spec
+line). `card_render_blender.py` is untouched, so foot cards keep their cache ids.
+- **Framing tried** (Workbench renders of CA's real horse, camel, two chariots and oxen with the Royal Khopesh Guards'
+  look as the men): riders azimuth +32 (the first choice) put the horse's head at the card's edge and the driver of a
+  chariot off the card; +-10 hid the rider's legs and the chariot behind the team. Chosen: riders azimuth -20 (the foot
+  card's side, -12), 8 degrees above, 30% of the way to the mount's head, bottom 0.45 m (horse) / 0.75 m (camel);
+  chariots azimuth -32, 16 degrees above, 15% towards the team, bottom 0.05 m: the crew in full on the floor, the
+  wheel, and the near horse's quarters at the bottom corner. All in `unit_card_mount.FRAME` / `BOTTOM_M`.
+- **Measured on the renders** (render.json): rider's hips 0.28 m above the horse's spine bones (camel 0.41 m, over
+  the hump), within 0.05 m of its middle; each crewman's animroot exactly on a crew place, feet 0.1 m above it; head
+  top 22% down the card in all four.
+- A crewman whose place is not on the chariot's skeleton is left out with a note (CA's oxen chariot unit names
+  `ap_crewposition_3`, which only the hamashhith chariot has). CA's chariot crew clips carry humanoid01s kilt bones
+  that humanoid01 lacks: the mounted script's pose() reads them (the foot card's would stop).
+- Horse, camel and ox textures are not in ca_real2, so the example renders show them grey-white; on the PC the
+  game's textures are read as for any model.
