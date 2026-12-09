@@ -36,7 +36,13 @@ def addon():
     name = names[0]
     if name not in bpy.context.preferences.addons:
         addon_utils.enable(name, default_set=False)
-    return importlib.import_module(name + '.one_button'), importlib.import_module(name + '.library_ui')
+    try:
+        return importlib.import_module(name + '.one_button'), importlib.import_module(name + '.library_ui')
+    except ImportError:
+        ver = '.'.join(map(str, getattr(sys.modules.get(name), 'bl_info', {}).get('version', ()))) or 'an older version'
+        raise RuntimeError(f'The Total War Unit Bridge add-on in this Blender is {ver}, older than the Start here buttons '
+                           '(0.9.0). Install the newest tw_unit_bridge zip (Setup.bat, or Blender: Edit > Preferences > '
+                           'Get Extensions > Install from Disk).') from None
 
 
 def load_model(path):
