@@ -103,3 +103,31 @@ line). `card_render_blender.py` is untouched, so foot cards keep their cache ids
   that humanoid01 lacks: the mounted script's pose() reads them (the foot card's would stop).
 - Horse, camel and ox textures are not in ca_real2, so the example renders show them grey-white; on the PC the
   game's textures are read as for any model.
+
+## 8. Follow-up: compared with CA's own cards (9 Dec 2026, files in ca_real3)
+CA's cards of six mounted units (icons_big 544x1112, icons_medium 244x520, icons 136x280, plus alt sets) were laid
+side by side with ours (sheet in the report). What CA does, and what changed here:
+- **Riders**: the mount seen from its near side, head to the card's RIGHT, nearer the camera than the rider; the rider
+  at the left edge (often cut by it), the top of his head 0.24-0.30 down the card, the card ending at the horse's chest.
+  Ours now: azimuth +30, elevation -4 (a slightly low camera, so the horse's head rises to the rider's shoulders as on
+  CA's), 50 mm, centred 65% of the way to the horse's head, bottom 0.75 m; camels the same with bottom 1.3 m, top 0.30.
+- **Chariots**: a close three-quarter view of the BOX with ONE crewman behind its rim, the pole running to the right;
+  no horses in sight. Ours now: azimuth +45, elevation 8, 50 mm, the card's bottom 0.35 m below the crewman's feet
+  (the box fills the lower half), only the focus crewman drawn (`frame.crew = "focus"`; the other crew and the team are
+  still placed, for the notes and tests, but not drawn).
+- **A bug found by the comparison**: CA's chariot meshes are made facing forwards in the animroot's own space while the
+  tech skeleton's bind turns the animroot half round. The first build turned the mesh with the pose, so the chariot
+  body faced backwards (its pole ran away from the horses). The turn is now taken off the bind and the pose alike.
+- **Alpha**: a model part whose material int 0 (alpha mode) is set (CA's manes, tails, tassels, plumes) is now cut out
+  of its diffuse's alpha on mounted cards (card_mount_blender.cut_out). The textured black horse (troy_gen_horse_black,
+  BC3 sRGB) renders with its coat, mane and reins.
+- **Masks** (`<card>_mask1.png`, `_mask2.png`, same size as each card): white pictures whose alpha marks the parts the
+  UI tints in the faction's first and second colour (plumes, kilt hems, saddle cloths, hat tops). Optional: 2,802 of
+  the game's 4,854 cards have none (factioncolours' count). Not written by this renderer (as for foot cards); a later
+  step could render them from the models' colour masks (red channel -> mask1, green -> mask2) in two extra passes.
+- **Brightness (all rendered cards, not only mounted)**: measured mean luminance of the figure's opaque pixels, CA vs
+  ours: Royal Khopesh Guards foot card 0.27 vs 0.53, horsemen 0.30 vs 0.77 (untextured horse here), horse archers
+  0.15 vs 0.61, Maryannu chariots 0.25 vs 0.40. The foot card's lights are about twice CA's, and a near-black coat
+  (albedo 0.02) still renders mid-grey under its large area lights (checked by forcing the albedo). Left as it is so
+  that foot and mounted cards match; `frame.exposure` (stops, default 0) is in the mounted job for tuning. Fixing it
+  belongs in card_render_blender's lights (every card would render again once): coordinator's call.
