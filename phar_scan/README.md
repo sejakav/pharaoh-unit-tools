@@ -317,6 +317,31 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - Files: `unit_stats.py` (`compare`, `warnings`), `POST /api/stats/compare`; `py test_stats.py` (the Assembly Kit's
   real unit tables; weapon, armour and cost rows are stand-ins until `TW_STATS_DB` points at the game's own db
   tables). Design: `docs/designs/stats.md`. Abilities and traits are not priced.
+## Unit editor: CA's parts library (added by a separate AI, builder "armoury", round 10)
+
+- Section 8 (*Look*): a slot's **Change…** has two tabs, *Like another unit* (as before) and **CA's parts library**:
+  every soldier weapon, shield, helmet, hair, armour piece and legs in the game's packs, searchable by name, kind
+  (spear, khopesh, bow, axe, shield, helmet…) and culture (Egyptian, Hittite, Sea Peoples, Achaean…), with small
+  pictures drawn in Blender in the background (`out/armoury/thumbs/`; without Blender, names only). Click parts to put
+  them in the slot as its alternatives (up to 6; the game gives each soldier one), x to take one out.
+- Only parts that fit are listed: a held slot shows the parts CA hangs on the **same attach point** (be_prop_0 both
+  hands, be_prop_1 right hand, be_prop_2 shield, be_prop_3/4 bow and arrows on the back), so the model sits in the grip
+  CA made it for; a worn slot shows parts of its kind. **fits**: a CA foot unit with this unit's animations holds it;
+  **other style**: CA's units that hold it fight otherwise (allowed; a warning at build, check the Preview);
+  **unused by CA**: no CA definition uses it (its sounds are guessed from its kind).
+- On a **whole** model of your own (section 7), the emptied Helm, Armor, Boots… slots can take library parts too
+  (a CA helmet over your model); Body stays yours. Armour-only and parts keep their rule.
+- The build writes each part exactly as CA wrote it in its own definition (sounds, cloth, decals), makes a missing
+  slot on CA's attach point, and refuses a part on another attach point, an unknown part or more than 6. Nothing of
+  CA's changes; the pack only points at CA's models. Spec: `"look": {"slots": {"weapon_2": {"library": [<model path>,
+  ...]}}}`.
+- **Copy for Blender** (under the picked parts) copies them, read-only, into `out/armoury/parts/<part>/` (model,
+  textures, `parts.json`, picture) for the Blender add-on's **Import CA Part**.
+- The library index is read once from the pack index and every CA variant mesh definition, and kept in
+  `out/armoury/index.json` until the packs change. Files: `armoury.py` (hooks in `unit_look.py`, `editor.py`,
+  `editor.html`, the `thumbs` job in `card_render_blender.py`); `py test_armoury.py` (fakes, plus CA's real pack
+  index, definitions and khopesh guards' files when present, and the pictures when a Python with Blender's bpy is
+  there). Design: `docs/designs/armoury.md`. Not yet seen in game.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 

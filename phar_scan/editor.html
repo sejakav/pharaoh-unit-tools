@@ -1517,10 +1517,12 @@ function lookHtml(u) {
     .filter(n => (base.slots[n] && base.slots[n].parts.length) || ch[n] || u._lopen === n);
   const rowsH = names.map(n => {
     const s = base.slots[n] || {}, c = ch[n], label = slotLabel(n, s), src = c && c.from ? LOOKU[c.from] : null;
+    const libOnly = locked.has(n) && armouryMayFill(u, n);   // CA's parts library over your whole model (separate AI, armoury)
     const thumb = k => { const x = LOOK.units.find(y => y.key === k); return x && x.card ? `<img src="${gameCardSrc(x.card)}" width="24" height="49" style="vertical-align:middle;border-radius:3px;background:#3a3530">` : ''; };
-    const what = locked.has(n) ? 'your own model' : !c ? `the copied unit's (${(s.parts || []).length})`
+    const what = c && c.library ? armouryWhat(c) : locked.has(n) ? (libOnly ? 'empty (your own model is the soldier)' : 'your own model') : !c ? `the copied unit's (${(s.parts || []).length})`
       : c.empty ? 'empty' : `${thumb(c.from)} like ${esc(lookName(c.from))}${c.keep ? ` (${c.keep.length} of ${src && src.slots[n] ? src.slots[n].parts.length : '?'})` : ''}`;
-    const btns = locked.has(n) ? '' : `<button data-lopen="${esc(n)}">${u._lopen === n ? 'Close' : 'Change…'}</button>`
+    const btns = locked.has(n) ? (libOnly ? `<button data-lopen="${esc(n)}">${u._lopen === n ? 'Close' : 'Change…'}</button>`
+      + (c ? ` <button data-lreset="${esc(n)}" title="Back to empty">Reset</button>` : '') : '') : `<button data-lopen="${esc(n)}">${u._lopen === n ? 'Close' : 'Change…'}</button>`
       + (lookHeld(n, s) || (c && c.empty) ? '' : ` <button data-lempty="${esc(n)}" title="No part in this slot">Empty</button>`)
       + (c ? ` <button data-lreset="${esc(n)}" title="Back to the copied unit's parts">Reset</button>` : '');
     return `<div class="row"><label>${esc(label)}</label><span style="flex:1">${what}</span>${btns}</div>`
@@ -1542,6 +1544,13 @@ function lookHtml(u) {
       Parts keep CA's face paint, cloth and sounds; faction colours follow the faction as on CA's units. The pack only points at the game's models.</div></section>`;
 }
 function lookPicker(u, n, base) {
+  const libOnly = lookLocked(u, base).has(n);   // tabs: like another unit / CA's parts library (separate AI, armoury)
+  const tabs = `<div class="row" style="margin:4px 0 0 12px;gap:4px">${libOnly ? '' : `<button data-ltab="unit" ${u._ltab !== 'lib' ? 'disabled' : ''}>Like another unit</button>`}
+    <button data-ltab="lib" ${u._ltab === 'lib' || libOnly ? 'disabled' : ''}>CA's parts library</button></div>`;
+  if (u._ltab === 'lib' || libOnly) return tabs + armouryPicker(u, n, base);
+  return tabs + lookPickerUnits(u, n, base);
+}
+function lookPickerUnits(u, n, base) {
   const c = lookSlots(u)[n], held = lookHeld(n, base.slots[n]), q = (u._lq || '').toLowerCase().trim();
   const hits = LOOK.units.filter(x => (x.slots[n] || 0) > 0 && (!held || x.anim === base.anim) && (showTroy || x.prefix === 'phar')
     && (!q || x.name.toLowerCase().includes(q) || x.key.includes(q.replace(/ /g, '_'))));
@@ -1563,7 +1572,8 @@ function wireLook(u) {
   if (!LOOK || !LOOKU[u.clone_from] || Object.values(lookSlots(u)).some(c => c.from && !LOOKU[c.from])) { ensureLook(u); return; }
   const set = (n, v) => { u.look = u.look || { slots: {} }; u.look.slots = u.look.slots || {};
     if (v) u.look.slots[n] = v; else delete u.look.slots[n]; u._lprev = null; renderEditor(); scheduleCheck(); };
-  document.querySelectorAll('[data-lopen]').forEach(b => b.onclick = () => { const n = b.dataset.lopen; u._lopen = u._lopen === n ? null : n; u._lq = ''; renderEditor(); });
+  document.querySelectorAll('[data-lopen]').forEach(b => b.onclick = () => { const n = b.dataset.lopen; u._lopen = u._lopen === n ? null : n; u._lq = '';
+    if ((lookSlots(u)[n] || {}).library) u._ltab = 'lib'; renderEditor(); });
   document.querySelectorAll('[data-lempty]').forEach(b => b.onclick = () => set(b.dataset.lempty, { empty: true }));
   document.querySelectorAll('[data-lreset]').forEach(b => b.onclick = () => set(b.dataset.lreset, null));
   document.querySelectorAll('[data-lfrom]').forEach(d => d.onclick = async () => { const k = d.dataset.lfrom;
@@ -1580,10 +1590,89 @@ function wireLook(u) {
     try { const r = await api('/api/card/render', { spec: spec(), key: u.key, soldier: u._lsoldier }); u._lprev = r.id; renderEditor(); }
     catch (err) { $('#lmsg').textContent = err.message; $('#lprev').disabled = false; $('#lnext').disabled = !u._lprev; } };
   if ($('#lprev')) { $('#lprev').onclick = () => preview(false); $('#lnext').onclick = () => preview(true); }
+  wireArmoury(u, set);   // CA's parts library (separate AI, builder "armoury")
+  document.querySelectorAll('[data-ltab]').forEach(b => b.onclick = () => { u._ltab = b.dataset.ltab; renderEditor(); });
   if ($('#lparts')) $('#lparts').onclick = async () => { $('#lpmsg').textContent = 'Copying…';
     try { const r = await api('/api/look/parts', { spec: spec(), key: u.key, soldier: u._lsoldier || 0, folder: $('#lpdir').value });
       $('#lpmsg').textContent = `Copied ${r.files} files to ${r.folder}. In Blender: Import CA Model, pick its parts.json.`; }
     catch (err) { $('#lpmsg').textContent = err.message; } };
+}
+
+// ---------------- CA's parts library (added by a separate AI, builder "armoury", round 10; see armoury.py) ----------------
+// In section 8, a slot's "Change…" has a second tab: CA's own spears, swords, bows, shields, helmets... searchable by
+// name, kind and culture, with small pictures rendered in Blender. Only parts that fit the slot are listed (a held slot:
+// those CA hangs on the same attach point; a worn slot: its kind). Picked parts become the slot's alternatives.
+const ARM = {}, ARMT = {};   // offers per query; picture states per id
+let armTimer = null;
+const armouryWhat = c => `${c.library.length} CA part${c.library.length === 1 ? '' : 's'}: ${c.library.map(p => esc(armName(p))).join(', ')}`;
+const armName = p => p.split('/').pop().replace(/\.(wsmodel|rigid_model_v2)$/, '').replace(/^(phar|troy)_/, '').replace(/_/g, ' ');
+function armouryMayFill(u, n) {   // armoury.may_fill: a whole model's emptied slots (not Body) may take CA's parts
+  return !!u.art && (u.art.mode || 'whole') === 'whole' && ['helm', 'helmet', 'hair', 'head', 'beard', 'beards', 'armor', 'armour',
+    'torso', 'boots', 'legs', 'leg', 'bracelet', 'amulet', 'cape', 'quiver'].includes(n);
+}
+function armKey(u, n, base) {
+  const s = base.slots[n] || {};
+  return [n, s.attach || '', base.anim || '', (u._aq || '').trim().toLowerCase(), u._akind || '', showTroy ? 1 : 0].join('|');
+}
+function armouryPicker(u, n, base) {
+  const c = lookSlots(u)[n] || {}, picked = c.library || [], k = armKey(u, n, base), o = ARM[k];
+  const head = `<div style="margin:4px 0 10px 12px;padding:8px;border-left:3px solid #d9a441">`;
+  const chips = picked.length ? `<div class="row" style="flex-wrap:wrap;gap:4px">${picked.map((p, i) => `<span style="background:#3a3530;color:#eee;border-radius:10px;padding:1px 8px">${esc(armName(p))}
+      <a href="#" data-arm-del="${i}" title="Take it out of the slot" style="color:#d9a441">×</a></span>`).join('')}
+      <button id="armcopy" title="Copy the picked parts' models and textures, read-only, for the Blender add-on's Import CA Part">Copy for Blender</button></div>
+      <div id="armmsg" class="hint"></div>` : '<div class="hint">Click a part to put it in the slot; pick up to 6 and the game gives each soldier one of them.</div>';
+  const search = `<div class="row"><input type="text" id="armq" placeholder="Search: khopesh, hittite helmet, two-handed axe…" value="${esc(u._aq || '')}" style="flex:1"></div>`;
+  if (!o) { armouryLoad(u, n, base, k); return head + search + chips + '<div class="hint">Reading CA\'s parts…</div></div>'; }
+  if (o.error) return head + search + chips + `<div class="hint">${esc(o.error)}</div></div>`;
+  const kinds = Object.entries(o.kinds || {}).map(([kk, nn]) => `<button data-arm-kind="${esc(kk)}" ${u._akind === kk ? 'disabled' : ''}>${esc(kk)} (${nn})</button>`).join(' ');
+  const badge = { 'fits': ['fits', '#3c7a3c'], 'other style': ['other style', '#a06a1c'], 'unused': ['unused by CA', '#777'] };
+  const grid = o.parts.map(x => { const st = ARMT[x.thumb], on = picked.includes(x.path), b = badge[x.fit];
+    return `<div data-arm-pick="${esc(x.path)}" title="${esc(x.name)}${x.culture ? ' — ' + esc(x.culture) : ''} (${esc(x.kind)}${x.two_handed ? ', two-handed' : ''}${x.units ? `; ${x.units} CA unit${x.units === 1 ? '' : 's'}` : ''})"
+      style="cursor:pointer;width:84px;${on ? 'outline:2px solid #d9a441;' : ''}border-radius:4px">
+      ${st === 'ready' ? `<img src="/api/armoury/thumb?id=${x.thumb}" width="84" height="84" loading="lazy" style="display:block;background:#3a3530;border-radius:4px">`
+        : `<div style="width:84px;height:84px;background:#3a3530;border-radius:4px;color:#aaa;font-size:10px;display:flex;align-items:center;justify-content:center;text-align:center">${st === 'working' ? 'drawing…' : esc(x.kind)}</div>`}
+      <div class="hint" style="font-size:9px;line-height:1.1;height:2.2em;overflow:hidden">${esc(x.name)}</div>
+      <div style="font-size:9px;color:#fff;background:${b[1]};border-radius:3px;padding:0 3px;display:inline-block">${b[0]}</div></div>`; }).join('');
+  return head + search + `<div class="hint">${o.where ? `Held in the ${esc(o.where)} (${esc(o.attach)}). ` : ''}<b>fits</b>: a CA unit that fights like this one holds it;
+      <b>other style</b>: CA's units that hold it fight otherwise (check the Preview).</div>
+    <div class="row" style="flex-wrap:wrap;gap:4px">${u._akind ? '<button data-arm-kind="">all kinds</button>' : ''} ${kinds}</div>`
+    + chips + `<div style="display:flex;flex-wrap:wrap;gap:6px;max-height:330px;overflow:auto;margin-top:6px">${grid || '<div class="hint">No part matches</div>'}
+      ${o.more ? `<div class="hint" style="width:100%">${o.more} more: search to narrow it down</div>` : ''}</div>
+    ${ARM._thumbErr ? `<div class="hint">${esc(ARM._thumbErr)}</div>` : ''}</div>`;
+}
+async function armouryLoad(u, n, base, k) {
+  if (ARM[k] !== undefined) return;
+  ARM[k] = null;
+  const s = base.slots[n] || {}, qs = new URLSearchParams({ slot: n, attach: s.attach || '', anim: base.anim || '', q: u._aq || '', kind: u._akind || '', troy: showTroy ? '1' : '0' });
+  try { ARM[k] = await api('/api/armoury/offer?' + qs); } catch (e) { ARM[k] = { error: e.message }; }
+  if (!ARM[k]) delete ARM[k];
+  renderEditor(); armouryThumbs(k);
+}
+async function armouryThumbs(k) {
+  const o = ARM[k]; if (!o || !o.parts) return;
+  const want = o.parts.filter(x => ARMT[x.thumb] !== 'ready' && ARMT[x.thumb] !== 'failed').map(x => x.path);
+  if (!want.length) return;
+  try { const r = await api('/api/armoury/thumbs', { paths: want.slice(0, 120) }); Object.assign(ARMT, r.state || {}); ARM._thumbErr = r.error || ''; }
+  catch (e) { ARM._thumbErr = e.message; return; }
+  renderEditor();
+  clearTimeout(armTimer);
+  if (Object.values(ARMT).includes('working')) armTimer = setTimeout(() => { if (document.querySelector('[data-arm-pick]')) armouryThumbs(k); }, 3000);
+}
+function wireArmoury(u, set) {
+  if (!document.querySelector('#armq')) return;
+  const n = u._lopen, c = lookSlots(u)[n] || {};
+  $('#armq').oninput = e => { u._aq = e.target.value; clearTimeout(armTimer);
+    armTimer = setTimeout(() => { const pos = ($('#armq') || {}).selectionStart; renderEditor().then(() => { const q = $('#armq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }); }, 350); };
+  document.querySelectorAll('[data-arm-kind]').forEach(b => b.onclick = () => { u._akind = b.dataset.armKind; renderEditor(); });
+  document.querySelectorAll('[data-arm-pick]').forEach(d => d.onclick = () => { const p = d.dataset.armPick, have = (c.library || []).slice();
+    const i = have.indexOf(p); if (i >= 0) have.splice(i, 1); else if (have.length < 6) have.push(p); else return;
+    set(n, have.length ? { library: have } : null); });
+  document.querySelectorAll('[data-arm-del]').forEach(a => a.onclick = e => { e.preventDefault(); const have = (c.library || []).slice();
+    have.splice(+a.dataset.armDel, 1); set(n, have.length ? { library: have } : null); });
+  if ($('#armcopy')) $('#armcopy').onclick = async () => { $('#armmsg').textContent = 'Copying…';
+    try { const r = await api('/api/armoury/copy', { paths: c.library || [] });
+      $('#armmsg').textContent = `Copied ${r.parts.length} part(s) to ${r.folder}. In Blender: CA's parts library, Import CA Part.` + (r.notes.length ? ' ' + r.notes.join('; ') : ''); }
+    catch (err) { $('#armmsg').textContent = err.message; } };
 }
 
 // ---------------- guided new-unit steps (roadmap A10; added by a separate AI, builder a10, see unit_steps.py) ----------------

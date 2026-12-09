@@ -33,6 +33,7 @@ CA_ANIMS_DIR = r""
 # e.g. ...\phar_scan\out\ca_chariots or a folder holding ca_chariots and ca_parts. Read only; nothing is written there.
 # Check 45 (separate AI, beasts) also looks there for CA's oxen01.anim / camel01.anim and ox / camel models.
 # Check 47 (separate AI, beastclips) round-trips CA's ox and camel clips found there (animations/battle/oxen01, camel01).
+# Check 54 (separate AI, armoury) imports CA's khopesh (*khopesh*sword_01.rigid_model_v2) when one is found there.
 CA_REAL_DIR = r""
 # ----------------------------------------------------------------------------------------
 
@@ -4984,6 +4985,196 @@ def _breakup_preview_move(frames, f, b, shift):
     from mathutils import Matrix as M
     s = M.Translation(Vector(tuple(shift)))
     return s.inverted() @ frames[f][b] @ frames[0][b].inverted() @ s
+
+
+# ----------------------------------------------------------------------------- check 54 (added by a separate AI,
+# builder "armoury", round 10): CA's parts library, Import CA Part. The library folder is what the unit editor's
+# "Copy for Blender" writes (one folder per part: model, textures, parts.json, thumb.png); made up here, so no CA
+# file is needed. CA's real khopesh is used too when CA_REAL_DIR holds one.
+
+def _armoury_fixture(folder, rmv2, tables):
+    """A made-up CA weapon (static prop, 32-byte vertices, on be_prop_1), a made-up helmet skinned to the head
+    (weighted4, humanoid01s), each in its library folder with a parts.json and a picture."""
+    import numpy as np
+    cw = importlib.import_module(ADDON + ".core.chariot_wreck")
+    folder = Path(folder)
+    # the weapon: a 0.9 m blade along the prop bone's +x (game axes), a box
+    v = np.array([[x, y, z] for x in (-0.15, 0.75) for y in (-0.02, 0.02) for z in (-0.005, 0.005)], float)
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    tri = np.array([t for a, b, c, d in faces for t in ((a, b, c), (a, c, d))])
+    sv = np.zeros(len(v), cw.STATIC_DTYPE)
+    sv["pos"][:, :3] = v.astype(np.float16)
+    sv["uv"][:, 0] = (v[:, 0] + 0.5).astype(np.float16)
+    m = rmv2.Model(version=7, skeleton="")
+    lod = rmv2.Lod(distance=100.0, level=0, quality=2, pad=b"\0\0\0")
+    p = rmv2.Part(material_type=rmv2.MATERIAL_WEIGHTED, shader_name=b"default_dry\0")
+    p.material = rmv2.Material(vertex_type=0, name="check_blade")
+    p.raw_vertices, p.vertex_count = sv.tobytes(), len(sv)
+    p.indices = tri.ravel().astype("<u2")
+    lod.parts.append(p)
+    m.lods.append(lod)
+    w = folder / "check_gen_egy_sword_01"
+    w.mkdir(parents=True, exist_ok=True)
+    (w / "check_gen_egy_sword_01.rigid_model_v2").write_bytes(rmv2.write(m))
+    img = bpy.data.images.new("check_thumb", 16, 16)
+    img.filepath_raw = str(w / "thumb.png")
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+    (w / "parts.json").write_text(json.dumps({
+        "part": {"name": "gen egy sword 01", "kind": "sword", "culture": "Egyptian", "two_handed": False, "held": True,
+                 "where": "right hand", "thumb": "thumb.png"},
+        "skeleton": "humanoid01s",
+        "models": [{"file": "check_gen_egy_sword_01.rigid_model_v2", "slot": "weapon_2", "attach": "be_prop_1",
+                    "textures": [{}]}]}), encoding="utf-8")
+    # the helmet: a box round the head bone's rest position, every vertex on the head (bone index of humanoid01s)
+    names = tables["humanoid01s"]
+    head = names.index("head")
+    hv = np.array([[x, y, z] for x in (-0.12, 0.12) for y in (1.55, 1.85) for z in (-0.12, 0.14)], float)
+    r = np.zeros(len(hv), rmv2.VERTEX_DTYPES[rmv2.VERTEX_WEIGHTED4])
+    r["pos"][:, :3] = hv.astype(np.float16)
+    r["bone"][:, 0] = head
+    r["weight"][:, 0] = 255
+    n = hv - hv.mean(0)
+    r["normal"] = rmv2.pack_unit(n / np.linalg.norm(n, axis=1, keepdims=True))
+    mh = rmv2.Model(version=7, skeleton="humanoid01s")
+    lh = rmv2.Lod(distance=100.0, level=0, quality=2, pad=b"\0\0\0")
+    ph = rmv2.Part(material_type=rmv2.MATERIAL_WEIGHTED, shader_name=b"default_dry\0")
+    ph.material = rmv2.Material(vertex_type=rmv2.VERTEX_WEIGHTED4, name="check_helmet")
+    ph.vertices, ph.indices = r, tri.ravel().astype("<u2")
+    lh.parts.append(ph)
+    mh.lods.append(lh)
+    h = folder / "check_hit_gen_helmet_01"
+    h.mkdir(parents=True, exist_ok=True)
+    (h / "check_hit_gen_helmet_01.rigid_model_v2").write_bytes(rmv2.write(mh))
+    (h / "parts.json").write_text(json.dumps({
+        "part": {"name": "hit gen helmet 01", "kind": "helmet", "culture": "Hittite", "held": False, "where": "worn"},
+        "skeleton": "humanoid01s",
+        "models": [{"file": "check_hit_gen_helmet_01.rigid_model_v2", "slot": "Helm", "attach": None,
+                    "textures": [{}]}]}), encoding="utf-8")
+    return w, h
+
+
+@check("54 CA's parts library: Import CA Part")
+def c_armoury(name):
+    if GAME != "PHARAOH":
+        return log("SKIP", name, "Pharaoh only")
+    t0 = time.time()
+    import numpy as np
+    import shutil
+    car = importlib.import_module(ADDON + ".core.armoury")
+    ca_import = importlib.import_module(ADDON + ".core.ca_import")
+    rmv2 = importlib.import_module(ADDON + ".core.rmv2")
+    bone_tables = importlib.import_module(ADDON + ".core.rmv2_export").bone_tables
+    aui = importlib.import_module(ADDON + ".armoury_ui")
+    problems, notes = [], []
+    lib = OUT / "check_armoury" / "parts"
+    if lib.parent.exists():
+        shutil.rmtree(lib.parent)
+    wdir, hdir = _armoury_fixture(lib, rmv2, bone_tables())
+    p = fresh()
+    bpy.ops.tw_bridge.add_pharaoh_rig()
+    arm = p.target_armature
+    s = bpy.context.window_manager.tw_armoury
+    s.folder = str(lib)
+    found = aui.entries(s, refresh=True)
+    # (a) listing, search, kinds, pictures
+    if [e["id"] for e in found] != ["check_hit_gen_helmet_01", "check_gen_egy_sword_01"] or not found[1]["held"] \
+            or found[1]["attach"] != "be_prop_1" or not found[1]["thumb"] or found[0]["held"]:
+        problems.append(f"library listing: {[(e['id'], e['kind'], e['attach'], bool(e['thumb'])) for e in found]}")
+    s.search = "egyptian sword"
+    items = aui._pick_items(s, bpy.context)
+    thumb = found[1]["thumb"] if len(found) > 1 else ""
+    loaded = aui._PREVIEWS is not None and thumb in aui._PREVIEWS   # icon ids are 0 in background Blender (no UI)
+    if [i[0] for i in items] != ["check_gen_egy_sword_01"] or not loaded or not (items[0][3] or bpy.app.background):
+        problems.append(f"search 'egyptian sword': {[(i[0], i[3]) for i in items]}, picture loaded {loaded}")
+    s.search = ""
+    s.kind = "helmet"
+    if [i[0] for i in aui._pick_items(s, bpy.context)] != ["check_hit_gen_helmet_01"]:
+        problems.append("kind filter 'helmet'")
+    s.kind = "ALL"
+    notes.append(f"{len(found)} parts listed, search and kind filter, picture loaded")
+    # (b) the weapon: at rest exactly where Import CA Model puts it, parented to be_prop_1
+    bpy.ops.tw_bridge.import_ca_part(part="check_gen_egy_sword_01")
+    blade = next((o for o in bpy.data.objects if o.get(car.PART) == "check_gen_egy_sword_01"), None)
+    ref, _n = ca_import.import_folder(bpy.context, wdir, arm)
+    bpy.context.view_layer.update()
+    if blade is None or not ref:
+        problems.append("the weapon was not imported")
+    else:
+        wv = lambda o: np.array([tuple(o.matrix_world @ v.co) for v in o.data.vertices])
+        d_rest = float(np.abs(wv(blade) - wv(ref[0])).max())
+        if blade.parent != arm or blade.parent_type != "BONE" or blade.parent_bone != "be_prop_1" or d_rest > 1e-5 \
+                or not blade.get(ca_import.REF):
+            problems.append(f"weapon at rest: parent {blade.parent_bone!r}, {d_rest * 1000:.3f} mm from Import CA Model's")
+        # posed: the bone moves from its rest pose; the weapon moves with it, exactly
+        pb = arm.pose.bones["be_prop_1"]
+        pb.location = (0.1, 0.4, -0.2)
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (0.3, -0.7, 1.1)
+        bpy.context.view_layer.update()
+        bone = arm.data.bones["be_prop_1"]
+        move = arm.matrix_world @ pb.matrix @ bone.matrix_local.inverted() @ arm.matrix_world.inverted()
+        want = np.array([tuple(move @ (ref[0].matrix_world @ v.co)) for v in ref[0].data.vertices])
+        d_pose = float(np.abs(wv(blade) - want).max())
+        travel = float(np.abs(wv(blade) - wv(ref[0])).max())
+        if d_pose > 1e-4 or travel < 0.05:
+            problems.append(f"posed weapon: {d_pose * 1000:.3f} mm off the bone's move (moved {travel:.2f} m)")
+        notes.append(f"weapon on be_prop_1: rest {d_rest * 1000:.3f} mm from Import CA Model, posed {d_pose * 1000:.3f} mm "
+                     f"off the bone's move ({travel:.2f} m moved)")
+        pb.location = (0, 0, 0)
+        pb.rotation_euler = (0, 0, 0)
+    # (c) the helmet: skinned to the head, reference; as a starting mesh it is yours, in its slot
+    bpy.ops.tw_bridge.import_ca_part(part="check_hit_gen_helmet_01")
+    helm = next((o for o in bpy.data.objects if o.get(car.PART) == "check_hit_gen_helmet_01"), None)
+    if helm is None or [g.name for g in helm.vertex_groups] != ["head"] or not helm.get(ca_import.REF) \
+            or helm.parent != arm or not any(m.type == "ARMATURE" for m in helm.modifiers):
+        problems.append(f"helmet: {helm and [g.name for g in helm.vertex_groups]}")
+    s.editable = True
+    bpy.ops.tw_bridge.import_ca_part(part="check_hit_gen_helmet_01")
+    mine = [o for o in bpy.data.objects if o.get(car.PART) == "check_hit_gen_helmet_01" and not o.get(ca_import.REF)]
+    if len(mine) != 1 or mine[0].tw_part.slot != "Helm" or ca_import.START_COLLECTION not in [c.name for c in mine[0].users_collection]:
+        problems.append(f"helmet as a starting mesh: {[(o.name, o.tw_part.slot) for o in mine]}")
+    # a weapon is never a starting mesh: it stays CA's
+    before = len(bpy.data.objects)
+    bpy.ops.tw_bridge.import_ca_part(part="check_gen_egy_sword_01")
+    newest = [o for o in bpy.data.objects if o.get(car.PART) == "check_gen_egy_sword_01"]
+    if len(bpy.data.objects) != before + 1 or not all(o.get(ca_import.REF) for o in newest):
+        problems.append("a weapon with Starting Mesh on did not come in as reference")
+    s.editable = False
+    notes.append("helmet skinned to the head (reference, and as a starting mesh in Helm)")
+    # (d) an empty library and a missing pick are plain errors
+    s.folder = str(OUT / "check_armoury" / "nothing_here")
+    try:
+        r = bpy.ops.tw_bridge.import_ca_part()
+        if r != {"CANCELLED"}:
+            problems.append("an empty library did not refuse")
+    except RuntimeError as exc:
+        if "No CA part picked" not in str(exc):
+            problems.append(f"empty library: {exc}")
+    # (e) CA's real khopesh, when CA_REAL_DIR holds one (a Copy for Blender folder or a loose model)
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    kh = next(iter(sorted(real.rglob("*khopesh*sword_01.rigid_model_v2"))), None) if real and real.is_dir() else None
+    if kh is not None:
+        k = OUT / "check_armoury" / "real" / "khopesh"
+        k.mkdir(parents=True, exist_ok=True)
+        shutil.copy(kh, k / kh.name)
+        (k / "parts.json").write_text(json.dumps({"part": {"name": "khopesh", "kind": "khopesh", "held": True},
+                                                  "models": [{"file": kh.name, "slot": "weapon_2", "attach": "be_prop_1",
+                                                              "textures": [{}]}]}), encoding="utf-8")
+        s.folder = str(k.parent)
+        aui.entries(s, refresh=True)
+        bpy.ops.tw_bridge.import_ca_part(part="khopesh")
+        o = next((x for x in bpy.data.objects if x.get(car.PART) == "khopesh"), None)
+        if o is None or o.parent_bone != "be_prop_1":
+            problems.append("CA's khopesh was not imported onto be_prop_1")
+        else:
+            ext = max(o.dimensions)
+            notes.append(f"CA's khopesh: {len(o.data.vertices)} vertices, {ext:.2f} m long, on be_prop_1")
+    else:
+        notes.append("no CA khopesh under CA_REAL_DIR: real part skipped")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
 
 
 if __name__ == "__main__":

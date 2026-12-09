@@ -741,12 +741,129 @@ def main_portrait(job_dir, out_dir):
               open(os.path.join(out_dir, 'portrait.json'), 'w'), indent=1)
 
 
+# ---------------------------------------------------------------- CA's parts library pictures (round 10)
+# Added 8 Dec 2026 by a separate AI (Claude, builder "armoury"); see armoury.py and docs/designs/armoury.md.
+# A job with "kind": "thumbs" lists parts (one model, LOD 0, and its diffuse per part, unposed: a weapon in its prop
+# bone's frame, a helmet where it sits on the bind pose). Each is drawn alone, in the fast Workbench renderer with
+# its texture, from a three-quarter view, and written as <id>.png (size x size, transparent background).
+
+def _thumb_material(name, tex_path):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    img = _image(tex_path, 'sRGB')
+    if img is not None:
+        tex = nt.nodes.new('ShaderNodeTexImage')
+        tex.image = img
+        nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+        nt.nodes.active = tex
+    else:
+        bsdf.inputs['Base Color'].default_value = (0.55, 0.50, 0.44, 1.0)
+    m.diffuse_color = (0.55, 0.50, 0.44, 1.0)
+    return m
+
+
+def main_thumbs(job_dir, out_dir):
+    job = json.load(open(os.path.join(job_dir, 'job.json'), encoding='utf-8'))
+    J = lambda f: os.path.join(job_dir, f)
+    scene = bpy.context.scene
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    scene.render.engine = 'BLENDER_WORKBENCH'
+    sh = scene.display.shading
+    sh.light, sh.color_type = 'STUDIO', 'TEXTURE'
+    sh.show_specular_highlight = True
+    if hasattr(sh, 'show_cavity'):
+        sh.show_cavity = True
+    size = int(job.get('size') or 128)
+    r = scene.render
+    r.resolution_x = r.resolution_y = size * 2     # drawn at twice the size, then averaged down (smooth edges)
+    r.resolution_percentage = 100
+    r.film_transparent = True
+    r.image_settings.file_format = 'PNG'
+    r.image_settings.color_mode = 'RGBA'
+    scene.view_settings.view_transform = 'Standard'
+    cam_d = bpy.data.cameras.new('thumb')
+    cam_d.type = 'ORTHO'
+    cam = bpy.data.objects.new('thumb', cam_d)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    os.makedirs(out_dir, exist_ok=True)
+    done = []
+    for it in job['items']:
+        obs = []
+        try:
+            model = rmv2.read(open(J(it['file']), 'rb').read())
+            pts = []
+            for pi, part in enumerate(model.lods[0].parts):
+                if part.vertices is not None:
+                    v = part.vertices
+                    pos, uv = v['pos'][:, :3].astype(float), v['uv'].astype(float)
+                    nrm = v['normal'][:, :3].astype(float) / 127.5 - 1.0
+                elif len(part.raw_vertices) == STATIC.itemsize * part.vertex_count:
+                    v = np.frombuffer(part.raw_vertices, STATIC)
+                    pos, uv = v['pos'][:, :3].astype(float), v['uv'].astype(float)
+                    nrm = v['normal'][:, :3].astype(float) / 127.5 - 1.0
+                else:
+                    continue
+                nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-6)
+                tri = part.indices.reshape(-1, 3).astype(int)
+                tex = (it.get('textures') or [])
+                mat = _thumb_material(f"t{it['id']}{pi}", J(tex[pi]) if pi < len(tex) and tex[pi] else None)
+                P = to_blender(pos)
+                obs.append(add_mesh(f"t{it['id']}{pi}", P, to_blender(nrm), np.c_[uv[:, 0], 1.0 - uv[:, 1]],
+                                    np.ascontiguousarray(tri[:, ::-1]), mat))
+                pts.append(P)
+            if not pts:
+                continue
+            P = np.concatenate(pts)
+            lo, hi = P.min(0), P.max(0)
+            c = Vector(((lo + hi) / 2).tolist())
+            ext = float(np.max(hi - lo))
+            d = Vector((-0.55, -1.0, 0.45)).normalized()     # three-quarter view from the front left, a bit above
+            cam.location = c + d * (ext * 3 + 1.0)
+            aim(cam, c)
+            # fit the ortho view to the part as seen from the camera
+            R = cam.rotation_euler.to_matrix().inverted()   # matrix_world is stale until the scene updates
+            q = np.array([tuple(R @ (Vector(p) - c)) for p in P[::max(1, len(P) // 4000)]])
+            xy = q[:, :2] - q[:, :2].mean(0)
+            w_, v_ = np.linalg.eigh(xy.T @ xy)
+            if it.get('held') and w_.max() > 6 * max(w_.min(), 1e-9):   # a long weapon: along the diagonal, bigger
+                ax = v_[:, int(np.argmax(w_))]
+                roll = math.atan2(ax[1], ax[0]) - math.radians(45.0)
+                cam.rotation_euler = (cam.rotation_euler.to_matrix() @
+                                      Matrix.Rotation(roll, 3, 'Z')).to_euler()
+                R = cam.rotation_euler.to_matrix().inverted()
+                q = np.array([tuple(R @ (Vector(p) - c)) for p in P[::max(1, len(P) // 4000)]])
+            cam_d.ortho_scale = max(float(np.ptp(q[:, 0])), float(np.ptp(q[:, 1])), 1e-3) * 1.12
+            cam_d.clip_end = ext * 8 + 10.0
+            raw = os.path.join(out_dir, f"_{it['id']}.png")
+            r.filepath = raw
+            bpy.ops.render.render(write_still=True)
+            img = bpy.data.images.load(raw)
+            w, h = img.size
+            rgba = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1]
+            bpy.data.images.remove(img)
+            os.remove(raw)
+            save_png(resample(rgba, size, size), os.path.join(out_dir, it['id'] + '.png'))
+            done.append(it['id'])
+        finally:
+            for ob in obs:
+                me = ob.data
+                bpy.data.objects.remove(ob, do_unlink=True)
+                bpy.data.meshes.remove(me)
+    if not done and job['items']:
+        raise RuntimeError('no part could be drawn')
+
+
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     job_dir, out_dir = argv[0], argv[1]
     try:
         kind = json.load(open(os.path.join(job_dir, 'job.json'), encoding='utf-8')).get('kind')   # A4 (separate AI)
-        {'clip': main_clip, 'portrait': main_portrait}.get(kind, main)(job_dir, out_dir)   # portrait: D8 P1 (separate AI)
+        {'clip': main_clip, 'portrait': main_portrait,   # portrait: D8 P1 (separate AI)
+         'thumbs': main_thumbs}.get(kind, main)(job_dir, out_dir)   # thumbs: CA's parts library (separate AI, armoury)
     except Exception:
         os.makedirs(out_dir, exist_ok=True)
         with open(os.path.join(out_dir, 'error.txt'), 'w', encoding='utf-8') as f:
