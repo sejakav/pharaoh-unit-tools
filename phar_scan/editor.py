@@ -2358,7 +2358,7 @@ class Data:
 
     def testbattle_start(self, body):
         """Build the pack as Build pack does, then start the game with only this mod and the test helper.
-        body: the spec plus "test": {"launcher_mods": bool, "start_game": bool}."""
+        body: the spec plus "test": {"launcher_mods": bool, "start_game": bool, "auto_battle": bool (default on)}."""
         opts = body.pop('test', None) or {}
         res = self.run(body, build=True)
         if not res.get('ok'):
@@ -2366,6 +2366,7 @@ class Data:
         units = testbattle.test_units(body, self.gdb, self.name_of)
         res['test'] = self._testruns().start(body.get('mod_name', ''), units, res.get('files') or [],
                                              launcher_mods=bool(opts.get('launcher_mods')),
+                                             auto_battle=opts.get('auto_battle', True) is not False,
                                              start_game=opts.get('start_game', True) is not False)
         return res
 
