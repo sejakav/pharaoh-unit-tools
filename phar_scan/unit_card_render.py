@@ -364,8 +364,8 @@ def render(files, gdb, u, rows, art_files, cards_dir, jobs_dir, out_dir, do_rend
 # ---------------------------------------------------------------- general portraits (D8 P1)
 # Added 8 Dec 2026 by a separate AI (Claude, builder "portrait"); see unit_portrait.py and docs/designs/portrait.md.
 # The card's own job (plan()) with "kind": "portrait" and the pixel sizes of CA's portraits: card_render_blender.py
-# frames the head and shoulders and writes one PNG per portrait folder (unit_portrait.out_name). Kept in out/cards/<id>/.
-PORTRAIT_RENDERER = 1
+# frames him as CA's portraits do (round 10: whole figure, minspec waist up) and writes one PNG per portrait folder (unit_portrait.out_name). Kept in out/cards/<id>/.
+PORTRAIT_RENDERER = 2   # 2 (round 10, a separate AI, mountcards): CA's framing (whole figure; minspec waist up), no props, the card's dimmed lights
 
 
 def render_portrait(files, gdb, u, rows, art_files, sizes, cards_dir, jobs_dir, out_dir, do_render=True):

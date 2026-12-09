@@ -88,7 +88,7 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   copied one shows, in section 9, *Copy the game general's portrait* (the default) or *Render from my model* (with
   *Render portrait now*). Copy puts the copied general's `ui/units/portholes/`, `portholes/large/` and
   `minspec_portholes/` files (and their `_mask1`/`_mask2`) into the pack under the unit's card name; Render has
-  Blender draw the unit's head and shoulders at the pixel sizes of CA's own portraits (read on your PC when you build)
+  Blender draw the unit (round 10: framed as CA's portraits, the whole general standing empty-handed, waist up for minspec) at the pixel sizes of CA's own portraits (read on your PC when you build)
   and falls back to the copy, with a warning, if Blender is not found. A card picked from the game's general cards
   keeps its own portrait. Files: `unit_portrait.py`, `unit_card_render.render_portrait`, the `portrait` job in
   `card_render_blender.py`; `py test_portrait.py` (fakes) and `py test_portrait.py --render <blender.exe>

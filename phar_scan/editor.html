@@ -1422,7 +1422,7 @@ function portraitHtml(u, s, c) {
         <div class="hint">The portrait shows in battle when the general is selected. ${c.mode === 'game'
           ? 'A card picked from the game\'s general cards has its own portrait and uses it (shown left); this choice is for any other card.'
           : 'Your own card has none, so the general gets'} ${pm === 'render'
-          ? 'a head-and-shoulders picture of your unit, rendered by Blender like the card. If Blender is not found, the copied general\'s portrait is used instead.'
+          ? 'a picture of your unit framed like the game\'s general portraits, rendered by Blender like the card. If Blender is not found, the copied general\'s portrait is used instead.'
           : `the portrait of ${esc(s.name || 'the copied general')}'s card, copied into the pack under this unit's card name.`}</div></div></div>`;
 }
 function wirePortrait(u) {

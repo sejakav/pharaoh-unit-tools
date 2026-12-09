@@ -670,7 +670,16 @@ def main_clip(job_dir, out_dir):
 # textures, stand pose and lights, but a head-and-shoulders camera: from the chest (PORTRAIT_LO of the figure's height)
 # to just above the head (PORTRAIT_HI), centred on the head bone, a slight three-quarter view, transparent background.
 # Rendered once at the largest size and scaled down to the others; writes <folder with / as _>.png and portrait.json.
-PORTRAIT_LO, PORTRAIT_HI = 0.62, 1.04
+PORTRAIT_LO, PORTRAIT_HI = 0.62, 1.04   # renderer 1 (head and shoulders); kept for reference
+# Renderer 2 (round 10, a separate AI, builder "mountcards", from CA's own portraits of six generic generals read from
+# the game): CA's portholes (675x1016) and portholes/large (1350x2032) show the WHOLE general, standing, from the ankles
+# to a little above the head (the top of the skull about 18% down the picture), near-frontal, empty-handed; the
+# minspec_portholes (568x600) show him from the waist up (skull top about 28% down). So each folder gets its framing
+# (PORTRAIT_FRAMES: bottom edge as a share of the figure's height above the ground, skull top share), weapons and
+# shields (models at attach points) are left out and the upper body is not turned, as on CA's, and the card's lights (card_lights, dimmed to CA's
+# brightness) light it. Rendered once per framing at its largest size, the others scaled from it.
+PORTRAIT_FRAMES = {'full': (0.07, 0.18), 'bust': (0.47, 0.25)}
+PORTRAIT_FRAME_OF = {'minspec_portholes': 'bust'}   # every other folder (portholes, portholes/large): full
 
 
 def main_portrait(job_dir, out_dir):
@@ -681,10 +690,13 @@ def main_portrait(job_dir, out_dir):
     scene = bpy.context.scene
     skels = {k: tw_anim.read(J(f)) for k, f in job['skeletons'].items()}
     clip = tw_anim.read(J(job['pose'])) if job.get('pose') else None
-    posed = {k: bind_and_pose(s, clip, job.get('twist', TWIST)) for k, s in skels.items()}
+    posed = {k: bind_and_pose(s, clip, job.get('portrait_twist', 0.0)) for k, s in skels.items()}   # CA's stand square on
     default = job.get('skeleton') or next(iter(skels))
-    notes, pts = [], []
+    notes, pts, held = [], [], []
     for mi, m in enumerate(job['models']):
+        if m.get('attach') and not job.get('portrait_props'):   # CA's general portraits hold nothing
+            held.append(m.get('name') or m['file'])
+            continue
         model = rmv2.read(open(J(m['file']), 'rb').read())
         names, wb, wp = posed.get(model.skeleton or default) or posed[default]
         for pi, part in enumerate(model.lods[0].parts):
@@ -700,47 +712,33 @@ def main_portrait(job_dir, out_dir):
             add_mesh(f'm{mi}p{pi}', pos, nrm, uv, np.ascontiguousarray(tri[:, ::-1]),
                      material(f'm{mi}p{pi}', pick('textures'), pick('masks'), pick('specs'), pick('glosses')))
             pts.append(pos)
+    if held:
+        notes.append('left out as on CA\'s portraits (he holds nothing): ' + ', '.join(held))
     if not pts:
         raise RuntimeError('nothing to render: no model part could be read')
     pts = np.concatenate(pts)
     sizes = {f: tuple(int(x) for x in s) for f, s in job['sizes'].items()}
-    W, H = max(sizes.values(), key=lambda s: s[0] * s[1])
     names, wb, wp = posed[default]
     zmin = float(pts[:, 2].min())
     if 'head' in wp:
         head = to_blender(np.array([list(wp['head'].to_translation())]))[0]   # game y is up
         h = (float(head[2]) - zmin) / HEAD_SHARE
-        cx, cy = float(head[0]), float(head[1])
+        skull = float(head[2]) + 0.13 * h / 1.86   # the top of the skull: 0.13 m above the head bone on a 1.86 m man
     else:   # no head bone: the top of the model
         h = float(pts[:, 2].max()) - zmin
-        top = pts[pts[:, 2] >= zmin + 0.85 * h]
-        cx, cy = float(top[:, 0].mean()), float(top[:, 1].mean())
+        skull = zmin + 0.93 * h
         notes.append('no head bone: framed on the top of the model')
-    z_lo, z_hi = zmin + PORTRAIT_LO * h, zmin + PORTRAIT_HI * h
-    span, z_mid = z_hi - z_lo, (z_lo + z_hi) / 2
+    if 'root' in wp:
+        hips = to_blender(np.array([list(wp['root'].to_translation())]))[0]
+        mid = (hips + head) / 2 if 'head' in wp else hips   # between hips and head: CA's portraits centre the body
+        cx, cy = float(mid[0]), float(mid[1])
+    else:
+        cx, cy = float(pts[:, 0].mean()), float(pts[:, 1].mean())
     lens = job.get('portrait_lens', 85.0)
-    cam_d = bpy.data.cameras.new('portrait')
-    cam_d.lens, cam_d.sensor_fit, cam_d.sensor_height = lens, 'VERTICAL', 24.0   # the height spans chest to head
-    dist = (span / 2) / math.tan(math.atan(12.0 / lens))
-    a, e = math.radians(job.get('portrait_azimuth', -18.0)), math.radians(job.get('portrait_elevation', 3.0))
-    cam = bpy.data.objects.new('portrait', cam_d)
-    cam.location = (cx - dist * math.sin(a) * math.cos(e), cy - dist * math.cos(a) * math.cos(e), z_mid + dist * math.sin(e))
-    scene.collection.objects.link(cam)
-    aim(cam, (cx, cy, z_mid))
-    scene.camera = cam
-    c = Vector((cx, cy, z_mid))
-    key = light('key', 'AREA', c + Vector((-2.2, -3.0, 2.0)), 1400.0, (1.0, 0.91, 0.80), 1.6); aim(key, c)   # the card's lights
-    fill = light('fill', 'AREA', c + Vector((3.0, -2.2, 0.2)), 110.0, (0.80, 0.86, 1.0), 3.0); aim(fill, c)
-    rim = light('rim', 'AREA', c + Vector((1.2, 3.0, 1.8)), 900.0, (1.0, 0.95, 0.88), 1.2); aim(rim, c)
-    world = scene.world or bpy.data.worlds.new('World')
-    scene.world = world
-    world.use_nodes = True
-    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
-    bg.inputs['Color'].default_value = (0.32, 0.30, 0.28, 1.0)
-    bg.inputs['Strength'].default_value = 0.25
+    a, e = math.radians(job.get('portrait_azimuth', -8.0)), math.radians(job.get('portrait_elevation', 2.0))
+    card_lights(scene, Vector((cx, cy, zmin + 0.5 * h)))   # the card's lights (round 10: dimmed to CA's brightness)
     engine = set_engine(scene)
     r = scene.render
-    r.resolution_x, r.resolution_y = W, H
     r.resolution_percentage = 100
     r.film_transparent = True
     r.image_settings.file_format = 'PNG'
@@ -748,22 +746,43 @@ def main_portrait(job_dir, out_dir):
     scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     os.makedirs(out_dir, exist_ok=True)
-    raw = os.path.join(out_dir, '_render.png')
-    r.filepath = raw
-    bpy.ops.render.render(write_still=True)
-    img = bpy.data.images.load(raw)
-    w, hh = img.size
-    rgba = np.array(img.pixels[:], dtype=np.float32).reshape(hh, w, 4)[::-1]
-    bpy.data.images.remove(img)
-    os.remove(raw)
-    for folder, (pw, ph) in sizes.items():
-        save_png(rgba if (pw, ph) == (w, hh) else resample(rgba, pw, ph),
-                 os.path.join(out_dir, folder.replace('/', '_') + '.png'))
+    frames, cam = {}, None
+    for kind in ('full', 'bust'):
+        group = {f: s for f, s in sizes.items() if PORTRAIT_FRAME_OF.get(f, 'full') == kind}
+        if not group:
+            continue
+        W, H = max(group.values(), key=lambda s: s[0] * s[1])
+        lo_share, top_share = PORTRAIT_FRAMES[kind]
+        z_lo = zmin + lo_share * h
+        span = (skull - z_lo) / (1.0 - top_share)
+        z_hi, z_mid = z_lo + span, z_lo + span / 2
+        cam_d = bpy.data.cameras.new(f'portrait_{kind}')
+        cam_d.lens, cam_d.sensor_fit, cam_d.sensor_height = lens, 'VERTICAL', 24.0
+        dist = (span / 2) / math.tan(math.atan(12.0 / lens))
+        cam = bpy.data.objects.new(f'portrait_{kind}', cam_d)
+        cam.location = (cx - dist * math.sin(a) * math.cos(e), cy - dist * math.cos(a) * math.cos(e), z_mid + dist * math.sin(e))
+        scene.collection.objects.link(cam)
+        aim(cam, (cx, cy, z_mid))
+        scene.camera = cam
+        r.resolution_x, r.resolution_y = W, H
+        raw = os.path.join(out_dir, '_render.png')
+        r.filepath = raw
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(raw)
+        w, hh = img.size
+        rgba = np.array(img.pixels[:], dtype=np.float32).reshape(hh, w, 4)[::-1]
+        bpy.data.images.remove(img)
+        os.remove(raw)
+        for folder, (pw, ph) in group.items():
+            save_png(rgba if (pw, ph) == (w, hh) else resample(rgba, pw, ph),
+                     os.path.join(out_dir, folder.replace('/', '_') + '.png'))
+        frames[kind] = {'frame_m': [round(z_lo, 3), round(z_hi, 3)], 'camera_distance': round(dist, 3),
+                        'luminance': figure_luminance(rgba), 'folders': sorted(group)}
+    full = frames.get('full') or next(iter(frames.values()))
     json.dump({'kind': 'portrait', 'engine': engine, 'blender': bpy.app.version_string, 'notes': notes,
-               'sizes': {f: list(s) for f, s in sizes.items()}, 'camera_distance': round(dist, 3),
-               'frame_m': [round(z_lo, 3), round(z_hi, 3)]},
+               'sizes': {f: list(s) for f, s in sizes.items()}, 'frames': frames,
+               'camera_distance': full['camera_distance'], 'frame_m': full['frame_m']},
               open(os.path.join(out_dir, 'portrait.json'), 'w'), indent=1)
-
 
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
