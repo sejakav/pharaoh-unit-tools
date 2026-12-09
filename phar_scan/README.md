@@ -258,6 +258,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   each in `unit_card_render.plan()`/`render()`. `py test_mountcards.py` (fakes, plus CA's real mount and chariot files
   with `TW_CA_REAL2`) and `py test_mountcards.py --render <blender.exe> [<folder>]` (real renders). Design:
   `docs/designs/mountcards.md` (section 8: compared with CA's cards; no faction masks written, as for foot cards).
+  Round 10 follow-up: all rendered cards (foot and mounted) were about twice as bright as CA's; the card's lights are
+  now dimmed to CA's brightness (section 9), so every rendered card renders once more.
   Not seen in game.
 
 ## Unit editor: your own horses (added by a separate AI, builder "horse", roadmap D10 part P3)

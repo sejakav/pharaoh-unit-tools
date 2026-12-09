@@ -23,6 +23,7 @@ import os
 import shutil
 import sys
 import tempfile
+import atexit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -37,7 +38,13 @@ HORSEMEN, CAMELS, CHARIOTS, OXEN = ('phar_map_fac_ash_assur_horsemen', 'phar_map
                                     'phar_main_nat_low_egyptian_chariots', 'phar_sea_fac_pel_oxen_chariots')
 RIDER_T, CAMEL_RIDER_T = 'hu1_centa_hr1_warhorse_lance_sword_shield', 'hu1_warcamel_spear_and_shield'
 ARCHERS, ARCHER_T = 'phar_map_nat_zag_cimmerian_horse_archers', 'hu1_centa_hr1_warhorse_sword_and_bow'
-BLACK = 'troy_gen_horse_black_chariot_heavy_trojan'   # a textured CA horse look (ca_real3)
+BLACK = 'mountcards_test_black_horse'   # CA's textured black horse alone (made here from ca_real3's files; no trappings)
+BLACK_MODEL = 'variantmeshes/_variantmodels/horse01/troy_gen_horse_black/troy_gen_horse_mane01_black.wsmodel'
+GEN = tempfile.mkdtemp(prefix='mountcards_defs_')   # the test's own look definition (not a CA file)
+atexit.register(shutil.rmtree, GEN, True)
+os.makedirs(os.path.join(GEN, 'variantmeshes', 'variantmeshdefinitions'))
+with open(os.path.join(GEN, 'variantmeshes', 'variantmeshdefinitions', BLACK + '.variantmeshdefinition'), 'w') as _fh:
+    _fh.write(f'<VARIANT_MESH><SLOT name="body"><VARIANT_MESH model="{BLACK_MODEL}"/></SLOT></VARIANT_MESH>')
 HORSE_T, DRAUGHT_T, CAMEL_T, OX_T = 'hr1_warhorse', 'hr1_warhorse_draught', 'camel01_warcamel', 'ox1_oxen_draught'
 BOW_T, WHIP_T, SWS_T = 'hu1_wm_chariot01_sword_and_bow', 'hu1_wm_chariot01_whip', 'hu1_basic_sword_and_shield'
 RKG = 'phar_main_pharaoh_elite_royal_khopesh_guards'   # CA's sample look, standing in for every man's look
@@ -364,7 +371,7 @@ def real_roots():
     need = (os.path.join(r2, STANDS[HORSE_T]), os.path.join(r2, CHARIOT_MODEL),
             os.path.join(ex, f'variantmeshes/variantmeshdefinitions/{RKG}.variantmeshdefinition'))
     missing = [p for p in need if not os.path.isfile(p)]
-    return ([r2, ex] + ([r3] if os.path.isdir(r3) else []), None) if not missing else (None, 'missing ' + ', '.join(missing))
+    return ([r2, ex] + ([r3, GEN] if os.path.isdir(r3) else []), None) if not missing else (None, 'missing ' + ', '.join(missing))
 
 
 class RealFiles:
@@ -388,6 +395,57 @@ class RealFiles:
         return False
 
 
+def png_luminance(path):
+    """Mean luminance of the opaque pixels of an 8-bit RGBA PNG (CA's cards), pure Python: as figure_luminance."""
+    import struct
+    import zlib
+    b = open(path, 'rb').read()
+    i, w, h, idat = 8, 0, 0, b''
+    while i < len(b):
+        n, kind = struct.unpack('>I4s', b[i:i + 8])
+        body = b[i + 8:i + 8 + n]
+        if kind == b'IHDR':
+            w, h, depth, colour = struct.unpack('>IIBB', body[:10])
+            if (depth, colour) != (8, 6):
+                return None
+        elif kind == b'IDAT':
+            idat += body
+        i += 12 + n
+    raw, stride, prev, tot, cnt = zlib.decompress(idat), w * 4, bytearray(w * 4), 0.0, 0
+    for y in range(h):
+        f, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a, up = row[x - 4] if x >= 4 else 0, prev[x]
+            c = prev[x - 4] if x >= 4 else 0
+            if f == 1: row[x] = (row[x] + a) & 255
+            elif f == 2: row[x] = (row[x] + up) & 255
+            elif f == 3: row[x] = (row[x] + (a + up) // 2) & 255
+            elif f == 4:
+                p = a + up - c
+                pa, pb, pc = abs(p - a), abs(p - up), abs(p - c)
+                row[x] = (row[x] + (a if pa <= pb and pa <= pc else up if pb <= pc else c)) & 255
+        for x in range(0, stride, 4):
+            if row[x + 3] > 229:
+                tot += 0.2126 * row[x] + 0.7152 * row[x + 1] + 0.0722 * row[x + 2]
+                cnt += 1
+        prev = row
+    return tot / cnt / 255 if cnt else None
+
+
+CA_CARDS = {'foot': 'phar_main_pharaoh_elite_royal_khopesh_guards', 'horse_archers': 'phar_map_nat_zag_cimmerian_horse_archers',
+            'chariot': 'phar_main_fac_irsu_maryannu_chariots'}   # cases whose models are all textured here
+
+
+# how close the figure's mean brightness must come to CA's card: the foot card is the same unit (15%); here the rider
+# and crew wear only the Royal Khopesh Guards' body (bare skin against CA's dressed men), hence the wider limits
+BRIGHT_LIMIT = {'foot': 0.15, 'horse_archers': 0.35, 'chariot': 0.25}
+
+
+def ca_card(roots, name):
+    return next((os.path.join(r, f'ui/units/icons_big/{CA_CARDS[name]}.png') for r in roots
+                 if name in CA_CARDS and os.path.isfile(os.path.join(r, f'ui/units/icons_big/{CA_CARDS[name]}.png'))), None)
+
+
 def t_real_foot(files):
     g = game()
     g.t['main_units'].append({'unit': RKG, 'land_unit': RKG, 'num_men': 80})
@@ -396,8 +454,9 @@ def t_real_foot(files):
     u = spec(RKG)
     a = ucr.plan(files, g, u, rows, {})
     b = ucr.plan(files, g, u, rows, {}, mount=True)
-    check('real foot unit: the card job and its id are exactly as before (no mount, nothing rendered again)',
+    check('real foot unit: plan(mount=True) gives the same job and id as plan() (no mount)',
           a[0] == b[0] and a[2] == b[2] and 'groups' not in b[0])
+    return g, u, rows
 
 
 CASES = (('horsemen', HORSEMEN), ('horse_archers', ARCHERS), ('camel_riders', CAMELS), ('chariot', CHARIOTS), ('oxen_chariot', OXEN))
@@ -409,9 +468,27 @@ def t_real(blender=None, out=None):
         skip('real files', why)
         return
     files = RealFiles(roots)
-    t_real_foot(files)
+    fg, fu, frows = t_real_foot(files)
+    if blender:   # the foot card's brightness against CA's own card of the same unit
+        tmp = tempfile.mkdtemp(prefix='mountcards_foot_')
+        try:
+            with open(os.path.join(tmp, 'blender_path.txt'), 'w') as fh:
+                fh.write(blender)
+            rid, _ = ucr.render(files, fg, fu, frows, {}, os.path.join(tmp, 'cards'), os.path.join(tmp, 'jobs'), tmp)
+            ours = json.load(open(os.path.join(tmp, 'cards', rid, 'render.json'))).get('luminance')
+            ca = ca_card(roots + ['/mnt/user-data/uploads/Total War PHARAOH DYNASTIES/phar_scan/out/extracted'], 'foot')
+            if ca:
+                cl = png_luminance(ca)
+                check(f'real foot card: as bright as CA\'s card of the unit (ours {ours:.3f}, CA {cl:.3f}, within 15%)',
+                      abs(ours / cl - 1) <= 0.15)
+            if out:
+                os.makedirs(out, exist_ok=True)
+                for f in ('icons_big', 'icons_medium'):
+                    shutil.copy(os.path.join(tmp, 'cards', rid, f + '.png'), os.path.join(out, f'foot_{f}.png'))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     for name, src in CASES:
-        if src == ARCHERS and not files.exists(f'variantmeshes/variantmeshdefinitions/{BLACK}.variantmeshdefinition'):
+        if src == ARCHERS and not files.exists(BLACK_MODEL):
             skip(f'real {name}', f'the textured black horse ({BLACK}) is not here (TW_CA_REAL3)')
             continue
         g = game()
@@ -468,6 +545,12 @@ def t_real(blender=None, out=None):
                 check(f'real {name}: the team ahead of the chariot, facing the same way as the crew',
                       horses and all(h['head'][1] < ch['pivot_0'][1] < ch['root'][1] for h in horses)
                       and all(c['head'][1] < c['root'][1] + 0.5 for c in crew), str([h['head'] for h in horses]))
+            ca = ca_card(roots, name)
+            if ca:
+                cl, ours = png_luminance(ca), info.get('luminance')
+                lim = BRIGHT_LIMIT[name]
+                check(f'real {name}: about as bright as CA\'s card of such a unit (ours {ours:.3f}, CA {cl:.3f}, '
+                      f'within {lim:.0%})', abs(ours / cl - 1) <= lim)
             if name == 'horse_archers':
                 check('real horse_archers: the textured black horse\'s mane is cut out of its diffuse\'s alpha',
                       info.get('cut_out_parts', 0) >= 1, str(info.get('cut_out_parts')))

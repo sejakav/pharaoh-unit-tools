@@ -198,16 +198,7 @@ def main(job_dir, out_dir):
     crb.aim(cam, (cx, cy, z_mid))
     scene.camera = cam
     c = Vector((cx, cy, z_mid))
-    k = max(1.0, span / FOOT_SPAN_M)   # the foot card's lights, moved out and brightened with the bigger scene
-    key = crb.light('key', 'AREA', c + k * Vector((-2.2, -3.0, 2.6)), 1400.0 * k * k, (1.0, 0.91, 0.80), 1.6 * k); crb.aim(key, c)
-    fill = crb.light('fill', 'AREA', c + k * Vector((3.0, -2.2, 0.6)), 110.0 * k * k, (0.80, 0.86, 1.0), 3.0 * k); crb.aim(fill, c)
-    rim = crb.light('rim', 'AREA', c + k * Vector((1.2, 3.0, 2.4)), 900.0 * k * k, (1.0, 0.95, 0.88), 1.2 * k); crb.aim(rim, c)
-    world = scene.world or bpy.data.worlds.new('World')
-    scene.world = world
-    world.use_nodes = True
-    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
-    bg.inputs['Color'].default_value = (0.32, 0.30, 0.28, 1.0)
-    bg.inputs['Strength'].default_value = 0.25
+    crb.card_lights(scene, c, max(1.0, span / FOOT_SPAN_M))   # the foot card's lights, moved out with the bigger scene
     engine = os.environ.get('CARD_ENGINE', '').upper()
     if engine == 'WORKBENCH':   # a quick grey look at the framing (tests); cards are rendered with Eevee or Cycles
         scene.render.engine = 'BLENDER_WORKBENCH'
@@ -237,7 +228,7 @@ def main(job_dir, out_dir):
     json.dump({'kind': 'mounted_card', 'scene': job.get('scene'), 'engine': engine, 'blender': bpy.app.version_string,
                'notes': notes, 'groups': [g['name'] for g in job['groups']], 'bones': report, 'bounds': bounds,
                'frame_m': [round(z_lo, 3), round(z_hi, 3)], 'head_top_m': round(head_top, 3), 'ground_m': round(ground, 3),
-               'camera_distance': round(dist, 3), 'cut_out_parts': cut},
+               'camera_distance': round(dist, 3), 'cut_out_parts': cut, 'luminance': crb.figure_luminance(rgba)},
               open(os.path.join(out_dir, 'render.json'), 'w'), indent=1)
 
 

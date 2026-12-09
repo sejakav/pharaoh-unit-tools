@@ -230,6 +230,38 @@ def light(name, kind, loc, energy, colour, size=1.0):
     return ob
 
 
+# Round 10 (separate AI, builder "mountcards", approved by the user 9 Dec 2026): the unit card's lights, shared by the
+# foot card (main) and the mounted card (card_mount_blender.py); the portrait keeps its own copy of the old numbers.
+# The first lights (key 1400 W, fill 110 W, rim 900 W, world 0.25) made cards about twice as bright as CA's (mean
+# luminance of the figure's opaque pixels: Royal Khopesh Guards 0.53 against CA's 0.27) and a black horse grey.
+# Directions and colours are unchanged; LIGHT_SCALE and WORLD_STRENGTH were measured against CA's cards (design
+# mountcards.md, section 9).
+CARD_LIGHTS = (('key', (-2.2, -3.0, 2.6), 1400.0, (1.0, 0.91, 0.80), 1.6),
+               ('fill', (3.0, -2.2, 0.6), 110.0, (0.80, 0.86, 1.0), 3.0),
+               ('rim', (1.2, 3.0, 2.4), 900.0, (1.0, 0.95, 0.88), 1.2))
+LIGHT_SCALE = 0.25      # measured: the figure's mean luminance 1.05x CA's on the Royal Khopesh Guards (was 2.0x)
+WORLD_STRENGTH = 0.12   # the ambient fill (was 0.25); it barely moves the means
+
+
+def figure_luminance(rgba):
+    """Mean luminance (Rec. 709, of the stored sRGB values) of the card's opaque pixels: how bright the figure is."""
+    a = rgba.reshape(-1, 4)
+    m = a[:, 3] > 0.9
+    return round(float((a[m, :3] @ np.array([0.2126, 0.7152, 0.0722])).mean()), 4) if m.any() else 0.0
+
+
+def card_lights(scene, c, k=1.0):
+    """The card's three area lights around c (moved out k times, k*k as bright, for a bigger scene) and its world."""
+    for name, off, energy, colour, size in CARD_LIGHTS:
+        aim(light(name, 'AREA', c + k * Vector(off), energy * LIGHT_SCALE * k * k, colour, size * k), c)
+    world = scene.world or bpy.data.worlds.new('World')
+    scene.world = world
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs['Color'].default_value = (0.32, 0.30, 0.28, 1.0)
+    bg.inputs['Strength'].default_value = WORLD_STRENGTH
+
+
 def aim(ob, target):
     ob.rotation_euler = (Vector(target) - ob.location).to_track_quat('-Z', 'Y').to_euler()
 
@@ -347,16 +379,7 @@ def main(job_dir, out_dir):
     names, wb, wp = posed[default]
     head_z = float(wp['head'].to_translation()[1]) if 'head' in wp else None   # game y is up
     centre, dist = frame_camera(pts, head_z, job.get('azimuth', -12.0), job.get('elevation', 4.0), job.get('lens', 85.0))
-    c = Vector(centre)
-    key = light('key', 'AREA', c + Vector((-2.2, -3.0, 2.6)), 1400.0, (1.0, 0.91, 0.80), 1.6); aim(key, c)
-    fill = light('fill', 'AREA', c + Vector((3.0, -2.2, 0.6)), 110.0, (0.80, 0.86, 1.0), 3.0); aim(fill, c)
-    rim = light('rim', 'AREA', c + Vector((1.2, 3.0, 2.4)), 900.0, (1.0, 0.95, 0.88), 1.2); aim(rim, c)
-    world = scene.world or bpy.data.worlds.new('World')
-    scene.world = world
-    world.use_nodes = True
-    bg = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
-    bg.inputs['Color'].default_value = (0.32, 0.30, 0.28, 1.0)
-    bg.inputs['Strength'].default_value = 0.25
+    card_lights(scene, Vector(centre))   # round 10 (separate AI, mountcards): dimmed to CA's brightness, shared
     engine = set_engine(scene)
     r = scene.render
     r.resolution_x, r.resolution_y = SIZES['icons_big']
@@ -378,7 +401,8 @@ def main(job_dir, out_dir):
     for name, (cw, ch) in SIZES.items():
         save_png(rgba if (cw, ch) == (w, h) else resample(rgba, cw, ch), os.path.join(out_dir, name + '.png'))
     json.dump({'engine': engine, 'blender': bpy.app.version_string, 'notes': notes, 'models': len(job['models']),
-               'camera_distance': round(dist, 3)}, open(os.path.join(out_dir, 'render.json'), 'w'), indent=1)
+               'camera_distance': round(dist, 3), 'luminance': figure_luminance(rgba)},   # mountcards: brightness
+              open(os.path.join(out_dir, 'render.json'), 'w'), indent=1)
 
 
 # ---------------------------------------------------------------- clip previews (roadmap A4)
