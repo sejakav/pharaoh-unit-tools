@@ -90,3 +90,20 @@ the hand.
 M. Risks: reading ~4,500 definitions once on the PC (a few seconds; cached); Workbench in background Blender on the
 user's PC (falls back to names); parts CA never puts in a definition get a guessed audio meta; grips of *other
 fighting style* parts are not checked beyond the attach point.
+
+## Build notes (same AI, after building)
+- Built as designed. Measured on the real pack index: 2,182 soldier parts (armour 722, helmets 504, shields 329,
+  hair 245, beards 73, legs 68, spears 32, axes 32, bows 30, capes 29, clubs/maces 29, swords 16, quivers 15,
+  standards 13, javelins 8, khopeshes 6, ...; no weapon left without a kind); humanoid01 1,306, humanoid01s 876.
+  On 436 real definitions: every shield on be_prop_2, every two-handed weapon on be_prop_0, bows on be_prop_3, arrows
+  on be_prop_4. Index of 2,182 parts with 436 definitions: about 1 s here; cached as `out/armoury/index.json`.
+- Pictures: 128 x 128, Workbench with CA's diffuse, long weapons laid along the diagonal (drawn twice the size and
+  averaged down); one background Blender per 24 parts. Checked on CA's khopesh, hair and shield.
+- "fits" compares with the copied unit's animation set. A unit that plays your own clips (Use my clips) is not
+  compared with your clips' weapon (D1 Weapon choice) yet: the attach point is what keeps the grip right.
+- The Blender grid lists only parts copied with Copy for Blender (Blender cannot read the game's packs).
+- Real files that would make the next test complete (paths from the pack index, for the coordinator to extract):
+  `variantmeshes/variantmeshdefinitions/*.variantmeshdefinition` (4,520 files, 19 MB: every CA definition, for the
+  usage index and "fits" on all units), and for pictures a few parts with their `.wsmodel`, `materials/*.material`
+  and `tex/*_diffuse.dds` (e.g. `humanoid01s/weapons/phar_gen_egy_generic_bow_01/`, `man/weapons/troy_spear/`,
+  `humanoid01s/helmets/` one Hittite and one Egyptian helmet).
