@@ -32,8 +32,8 @@ import xml.etree.ElementTree as ET
 import unit_creator as uc
 from assets import norm
 
-INDEX_VERSION = 1
-THUMB_RENDERER = 1      # raise when the thumbnails' look changes, so they are rendered again
+INDEX_VERSION = 2       # 2 (full real data): CA's bare-model references, unknown slot names, styles
+THUMB_RENDERER = 2      # 2: shields from the front, brighter. Raise when the thumbnails' look changes, so they are rendered again
 THUMB_SIZE = 128
 MAX_ALTERNATIVES = 6    # CA's slots hold at most 6 alternatives (unit_look.py's survey)
 ROOT = 'variantmeshes/_variantmodels/'
@@ -51,7 +51,11 @@ SLOT_ATTACH = {'weapon_1': 'be_prop_0', 'weapon_2': 'be_prop_1', 'shield': 'be_p
 GROUPS = {'helm': 'head', 'helmet': 'head', 'hair': 'head', 'head': 'head', 'beard': 'beard', 'beards': 'beard',
           'armor': 'armour', 'armour': 'armour', 'torso': 'armour', 'boots': 'legs', 'legs': 'legs', 'leg': 'legs',
           'bracelet': 'bracelet', 'amulet': 'amulet', 'cape': 'cape', 'quiver': 'quiver', 'body': 'body',
-          'skin': 'body'}
+          'skin': 'body', 'breads': 'beard', 'chest': 'armour', 'plate': 'armour'}
+# Any other worn slot name (CA's 4,154 definitions also use Bracers, kilt, Pouch, Sleeves, cloths...) is its own group:
+# such a slot is offered the parts CA put in slots of that name.
+# Weapon families for "fits": CA's units that fight with a sword also hold khopeshes and daggers in that hand.
+FAMILY = {'khopesh': 'sword', 'dagger': 'sword', 'hammer': 'club or mace'}
 KIND_GROUP = {'helmet': 'head', 'hair': 'head', 'beard': 'beard', 'armour': 'armour', 'bracelet': 'bracelet',
               'amulet': 'amulet', 'cape': 'cape', 'quiver': 'quiver', 'legs': 'legs'}
 
@@ -65,6 +69,10 @@ WEAPON_WORDS = [
 ]
 ARMOUR_WORDS = [('bracelet', r'bracelet'), ('amulet', r'amulet|necklace|collar'), ('cape', r'cape|cloak'),
                 ('quiver', r'quiver'), ('legs', r'greave|boot|leg'), ('helmet', r'helmet|crown|headdress')]
+# Not parts to wear or hold (none is in any of CA's 4,154 definitions): the skinned bows CA's animations draw
+# (*_weighted, on a prop skeleton such as p_longbow01_hu1), Troy's ghost copies (*_ethereal), cinematic and proxy
+# standards, placeholders and test files (matched on the part's folders and name).
+NOT_PARTS = re.compile(r'_weighted|ethereal|cinematic|dynamic_proxy|placeholder|(^|[/_])test_')
 TWO_HANDED = re.compile(r'two_?hand|2_?hand|twohanded|_2h(_|$)')
 # CA's audio meta per kind, for a part no CA definition uses (CA's own values, from its definitions)
 KIND_META = {'spear': 'audio_melee_weapon_type:spear_', 'javelin': 'audio_melee_weapon_type:spear_',
@@ -100,13 +108,17 @@ def classify(path):
     if len(bits) < 3 or bits[0] not in SKELETONS or bits[1] not in FOLDERS:
         return None
     stem = bits[-1].rsplit('.', 1)[0]
+    if NOT_PARTS.search('/'.join(bits[2:])):
+        return None
     words = '_' + '_'.join(bits[2:-1] + [stem]) + '_'
     folder = bits[1]
     held = folder in ('weapons', 'shield')
     if folder == 'shield':
         kind = 'shield'
     elif folder == 'weapons':
-        kind = next((k for k, rx in WEAPON_WORDS if re.search(rx, words)), 'other weapon')
+        # the file's own name first (CA's troy_javelin folder holds maces and one-handed spears), then its folders
+        kind = next((k for k, rx in WEAPON_WORDS if re.search(rx, stem)), None) or \
+            next((k for k, rx in WEAPON_WORDS if re.search(rx, words)), 'other weapon')
     elif folder == 'helmets':
         kind = 'helmet'
     elif folder == 'hair':
@@ -173,10 +185,16 @@ def read_definition(files, vmd, depth=0, memo=None):
 
 
 def add_usage(parts, vmd, used):
-    """Fold one definition's parts (read_definition) into the index."""
+    """Fold one definition's parts (read_definition) into the index. A soldier part CA names by its bare
+    .rigid_model_v2 although a .wsmodel sits beside it (Troy's general helmets...) becomes a part of its own, as CA
+    uses it."""
     for slot, attach, vm in used:
         p = norm(vm.get('model'))
         e = parts.get(p)
+        if e is None and p.endswith('.rigid_model_v2'):
+            c = classify(p)
+            if c:
+                e = parts[p] = dict(c, path=p, name=label(p), attach=[], slots=[], units=[], anims=[], example=None)
         if e is None:
             continue
         if attach and attach not in e['attach']:
@@ -189,19 +207,30 @@ def add_usage(parts, vmd, used):
         e['uses'] = e.get('uses', 0) + 1
 
 
+def family(kind):
+    return FAMILY.get(kind, kind)
+
+
 def add_units(parts, files, cat, memo=None):
-    """The foot units (unit_look.Catalogue) that wear each part, and their animation sets."""
+    """The foot units (unit_look.Catalogue) that wear each part, and their animation sets. Returns the styles:
+    {animation set: {attach point: [weapon families its units hold there]}}."""
+    styles = {}
     if cat is None:
-        return
+        return styles
     for u in cat.units().values():
-        for _slot, _attach, vm in read_definition(files, norm(u['vmd']), 0, memo):
+        for _slot, attach, vm in read_definition(files, norm(u['vmd']), 0, memo):
             e = parts.get(norm(vm.get('model')))
             if e is None:
                 continue
+            if attach and e['held'] and u['anim']:
+                fams = styles.setdefault(u['anim'], {}).setdefault(attach, [])
+                if family(e['kind']) not in fams:
+                    fams.append(family(e['kind']))
             if u['key'] not in e['units']:
                 e['units'].append(u['key'])
             if u['anim'] and u['anim'] not in e['anims']:
                 e['anims'].append(u['anim'])
+    return styles
 
 
 def build_index(files, cat=None):
@@ -213,8 +242,8 @@ def build_index(files, cat=None):
     memo = {}
     for v in vmds:
         add_usage(parts, v, read_definition(files, v, 0, memo))
-    add_units(parts, files, cat, memo)
-    return {'version': INDEX_VERSION, 'parts': parts, 'definitions': len(vmds)}
+    styles = add_units(parts, files, cat, memo)
+    return {'version': INDEX_VERSION, 'parts': parts, 'definitions': len(vmds), 'styles': styles}
 
 
 def _signature(files):
@@ -283,21 +312,26 @@ def part_attach(e):
 
 
 def part_groups(e):
-    g = {GROUPS.get(s) for s in e['slots']} - {None}
+    g = {GROUPS.get(s, s) for s in e['slots']} - {None, ''}
     return g or ({KIND_GROUP[e['kind']]} if e['kind'] in KIND_GROUP else set())
 
 
-def fit(e, slot_name, attach, anim):
-    """('fits' | 'other style' | 'unused' | None) of part e in a slot. None: it does not go in that slot."""
+def fit(e, slot_name, attach, anim, styles=None):
+    """('fits' | 'other style' | 'unused' | None) of part e in a slot. None: it does not go in that slot.
+    fits: a CA unit with this animation set holds it, or holds a part of its family (swords, khopeshes and daggers;
+    axes; spears; shields...) on this attach point (styles: the index's)."""
     a = slot_attach(slot_name, attach)
     if a:                              # a held slot: the part must hang on the same attach point as CA hangs it
         if not e['held'] or a not in part_attach(e):
             return None
         if not e['attach']:
             return 'unused'
-        return 'fits' if anim and anim in e['anims'] else 'other style'
-    group = GROUPS.get((slot_name or '').lower())
-    if e['held'] or not group or group == 'body' or group not in part_groups(e):
+        if anim and (anim in e['anims'] or family(e['kind']) in ((styles or {}).get(anim) or {}).get(a, ())):
+            return 'fits'
+        return 'other style'
+    name = (slot_name or '').lower()
+    group = GROUPS.get(name, name)
+    if e['held'] or not group or group not in part_groups(e):
         return None
     return 'fits' if e['attach'] or e['slots'] else 'unused'
 
@@ -312,8 +346,9 @@ def _match(e, q):
 def offer(lib, slot_name, attach='', anim='', q='', kind='', troy=True, limit=120):
     """The parts for one slot of a look: [{path, name, kind, culture, fit, units, thumb}], those that fit first."""
     out, kinds = [], {}
+    styles = lib.index().get('styles')
     for e in lib.index()['parts'].values():
-        f = fit(e, slot_name, attach, anim)
+        f = fit(e, slot_name, attach, anim, styles)
         if f is None or (not troy and e['game'] == 'troy'):
             continue
         kinds[e['kind']] = kinds.get(e['kind'], 0) + 1
@@ -371,13 +406,14 @@ def fill_slot(lib, root, slots, name, choice, anim, key, warns):
     attach = target.get('attach_point') if target is not None else ''
     entries = [lib.part(p) for p in paths]
     for e in entries:
-        f = fit(e, name, attach or '', anim)
+        f = fit(e, name, attach or '', anim, lib.index().get('styles'))
         if f is None:
             where = ', '.join(ATTACH_LABEL.get(a, a) for a in part_attach(e)) if e['held'] else e['kind']
             raise uc.Problem(f"{key}: CA's {e['name']} does not go in the {name} slot (CA uses it for: {where})")
         if f == 'other style':
-            warns.append(f"{key}: {e['name']} ({name}) is held by CA's units that fight with other animations "
-                         f"({', '.join(e['anims'][:2])}), not {anim}: the grip may look off in attacks; check the Preview")
+            warns.append(f"{key}: {e['name']} ({name}): no CA unit that fights with {anim} holds a {e['kind']} there "
+                         f"(CA's units that hold it: {', '.join(e['anims'][:2]) or 'none'}); the grip may look off in "
+                         "attacks; check the Preview")
         elif f == 'unused':
             warns.append(f"{key}: {e['name']} ({name}) is in the game's files but no CA definition uses it; "
                          "its sounds are guessed from its kind")
@@ -480,7 +516,7 @@ def thumb_id(path):
 
 def thumb_job(files, lib, paths):
     """(job dict, {job file: bytes}) for card_render_blender.py's "thumbs" kind: each part's LOD 0 and diffuse."""
-    blobs, items = {}, []
+    blobs, items, names = {}, [], {}
     for p in paths:
         e = lib.part(p)
         try:
@@ -493,12 +529,13 @@ def thumb_job(files, lib, paths):
             for i in range(max([0] + [k + 1 for k in found['textures']])):
                 t = found['textures'].get(i)
                 if t:
-                    name = f't{len(blobs)}.dds'
-                    blobs[name] = files.read(t)
-                    tex.append(name)
+                    if t not in names:      # parts sharing a texture (CA's spears) send it once
+                        names[t] = f't{len(blobs)}.dds'
+                        blobs[names[t]] = files.read(t)
+                    tex.append(names[t])
                 else:
                     tex.append(None)
-            items.append({'id': thumb_id(e['path']), 'file': f, 'textures': tex, 'held': e['held']})
+            items.append({'id': thumb_id(e['path']), 'file': f, 'textures': tex, 'held': e['held'], 'kind': e['kind']})
         except Exception:     # a part the renderer cannot read gets no picture; the page shows its name
             continue
     return {'kind': 'thumbs', 'renderer': THUMB_RENDERER, 'size': THUMB_SIZE, 'items': items}, blobs

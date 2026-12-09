@@ -326,7 +326,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   them in the slot as its alternatives (up to 6; the game gives each soldier one), x to take one out.
 - Only parts that fit are listed: a held slot shows the parts CA hangs on the **same attach point** (be_prop_0 both
   hands, be_prop_1 right hand, be_prop_2 shield, be_prop_3/4 bow and arrows on the back), so the model sits in the grip
-  CA made it for; a worn slot shows parts of its kind. **fits**: a CA foot unit with this unit's animations holds it;
+  CA made it for; a worn slot shows parts of its kind. **fits**: a CA foot unit with this unit's animations holds it,
+  or holds one of its kind there (swords, khopeshes and daggers count as one kind);
   **other style**: CA's units that hold it fight otherwise (allowed; a warning at build, check the Preview);
   **unused by CA**: no CA definition uses it (its sounds are guessed from its kind).
 - On a **whole** model of your own (section 7), the emptied Helm, Armor, Boots… slots can take library parts too

@@ -1635,7 +1635,7 @@ function armouryPicker(u, n, base) {
         : `<div style="width:84px;height:84px;background:#3a3530;border-radius:4px;color:#aaa;font-size:10px;display:flex;align-items:center;justify-content:center;text-align:center">${st === 'working' ? 'drawing…' : esc(x.kind)}</div>`}
       <div class="hint" style="font-size:9px;line-height:1.1;height:2.2em;overflow:hidden">${esc(x.name)}</div>
       <div style="font-size:9px;color:#fff;background:${b[1]};border-radius:3px;padding:0 3px;display:inline-block">${b[0]}</div></div>`; }).join('');
-  return head + search + `<div class="hint">${o.where ? `Held in the ${esc(o.where)} (${esc(o.attach)}). ` : ''}<b>fits</b>: a CA unit that fights like this one holds it;
+  return head + search + `<div class="hint">${o.where ? `Held in the ${esc(o.where)} (${esc(o.attach)}). ` : ''}<b>fits</b>: CA's units that fight like this one hold it, or one of its kind, there;
       <b>other style</b>: CA's units that hold it fight otherwise (check the Preview).</div>
     <div class="row" style="flex-wrap:wrap;gap:4px">${u._akind ? '<button data-arm-kind="">all kinds</button>' : ''} ${kinds}</div>`
     + chips + `<div style="display:flex;flex-wrap:wrap;gap:6px;max-height:330px;overflow:auto;margin-top:6px">${grid || '<div class="hint">No part matches</div>'}

@@ -784,6 +784,7 @@ def main_thumbs(job_dir, out_dir):
     r.image_settings.file_format = 'PNG'
     r.image_settings.color_mode = 'RGBA'
     scene.view_settings.view_transform = 'Standard'
+    scene.view_settings.exposure = 0.6          # CA's diffuse maps are dark (metal colour lives in the specular)
     cam_d = bpy.data.cameras.new('thumb')
     cam_d.type = 'ORTHO'
     cam = bpy.data.objects.new('thumb', cam_d)
@@ -822,6 +823,14 @@ def main_thumbs(job_dir, out_dir):
             c = Vector(((lo + hi) / 2).tolist())
             ext = float(np.max(hi - lo))
             d = Vector((-0.55, -1.0, 0.45)).normalized()     # three-quarter view from the front left, a bit above
+            if it.get('kind') == 'shield':   # a shield from its face: along its thin axis, away from the handle
+                q0 = P - P.mean(0)            # (the handle sticks out at the back, so the far side from it is the face)
+                w0, v0 = np.linalg.eigh(q0.T @ q0)
+                t = v0[:, int(np.argmin(w0))]
+                proj = P @ t
+                if proj.max() - proj.mean() > proj.mean() - proj.min():
+                    t = -t
+                d = (Vector(t.tolist()) + Vector((-0.25, -0.25, 0.2))).normalized()
             cam.location = c + d * (ext * 3 + 1.0)
             aim(cam, c)
             # fit the ortho view to the part as seen from the camera
