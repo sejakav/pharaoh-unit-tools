@@ -185,8 +185,10 @@ def variant_definition(gdb, rows, key, art_files):
     return norm(f"variantmeshes/variantmeshdefinitions/{v['variant_filename']}.variantmeshdefinition")
 
 
-def plan(files, gdb, u, rows, art_files, soldier=0, sources=None):
-    """(job dict, {job file name: bytes}, card id, notes)."""
+def plan(files, gdb, u, rows, art_files, soldier=0, sources=None, mount=False):
+    """(job dict, {job file name: bytes}, card id, notes).
+    mount (separate AI, builder "mountcards"): a horseman's, camel rider's or chariot's card shows the mount
+    (unit_card_mount.py); only the unit card's render() asks for it."""
     import unit_art as ua
     key = u['key']
     vmd = variant_definition(gdb, rows, key, art_files)
@@ -244,6 +246,9 @@ def plan(files, gdb, u, rows, art_files, soldier=0, sources=None):
     pose, how = stand_clip(files, anim_key)
     job = {'renderer': RENDERER, 'models': models, 'skeletons': skeletons, 'skeleton': skel if skel in skeletons else next(iter(skeletons)),
            'pose': put(pose, '.anim') if pose else None}
+    if mount:   # mounted units: the rider on his horse or camel, the chariot with its team and crew (separate AI, mountcards)
+        import unit_card_mount
+        job, how = unit_card_mount.extend(files, gdb, u, rows, job, how, put, notes, soldier)
     h = hashlib.sha1(json.dumps(job, sort_keys=True).encode())
     if os.path.isfile(SCRIPT):   # a change to the Blender side renders the cards again too
         h.update(open(SCRIPT, 'rb').read())
@@ -316,7 +321,8 @@ def render(files, gdb, u, rows, art_files, cards_dir, jobs_dir, out_dir, do_rend
     not rendered yet), and notes for the build log."""
     if not do_render:   # a check runs after every edit: gathering the models waits for a build
         return None, ['the card is rendered when you build (or with Render card now)']
-    job, blobs, cid, notes = plan(files, gdb, u, rows, art_files, soldier)
+    job, blobs, cid, notes = plan(files, gdb, u, rows, art_files, soldier,
+                                  mount=(u.get('card') or {}).get('mount', True) is not False)   # separate AI, mountcards
     final = os.path.join(cards_dir, cid)
     if os.path.isfile(os.path.join(final, 'icons.png')):
         return cid, notes
@@ -333,7 +339,8 @@ def render(files, gdb, u, rows, art_files, cards_dir, jobs_dir, out_dir, do_rend
     exe = find_blender(out_dir)
     flags = 0x08000000 if sys.platform == 'win32' else 0   # no console window
     try:
-        p = subprocess.run([exe, '-b', '--factory-startup', '--python', SCRIPT, '--', jd, tmp],
+        script = os.path.join(HERE, 'card_mount_blender.py') if job.get('groups') else SCRIPT   # mountcards (separate AI)
+        p = subprocess.run([exe, '-b', '--factory-startup', '--python', script, '--', jd, tmp],
                            capture_output=True, timeout=900, creationflags=flags)
     except subprocess.TimeoutExpired:
         raise uc.Problem(f"{u['key']}: Blender took over 15 minutes on the unit card and was stopped")

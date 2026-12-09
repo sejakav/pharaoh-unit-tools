@@ -222,6 +222,7 @@ function spec() {
       if (m === 'game' && u.card.card) o.card = { mode: 'game', card: u.card.card };
       else if (m === 'own' && u.card.id) o.card = { mode: 'own', id: u.card.id };
       else if (m === 'render' || m === 'copied') o.card = { mode: m }; }
+    if (o.card && o.card.mode === 'render' && u.card.mount === false) o.card.mount = false;   // mounted card shown on foot (separate AI, mountcards)
     if (u.kind !== 'change' && u.portrait && u.portrait.mode === 'render') o.portrait = { mode: 'render' };   // general's portrait (separate AI, builder portrait); none: copy CA's
     if (u.kind !== 'change' && u.portrait && u.portrait.campaign) o.portrait = Object.assign(o.portrait || {}, { campaign: true });   // ... also in the campaign (separate AI, builder general2)
     if (u.kind !== 'change' && u.look && (Object.keys(u.look.slots || {}).length || (u.look.standin && u.look.standin !== 'auto')))   // look (separate AI)
@@ -1384,7 +1385,14 @@ function renderCardPane(u) {
   return `<div class="row"><button id="crender">Render card now</button> <span id="crmsg" class="hint"></span></div>
     <div class="hint">Blender, in the background, draws the unit as it looks in game: its own model and the game's weapons and shield,
       in its stand pose, framed like the game's cards. Building the pack renders it too. It is rendered again only when the
-      unit's models, textures or pose change. About half a minute; needs Blender 4.2 or later installed.</div>`;
+      unit's models, textures or pose change. About half a minute; needs Blender 4.2 or later installed.</div>${mountCardTick(u)}`;
+}
+function mountCardTick(u) {   // horsemen, camel riders and chariots: the card shows the mount (separate AI, builder "mountcards", unit_card_mount.py)
+  if (!(srcInfo[u.clone_from] || {}).mounted) return '';
+  const d = CHAR[u.clone_from] || {}, noun = d.horse && d.horse.own && d.horse.own.noun || 'horse';
+  const what = d.kind === 'chariot' ? 'the chariot, its team and its crew' : `the rider in the saddle on his ${noun}`;
+  return `<label style="display:block;width:auto;margin-top:6px"><input type="checkbox" id="cmount" ${(u.card || {}).mount === false ? '' : 'checked'}>
+    Show ${esc(what)} on the card</label><div class="hint">Unticked, the card shows the man standing, as before.</div>`;
 }
 function drawCard(img, cr, W, H) {   // the same crop at every size: cover the card, then zoom, then slide
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -1404,6 +1412,10 @@ function wireCard(u) {
       if ($('#cardgrid')) { $('#cardgrid').innerHTML = cardGrid(u); wireCardGrid(u); } } });
   if ($('#cardq')) $('#cardq').oninput = e => { u._cq = e.target.value; if (CARDS) { $('#cardgrid').innerHTML = cardGrid(u); wireCardGrid(u); } };
   if ($('#cardgrid') && CARDS) wireCardGrid(u);
+  if ($('#cmount')) $('#cmount').onchange = e => {   // mountcards (separate AI)
+    u.card = Object.assign({}, u.card, { mode: cardMode(u) });
+    if (e.target.checked) delete u.card.mount; else u.card.mount = false;
+    u._rid = null; renderEditor(); scheduleCheck(); };
   if ($('#crender')) $('#crender').onclick = async () => {
     $('#crender').disabled = true; $('#crmsg').textContent = 'Rendering in Blender…';
     try { const r = await api('/api/card/render', { spec: spec(), key: u.key }); u._rid = r.id; renderEditor(); }

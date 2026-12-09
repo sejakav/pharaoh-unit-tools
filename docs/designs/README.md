@@ -29,3 +29,4 @@ Paths inside them refer to the working folders they were made in; the prototypes
 | [Oxen and camels: your own mount on any mount skeleton](beasts.md) (round 8) | D10 P3 | S-M |
 | [Sounds and voices: whose voice and sounds a new unit has](sounds.md) (round 10) | sounds | M |
 | [Test in a battle: start with only this mod, find the unit, read what broke](testbattle.md) (round 10) | (new) | M |
+| [Unit cards that show the horse, camel or chariot](mountcards.md) (round 10) | D10 | S-M |

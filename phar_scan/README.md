@@ -228,7 +228,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   wears your model and keeps CA's weapons (lance, sword, shield); the horse, its look and its animations stay CA's.
   The **Rider and horse** section says so. CA's Pharaoh riders name a horse stand-in for far away; yours names your
   rider's stand-in (as Troy's horsemen name a man's) or none. The unit card shows the rider standing (CA's rider
-  stand sits on a horse the card doesn't draw).
+  stand sits on a horse the card doesn't draw; since round 10 the card shows him in the saddle, see "Unit cards of
+  mounted units" below).
 - **Your rider clips (P2b).** In section 10 of a horsemen unit the rider actions have plain names ("rider gallop
   (with the horse's gallop)"). A clip of yours put in one is seated on the CA rider clip it replaces: CA's length and
   path (the horse's step, so rider and horse stay paired), CA's hips and legs in the saddle, your upper body and the
@@ -237,6 +238,25 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   a rider action are only those on the same mount. Export rider clips from Blender with "Clip is for: Rider".
 - Not tested in game. Files: `unit_rider.py` (hooks in unit_anim, unit_chariot, unit_checks, unit_card_render);
   `py test_rider.py` (fakes plus CA's rider clips from Extract animation samples). Design: `docs/designs/cavalry.md`.
+
+## Unit editor: unit cards of mounted units (added by a separate AI, builder "mountcards", round 10)
+
+- A rendered card (section 9, *A picture of the unit, rendered from its models*) of a horsemen, camel rider or chariot
+  unit now shows the mount: the rider **in the saddle on his horse or camel** (his table's seated stand and the mount's
+  stand clip, both at the entity origin as CA's clips place them), or **the chariot with its team and crew** (the
+  chariot on its own skeleton, a horse or ox at each draught point, one man per crew role at his place, each in his
+  table's stand). Your own horse, camel or ox (*Horses: my horse folder*), your chariot body, crew wearing your model
+  and your own horse or rider stand clips are what is drawn. Framed on the rider (on a chariot: the man at the second
+  place, usually the archer) with the top of his head about 22% down the card, a three-quarter front view.
+- The tick **Show the rider in the saddle / the chariot, its team and its crew on the card** (on by default; shown only
+  for mounted units) brings back the old card (the man standing) when unticked: spec `"card": {"mode": "render",
+  "mount": false}`. If something can't be found (the mount's look or stand clip, the chariot's skeleton), the card is
+  the old one and the build note says what was missing. Foot units, portraits, previews and Copy parts for Blender
+  are unchanged (their cards keep their ids and are not rendered again).
+- Files: `unit_card_mount.py` (the job), `card_mount_blender.py` (Blender; reuses `card_render_blender.py`), one hook
+  each in `unit_card_render.plan()`/`render()`. `py test_mountcards.py` (fakes, plus CA's real mount and chariot files
+  with `TW_CA_REAL2`) and `py test_mountcards.py --render <blender.exe> [<folder>]` (real renders). Design:
+  `docs/designs/mountcards.md`. The framing was not yet compared with CA's own cavalry and chariot cards. Not seen in game.
 
 ## Unit editor: your own horses (added by a separate AI, builder "horse", roadmap D10 part P3)
 
