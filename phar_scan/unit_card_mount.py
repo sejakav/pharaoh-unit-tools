@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 import rmv2
 from assets import norm
 
-MOUNT_RENDERER = 2   # 2: CA's framing (round 10 follow-up); raise when the mounted card's look changes, so cached mounted cards are rendered again
+MOUNT_RENDERER = 3   # 2: CA's framing (round 10 follow-up); 3: CA's brightness (the foot card's dimmed lights); raise when the mounted card's look changes, so cached mounted cards are rendered again
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'card_mount_blender.py')
 

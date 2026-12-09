@@ -131,3 +131,26 @@ side by side with ours (sheet in the report). What CA does, and what changed her
   (albedo 0.02) still renders mid-grey under its large area lights (checked by forcing the albedo). Left as it is so
   that foot and mounted cards match; `frame.exposure` (stops, default 0) is in the mounted job for tuning. Fixing it
   belongs in card_render_blender's lights (every card would render again once): coordinator's call.
+
+## 9. Brightness fix (9 Dec 2026, approved by the user)
+- `card_render_blender.py`: the card's lights are one shared set (`CARD_LIGHTS`, `card_lights()`), used by the foot
+  card and the mounted card; `LIGHT_SCALE` 0.25 (all three lights at a quarter of their old power, directions and
+  colours unchanged) and `WORLD_STRENGTH` 0.12 (was 0.25). render.json now gives the figure's mean `luminance`.
+  `unit_card_render.RENDERER` 4 and `unit_card_mount.MOUNT_RENDERER` 3: every card renders again once.
+- Measured (Cycles; mean Rec. 709 luminance of the opaque pixels of icons_big; ours with the Royal Khopesh Guards' bare
+  body as rider and crew):
+
+  | card | CA | before | after |
+  |---|---|---|---|
+  | Royal Khopesh Guards (foot; the same unit) | 0.267 | 0.532 (2.0x) | 0.284 (1.06x) |
+  | Cimmerian horse archers (black horse, textured) | 0.147 | 0.611 (4.2x) | 0.197 (1.34x: bare skin against CA's dressed rider) |
+  | the horse's head and neck only (same card region) | 0.187 | 0.567 | 0.217 (1.16x): dark, as on CA's card |
+  | Maryannu chariots (textured box) | 0.252 | 0.396 (1.6x) | 0.205 (0.81x) |
+
+  Sweep: light scale 1.0 / 0.5 / 0.3 / 0.25 / 0.15 gave the foot card 2.00 / 1.46 / 1.15 / 1.05 / 0.81 times CA's; the
+  world strength (0.08-0.25) moved it by under 3%. Horsemen, camel riders and the oxen chariot are not comparable here:
+  their animals and the oxen chariot have no textures in the samples, so they show the renderer's plain grey.
+- Not changed: the general's portrait (`main_portrait`) keeps its own copy of the old lights, so rendered portraits
+  stay as they were (they may now look brighter than the cards; no CA portrait was here to measure). Clip previews
+  are grey Workbench renders with their own studio light: unchanged. Both are cached by the script's bytes, so they
+  render once more, looking the same.
