@@ -5177,6 +5177,232 @@ def c_armoury(name):
         + (f"; problems: {problems}" if problems else ""))
 
 
+# ----------------------------------------------------------------------------- check 51 (added by a separate AI, factioncolours)
+
+def _fc_part(name, mats, cols=8, rows=6, uv_rot=False):
+    """A flat 2 x 1.5 m test part (a kilt-like grid, its own UVs), faces left to right in the given materials: [(name,
+    base colour, metallic)]. uv_rot: the UVs turned a quarter (a CA-like part with other UVs)."""
+    import bmesh
+    me = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    vs = [[bm.verts.new((x / cols * 2.0 - 1.0, 0.0, y / rows * 1.5)) for x in range(cols + 1)] for y in range(rows + 1)]
+    uvl = bm.loops.layers.uv.new("UVMap")
+    for y in range(rows):
+        for x in range(cols):
+            f = bm.faces.new((vs[y][x], vs[y][x + 1], vs[y + 1][x + 1], vs[y + 1][x]))
+            f.material_index = min(len(mats) - 1, x * len(mats) // cols)
+            for lp in f.loops:
+                u, v = (lp.vert.co.x + 1.0) / 2.0 * 0.9 + 0.05, lp.vert.co.z / 1.5 * 0.9 + 0.05
+                lp[uvl].uv = (v, 1.0 - u) if uv_rot else (u, v)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    for mname, col, metal in mats:
+        m = bpy.data.materials.get(mname) or bpy.data.materials.new(mname)
+        m.use_nodes = True
+        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        b.inputs["Base Color"].default_value = (*col, 1.0)
+        b.inputs["Metallic"].default_value = metal
+        me.materials.append(m)
+    return ob
+
+
+@check("51 faction colours marked for you")
+def c_faction_colours(name):
+    """Added by a separate AI (round 10, builder "factioncolours"; docs/designs/factioncolours.md). (a) Auto by names:
+    on a part with a cloth-named and a metal material only the cloth is marked, primary, on all its faces; (b) Mark
+    Selected Faces (the operator, in Edit Mode): only the selected faces' UV area takes the second colour, one channel
+    per pixel, the rest kept; (c) from CA's masks: a CA reference part at the same place with other UVs and a red band
+    in its _mask.dds (found next to its *_diffuse by name, decoded by the add-on) gives your part the band where it is
+    (share within 4 points of CA's); (d) Export: each set's _mask.dds holds the marks; the diffuse under the mask is
+    grey (saturation < 0.06) at CA's brightness, elsewhere as before; a material not marked by these tools writes the
+    same bytes as without this feature; the preview (with its greying inputs) leaves the export unchanged. With
+    CA_REAL_DIR: every CA *_mask.dds found there is decoded (channels, overlap, alpha)."""
+    import numpy as np
+    t0 = time.time()
+    fresh()
+    fc = importlib.import_module(ADDON + ".core.faction_colours")
+    pt = importlib.import_module(ADDON + ".core.pharaoh_textures")
+    dds = importlib.import_module(ADDON + ".core.dds_bc3")
+    look = importlib.import_module(ADDON + ".core.look")
+    ca_import = importlib.import_module(ADDON + ".core.ca_import")
+    problems, notes = [], []
+    folder = OUT / "check_faction_colours"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def mask_of(mat):
+        return fc._pixels(look._bsdf_and_mask(mat)[1].image)
+
+    def area(ob, mi, n):
+        return fc.raster(ob, n, mat_index=mi)[0] >= 0
+
+    # (a) names
+    ob = _fc_part("fc_kilt", [("fc_linen_kilt", (0.45, 0.08, 0.06), 0.0), ("fc_bronze", (0.6, 0.4, 0.2), 1.0)])
+    select_only([ob])
+    r = bpy.ops.tw_bridge.faction_auto()
+    linen, bronze = ob.material_slots[0].material, ob.material_slots[1].material
+    mk = mask_of(linen)
+    n = mk.shape[0]
+    a0 = area(ob, 0, n)
+    share = fc.mask_share(mk, a0)
+    if r != {"FINISHED"} or share[0] < 0.98 or share[1] or share[2] or not linen.get(fc.GREY):
+        problems.append(f"names: cloth marked {share} (want primary on all of it), flag {linen.get(fc.GREY)}")
+    mb = mask_of(bronze)
+    if mb is not None and (mb[..., :3] > 0.5).any():
+        problems.append("names: the metal material was marked")
+    notes.append(f"names: linen primary on {share[0]:.0%} of its faces, bronze none")
+
+    # (b) Mark Selected Faces: 4 faces of the bronze, second colour
+    pick = [p.index for p in ob.data.polygons if p.material_index == 1][:4]
+    for p in ob.data.polygons:
+        p.select = p.index in pick
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode="EDIT")
+    r = bpy.ops.tw_bridge.faction_mark(channel="SECONDARY")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    mb = mask_of(bronze)
+    nb = mb.shape[0]
+    sel_area = fc.raster(ob, nb, mat_index=1, faces=pick)[0] >= 0
+    rest = area(ob, 1, nb) & ~sel_area
+    g_in = float((mb[..., 1] > 0.5)[sel_area].mean())
+    g_out = float((mb[..., 1] > 0.5)[rest].mean())
+    overlap = float(((mb[..., :3] > 0.5).sum(-1) > 1).mean())
+    if r != {"FINISHED"} or g_in < 0.99 or g_out > 0.0 or overlap > 0 or (mb[..., 0] > 0.5).any():
+        problems.append(f"faces: second colour on {g_in:.0%} of the selected faces, {g_out:.0%} of the others, "
+                        f"overlap {overlap:.1%}")
+    mk2 = mask_of(linen)
+    if not np.array_equal(mk2, mk):
+        problems.append("faces: marking the bronze changed the linen's mask")
+    notes.append(f"faces: second colour on {g_in:.0%} of 4 selected faces, {g_out:.0%} elsewhere")
+
+    # (c) from CA's masks: a CA part at the same place, UVs turned, a red band (in 3D: 0.5-0.8 m up) in its _mask.dds
+    ca = _fc_part("fc_ca_kilt", [("fc_ca_mat", (0.3, 0.3, 0.3), 0.0)], uv_rot=True)
+    ca[ca_import.REF] = True
+    cm = ca.material_slots[0].material
+    diff = bpy.data.images.new("fc_ca_kilt_diffuse", 64, 64)
+    diff.filepath_raw = str(folder / "fc_ca_kilt_diffuse.png")
+    diff.file_format = "PNG"
+    diff.save()
+    diff.source = "FILE"
+    tex = cm.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = diff
+    N = 256
+    tri, bary, _ = fc.raster(ca, N)
+    me = ca.data
+    me.calc_loop_triangles()
+    zs = np.array([[me.vertices[i].co.z for i in t.vertices] for t in me.loop_triangles])
+    z = np.where(tri >= 0, (zs[np.maximum(tri, 0)] * bary).sum(-1), -1.0)
+    band = np.zeros((N, N, 4), np.float32)
+    band[..., 3] = 1.0
+    band[(z >= 0.5) & (z <= 0.8), 0] = 1.0
+    dds.write_dds_bc3(str(folder / "fc_ca_kilt_mask.dds"), band, srgb=False)
+    ca_share = float(((z >= 0.5) & (z <= 0.8))[tri >= 0].mean())
+    mine = _fc_part("fc_my_kilt", [("fc_plain", (0.2, 0.25, 0.5), 0.0)])
+    select_only([mine])
+    r = bpy.ops.tw_bridge.faction_auto()
+    mp = mine.material_slots[0].material
+    mm = mask_of(mp)
+    am = area(mine, 0, mm.shape[0])
+    got = fc.mask_share(mm, am)
+    # where the band should be on my part
+    t2, b2, _ = fc.raster(mine, mm.shape[0])
+    me2 = mine.data
+    me2.calc_loop_triangles()
+    zs2 = np.array([[me2.vertices[i].co.z for i in t.vertices] for t in me2.loop_triangles])
+    z2 = np.where(t2 >= 0, (zs2[np.maximum(t2, 0)] * b2).sum(-1), -1.0)
+    inner = (z2 > 0.55) & (z2 < 0.75)
+    outer = (t2 >= 0) & ((z2 < 0.42) | (z2 > 0.88))
+    hit_in = float((mm[..., 0] > 0.5)[inner].mean())
+    hit_out = float((mm[..., 0] > 0.5)[outer].mean())
+    if r != {"FINISHED"} or abs(got[0] - ca_share) > 0.04 or hit_in < 0.98 or hit_out > 0.01 or mp.get(fc.FROM) != "CA's mask":
+        problems.append(f"CA's mask: red {got[0]:.1%} (CA's {ca_share:.1%}), inside the band {hit_in:.0%}, outside "
+                        f"{hit_out:.1%}, from {mp.get(fc.FROM)}")
+    notes.append(f"CA's mask: red {got[0]:.1%} of my part (CA's band {ca_share:.1%}), {hit_in:.0%} inside the band")
+
+    # (d) export: masks, grey under them, the rest unchanged; unmarked material and preview leave the bytes alone
+    select_only([ob, mine])
+    res, _man = pt.export_pharaoh_textures([ob, mine], folder / "out", "fc_check")
+    files = {p.name: p for r_ in res for p in r_.files}
+    lin_mask = fc.decode_dds(files["fc_check_fc_linen_kilt_mask.dds"].read_bytes())
+    lin_diff = fc.decode_dds(files["fc_check_fc_linen_kilt_diffuse.dds"].read_bytes())
+    n3 = lin_mask.shape[0]
+    a3 = area(ob, 0, n3)
+    red = (lin_mask[..., 0] > 0.5) & a3
+    rgb = lin_diff[..., :3][red]
+    sat = (rgb.max(-1) - rgb.min(-1)) / np.maximum(rgb.max(-1), 1e-4)
+    lum = float(np.median(dds.srgb_to_linear(rgb) @ fc.LUMA))
+    if not red.mean() or np.median(sat) > 0.06 or abs(lum - fc.CA_GREY_LINEAR) > 0.03:
+        problems.append(f"export: under the mask saturation {np.median(sat):.3f}, brightness {lum:.3f} linear")
+    br_mask = fc.decode_dds(files["fc_check_fc_bronze_mask.dds"].read_bytes())
+    g_share = float((br_mask[..., 1] > 0.5).mean())
+    # the same export with the bronze unmarked: its bytes as with no faction tools at all
+    bronze[fc.GREY] = False
+    res2, _ = pt.export_pharaoh_textures([ob], folder / "out_plain", "fc_check")
+    maps, _w, _n = pt.convert_material(bronze)
+    plain = folder / "plain_diffuse.dds"
+    dds.write_dds_bc3(str(plain), maps["diffuse"], srgb=True)
+    same = (folder / "out_plain" / "fc_check_fc_bronze_diffuse.dds").read_bytes() == plain.read_bytes()
+    if not same:
+        problems.append("export: an unmarked material's diffuse differs from the plain conversion")
+    # the preview (greying inputs on) changes nothing exported
+    for o in (ob, mine):
+        look.set_preview(o, True, look.DEFAULT_FACTION)
+    fc.sync_preview([ob, mine])
+    grp = bpy.data.node_groups.get(look.PREVIEW_GROUP)
+    node = next(nd for nd in linen.node_tree.nodes if nd.type == "GROUP")
+    res3, _ = pt.export_pharaoh_textures([ob], folder / "out_preview", "fc_check")
+    same_prev = all((folder / "out_preview" / p.name).read_bytes() == (folder / "out_plain" / p.name).read_bytes()
+                    for r_ in res2 for p in r_.files)
+    if not same_prev or "Grey" not in node.inputs or node.inputs["Grey"].default_value != 1.0 or grp is None:
+        problems.append(f"preview: export changed {not same_prev}, grey input {('Grey' in node.inputs)}")
+    notes.append(f"export: grey under the mask (saturation {np.median(sat):.3f}, {lum:.3f} linear; CA's 0.02, "
+                 f"{fc.CA_GREY_LINEAR}), bronze mask second colour {g_share:.1%}, unmarked material same bytes "
+                 f"{same}, preview leaves the export unchanged {same_prev}")
+
+    # (e) preview colours: a colour set, and a game faction from the unit editor's faction_colours.json
+    pr = bpy.context.preferences.addons[ADDON].preferences
+    old_ps = pr.phar_scan_folder
+    try:
+        ed = folder / "phar_scan"
+        (ed / "out").mkdir(parents=True, exist_ok=True)
+        (ed / "out" / "faction_colours.json").write_text(json.dumps({"factions": [
+            {"key": "phar_main_seti", "name": "Seti", "army": [[30, 60, 140], [230, 220, 200], [200, 150, 40]]}]}))
+        pr.phar_scan_folder = str(ed)
+        r1 = bpy.ops.tw_bridge.faction_preset(preset="BLUE")
+        p_ = bpy.context.scene.tw_bridge
+        blue = tuple(round(x, 3) for x in p_.faction_primary)
+        r2 = bpy.ops.tw_bridge.faction_game(faction="phar_main_seti")
+        seti = tuple(round(x, 3) for x in p_.faction_primary)
+        want = tuple(round(x, 3) for x in fc.srgb255_to_linear((30, 60, 140)))
+        g_node = bpy.data.node_groups[look.PREVIEW_GROUP].nodes.get("faction_0")
+        in_group = g_node is not None and tuple(round(x, 3) for x in g_node.outputs[0].default_value[:3]) == want
+        if r1 != {"FINISHED"} or r2 != {"FINISHED"} or seti != want or blue == seti or not in_group:
+            problems.append(f"preview colours: preset {r1} {blue}, game faction {r2} {seti} (want {want}), group {in_group}")
+        notes.append(f"preview colours: a colour set and a game faction from faction_colours.json ({seti == want})")
+    finally:
+        pr.phar_scan_folder = old_ps
+
+    # CA's own masks, when CA_REAL_DIR has some
+    real = Path(CA_REAL_DIR) if CA_REAL_DIR else None
+    if real and real.is_dir():
+        seen = []
+        for f in sorted(real.rglob("*_mask.dds"))[:20]:
+            try:
+                m = fc.decode_dds(f.read_bytes())
+            except ValueError as exc:
+                seen.append(f"{f.name}: {exc}")
+                continue
+            sh = fc.mask_share(m)
+            ov = float(((m[..., :3] > 0.5).sum(-1) > 1).mean())
+            seen.append(f"{f.stem}: R {sh[0]:.1%} G {sh[1]:.1%} B {sh[2]:.1%}, overlap {ov:.1%}, alpha {m[..., 3].mean():.3f}")
+        notes.append("CA's masks: " + ("; ".join(seen) if seen else f"none under {real}"))
+    else:
+        notes.append("CA_REAL_DIR not set: CA's own masks not decoded")
+    log("PASS" if not problems else "FAIL", name, f"{time.time() - t0:.1f}s; " + "; ".join(notes)
+        + (f"; problems: {problems}" if problems else ""))
+
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")

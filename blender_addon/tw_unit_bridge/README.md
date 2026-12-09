@@ -685,6 +685,31 @@ Also in 0.5.8: metal keeps 30% of its colour in the exported diffuse, as CA's me
 
 Checked by check 14 of the check script.
 
+## Faction colours, marked for you (added by a separate AI, round 10, builder "factioncolours")
+
+CA's soldiers wear each faction's colours on their bands, plumes and cloth: the game multiplies a part's colour by the
+faction's first, second or third colour where the part's mask texture is red, green or blue (CA's masks: one colour
+per pixel, on 1-17% of an armour; the cloth under them is grey, about 0.45 sRGB). In the "Pharaoh look" box, under
+the faction paint buttons:
+
+- **Auto Faction Colours** (select your meshes): where CA's parts are in the scene (Import CA Model of the unit you
+  copy; the parts.json from the unit editor's "Copy parts for Blender" says where CA's masks are), each pixel of your
+  part takes CA's mask at the nearest point of CA's parts within 4 cm (Reach): your kilt gets CA's band where CA's
+  kilt has it. Otherwise a material named like cloth (linen, tunic, kilt, cape, banner...) takes the first colour and
+  one named like trim (stripe, border, band, plume...) the second; metal parts and skin are left alone, and a part
+  that already wears CA's own mask keeps it. The notes go to the Text Editor ("TW Faction Colours").
+- **Faces: 1st / 2nd / 3rd / Clear** (Edit Mode): the selected faces (L picks a linked piece) take that colour, over
+  their whole area in the mask, one colour only. No painting needed; the brushes stay for touch-ups.
+- **Grey Under Faction Colour** (on by default, in the redo panel): the marked material is exported with its colour
+  made grey under the mask, at CA's brightness, so the faction colour comes out clean (a red cloth under a blue
+  faction colour would be near black). Materials not marked by these buttons export as before.
+- **Red / Blue / Green / Purple** set the preview colours; the magnifier lists every game faction's own colours once
+  the unit editor has been opened (it saves out/faction_colours.json; set the Unit Editor Folder in the preferences).
+
+Masks are kept in the .blend. The unit editor puts each texture set's mask into the part's material
+(t_colour_mask_map) as before, keeps the copied unit's own special colours, and says in its build notes when a unit
+has no faction colour at all. Checked by check 51 of the check script. Untested in game.
+
 ## A character in parts (added by a separate AI, v0.5.7)
 
 A soldier of your own made of parts, each with versions the game picks from per soldier, so a unit is not clones.

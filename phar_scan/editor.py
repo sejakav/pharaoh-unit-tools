@@ -35,6 +35,7 @@ import unit_sounds as usnd   # sounds and voices of a new unit (separate AI, bui
 import unit_stats as ustats   # stats with a comparison: similar CA units, worth by CA's prices (separate AI, builder "stats", round 10)
 import testbattle   # Test in a battle: build, start the game with only this mod, read its logs (separate AI, builder "testbattle", round 10)
 import armoury   # CA's parts library: weapons, shields, helmets for a look (separate AI, builder "armoury", round 10)
+import unit_colours as ucol   # faction colours: the copied unit's own kept, mask notes, list for Blender (separate AI, builder "factioncolours", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -197,6 +198,7 @@ class Data:
                 ranges[p] = r
         units.sort(key=lambda u: (u['prefix'] != 'phar', u['name'].lower()))
         factions.sort(key=lambda f: (f['prefix'] != 'phar', f['name'].lower()))
+        ucol.save_for_blender(g, OUT, self.tr)   # faction colours for the add-on's preview (separate AI "factioncolours")
         # a stat every base-game record leaves at the same value has no known effect: leave it out
         live = lambda p: p in ranges and ranges[p][0] != ranges[p][1]
         return {'units': units, 'factions': factions, 'catalogs': catalogs, 'ranges': ranges,
@@ -1592,6 +1594,7 @@ class Data:
                         art_files.update(gmount.apply(self.gdb, self.files, u, rows, art_files, log, warns))   # a general on a chariot or horse (separate AI "mountedgen")
                         art_files.update(hero.apply(self.gdb, u, rows, log, warns, files=self.files, art_files=art_files) or {})   # who wears it: general/bodyguards (separate AI "d8", D8 P0); fitted to the bigger general skeleton (separate AI "s2fit")
                         art_files.update(gelder.build(self.gdb, self.files, u, rows, mod, warns, log))   # elder model (separate AI "polish")
+                    ucol.apply(self.gdb, u, rows, art_files, log)   # faction colours kept and checked (separate AI "factioncolours")
                     hero.make_single(self.gdb, u, rows, log, warns)   # one hero figure, no bodyguards (separate AI "d8", D8 P2)
                     art_files.update(uchar.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # chariot size and crew looks (separate AI "chariot", D10 P0)
                     art_files.update(uhorse.apply(self.gdb, self.files, u, rows, art_files, mod, log, warns))   # your own horses (separate AI "horse", D10 P3)

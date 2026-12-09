@@ -12,6 +12,7 @@ from . import chariot_body_ui   # D10 P3: your own chariot body (separate AI, bu
 from . import horse_rig_ui   # round 7 (separate AI, builder "realdata"): Add Pharaoh Horse Rig
 from . import horse_anim_ui   # round 8 (separate AI, builder "horseanim"): horse clips of your own
 from . import armoury_ui   # round 10 (separate AI, builder "armoury"): CA's parts library, Import CA Part
+from . import faction_colours_ui   # round 10 (separate AI, builder "factioncolours"): faction colours marked for you
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -1145,6 +1146,7 @@ class TWBRIDGE_OT_faction_preview(bpy.types.Operator):
         obs = [o for o in context.selected_objects if o.type == "MESH"] or [context.active_object]
         n = sum(look.set_preview(o, self.on, (props.faction_primary, props.faction_secondary, props.faction_tertiary))
                 for o in obs if o is not None and o.type == "MESH")
+        faction_colours_ui.fc.sync_preview([o for o in obs if o is not None])   # round 10 (factioncolours): greying
         self.report({"INFO"}, f"Faction preview {'on' if self.on else 'off'} for {n} material(s)"
                     + ("" if n or not self.on else " (no material has a TW Mask: Set Up Faction Paint first)"))
         return {"FINISHED"}
@@ -1583,6 +1585,7 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         row = box.row(align=True)
         row.operator("tw_bridge.faction_preview", text="Preview On", icon="HIDE_OFF").on = True
         row.operator("tw_bridge.faction_preview", text="Off", icon="HIDE_ON").on = False
+        faction_colours_ui.draw(box, context)   # round 10 (separate AI, builder "factioncolours")
         row = box.row(align=True)
         row.operator("tw_bridge.bake_normals", icon="RENDER_STILL")
         row.prop(props, "bake_distance", text="Reach")
@@ -1655,6 +1658,7 @@ CLASSES = (
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,
+    *faction_colours_ui.CLASSES,   # round 10 (separate AI, builder "factioncolours")
     TWBRIDGE_OT_bake_normals,
     TWBRIDGE_OT_look_report,
     TWBRIDGE_OT_check_detail_levels, TWBRIDGE_OT_smooth_flat_parts,   # D11

@@ -376,6 +376,14 @@ control. The states come from the unit, what its art and clips folders hold, and
   test. Not yet seen in game: the battle and main-menu mod folders, the log switch and CA's crash report layout are
   read from file names only. Files: `testbattle.py`, `testbattle_report.py`; `py test_testbattle.py` tests it with
   fakes. Design and the game files still to read: `docs/designs/testbattle.md`.
+## Unit editor: faction colours (added by a separate AI, builder "factioncolours", round 10)
+
+unit_colours.py. A new unit's parts take each faction's colours where the Blender add-on's masks say (its texture
+sets' `_mask.dds` go into each material's `t_colour_mask_map`, as before). New: a copied unit keeps the copied unit's
+own special colours (its `unit_variants_colours` rows are copied for the new unit's renamed variant; nothing when CA
+has none); the build notes say which masks carry faction colour, or that none does (every faction's unit would look
+the same), and flag a mask over 60% of a part (CA's armour: 1-17%); opening the editor saves `out/faction_colours.json`
+(each faction's army colours from `faction_uniform_colours`) for the add-on's preview. Test: test_factioncolours.py.
 
 ## Known limits
 
