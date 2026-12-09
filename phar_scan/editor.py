@@ -34,6 +34,7 @@ import general_elder as gelder   # the old general's elder model on the campaign
 import unit_sounds as usnd   # sounds and voices of a new unit (separate AI, builder "sounds", round 10)
 import unit_stats as ustats   # stats with a comparison: similar CA units, worth by CA's prices (separate AI, builder "stats", round 10)
 import testbattle   # Test in a battle: build, start the game with only this mod, read its logs (separate AI, builder "testbattle", round 10)
+import outside_tools   # New unit mode: look at the built pack in RPFM or AssetEditor (redesign, 9 Dec 2026)
 import armoury   # CA's parts library: weapons, shields, helmets for a look (separate AI, builder "armoury", round 10)
 import unit_colours as ucol   # faction colours: the copied unit's own kept, mask notes, list for Blender (separate AI, builder "factioncolours", round 10)
 import unit_variety as uvar   # variety inside a unit: how often each part shows, CA's kept, colour variants (separate AI, builder "variety", round 10)
@@ -2438,6 +2439,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.tech_tree(q['key']))
             if u.path == '/api/tech':
                 return self._send(200, DATA_OBJ.tech(q['key']))
+            if u.path == '/api/tools/state':   # New unit mode: the built pack, RPFM and AssetEditor (redesign)
+                mod = re.sub(r'[^A-Za-z0-9_\-]', '', q.get('mod', ''))
+                if not mod:
+                    return self._send(200, {'error': 'No mod name.'})
+                return self._send(200, outside_tools.state(os.path.join(DATA, mod + '.pack'), [k for k in q.get('keys', '').split(',') if k]))
             if u.path == '/api/file':
                 try:
                     return self._send(200, DATA_OBJ.file(q['path']), 'image/png')
@@ -2570,6 +2576,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Host', '').split(':')[0] not in ('127.0.0.1', 'localhost'):
                 return self._send(403, {'error': 'local use only'})
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+            if self.path in ('/api/tools/rpfm', '/api/tools/assetedit'):   # New unit mode (redesign)
+                mod = re.sub(r'[^A-Za-z0-9_\-]', '', body.get('mod', ''))
+                pack = os.path.join(DATA, mod + '.pack')
+                try:
+                    if self.path.endswith('rpfm'):
+                        return self._send(200, outside_tools.open_rpfm(pack))
+                    inner = body.get('inner', '')
+                    contents = outside_tools.pack_contents(pack) or {}
+                    if inner not in contents.get('models', []) + contents.get('anims', []):
+                        return self._send(200, {'error': 'That file is not in the built pack.'})
+                    return self._send(200, outside_tools.open_assetedit(pack, inner))
+                except outside_tools.ToolError as exc:
+                    return self._send(200, {'error': str(exc)})
             if self.path == '/api/check':
                 return self._send(200, DATA_OBJ.run(body))
             if self.path == '/api/build':

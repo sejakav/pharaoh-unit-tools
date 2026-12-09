@@ -101,6 +101,16 @@
   #editor section section { border:0; padding:0; margin-bottom:10px; }
   section h3 { font:700 16px/1.25 Georgia, serif; margin:0 0 10px; }
 
+  /* mode switch and New unit mode */
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); }
+  .seg button { border:0; border-radius:0; min-height:32px; padding:4px 12px; font-weight:600; color:var(--muted); background:transparent; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on { background:var(--ink); color:var(--bg); }
+  body.unitmode .side details.area:not(:first-of-type), body.unitmode .side .cat.notunit { display:none; }
+  body.unitmode .side details.area:first-of-type > summary { display:none; }
+  #built { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:13px; }
+  #built b { font-weight:600; } #built select { max-width:340px; } #built .hint { flex-basis:100%; }
+
   /* the welcome page */
   .home h2.big { font:700 26px/1.2 Georgia, serif; margin:6px 0 4px; text-transform:none; letter-spacing:0; color:var(--ink); }
   .home p { color:var(--muted); max-width:70ch; margin:0 0 16px; }
@@ -190,6 +200,7 @@
 <body>
 <header>
   <h1>Pharaoh Mod Editor</h1>
+  <div class="seg" role="group" aria-label="What to show"><button id="modeall" type="button" title="Everything a mod can change">Whole mod</button><button id="modeunit" type="button" title="Only what a new unit needs">New unit</button></div>
   <div class="grp">
     <label class="modname">Mod <input type="text" id="mod" value="my_units" size="16" title="The pack's name: Build pack writes &lt;name&gt;.pack"></label>
     <select id="openSel" title="Open a mod you saved before"><option value="">Open saved mod…</option></select>
@@ -213,9 +224,9 @@
     <details class="area" open><summary>Units <span class="cnt"></span></summary>
       <div class="cat"><h2>Units in this mod</h2><div class="list" id="units"></div>
         <div class="adds"><button id="add" title="Copy one of the game's units and make it your own">+ New unit</button><button id="chgunit" title="Change one of the game's own units">+ Change a game unit</button></div></div>
-      <div class="cat"><h2>General types in this mod</h2><div class="list" id="gens"></div>
+      <div class="cat notunit"><h2>General types in this mod</h2><div class="list" id="gens"></div>
         <div class="adds"><button id="addgen">+ New general type</button></div></div>
-      <div class="cat"><h2>Recruitment</h2>
+      <div class="cat notunit"><h2>Recruitment</h2>
         <div class="adds"><button id="overbtn">What can a faction recruit?</button></div></div>
     </details>
 
@@ -254,6 +265,7 @@
   </nav>
   <div class="work">
     <div id="crumbs"></div>
+    <div id="built" hidden></div>
     <div class="panel" id="editor"><div class="empty">Loading your game data…</div></div>
   </div>
   <aside class="panel checkpanel" id="checkpanel">
@@ -4680,6 +4692,14 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
   ];
   function homeHtml() {
     const saved = INIT && INIT.specs && INIT.specs.length;
+    if (unitMode()) return `<div class="home"><h2 class="big">Make a new unit</h2>
+      <p>Copy one of the game's units, then make it your own: name and stats, your model or the game's parts, your animations, a unit card. The steps strip at the top of the unit's page says what's done and what's next.</p>
+      <div class="cards">${HOME.slice(0, 2).map(([id, t, d, main]) => `<button data-home="${id}" class="${main ? 'main' : ''}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>
+      <section><h3>What you need</h3><ol>
+        <li>For your own model: the Blender add-on's <b>Make Unit from Model</b>. Its export shows up in section 7's library list.</li>
+        <li>For your own animations: Mixamo clips and the add-on's <b>Make Animations from Folder</b>. They show up in section 10.</li>
+        <li>After <b>Build pack</b>, the bar over the page opens the pack in RPFM, or a model or clip from it in AssetEditor, so you can look before you start the game.</li>
+      </ol></section></div>`;
     return `<div class="home"><h2 class="big">What do you want to make?</h2>
       <p>Pick a starting point. Everything you add shows in the list beside this page, and the checks run by themselves as you work.${saved ? ' To carry on with a mod you saved, use <b>Open saved mod</b> at the top.' : ''}</p>
       <div class="cards">${HOME.map(([id, t, d, main]) => `<button data-home="${id}" class="${main ? 'main' : ''}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>
@@ -4782,8 +4802,47 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
   }
   pill.onclick = () => { $('#checkpanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
+  // New unit mode: only what a unit needs (kept between visits)
+  function unitMode() { return localStorage.getItem('editorMode') === 'unit'; }
+  function setMode(m) {
+    localStorage.setItem('editorMode', m);
+    document.body.classList.toggle('unitmode', m === 'unit');
+    $('#modeall').classList.toggle('on', m !== 'unit'); $('#modeunit').classList.toggle('on', m === 'unit');
+    if (m === 'unit' && selType !== 'unit') { selType = 'unit'; renderList(); renderEditor(); }
+    else if (ed.querySelector(':scope > .home')) { ed.innerHTML = homeHtml(); wireHome(); }
+  }
+  $('#modeall').onclick = () => setMode('all'); $('#modeunit').onclick = () => setMode('unit');
+
+  // the built pack, to look at in RPFM or AssetEditor (unit pages)
+  const built = $('#built'); let builtKey = '', builtSeq = 0;
+  async function builtShow(force) {
+    const u = selType === 'unit' && cur >= 0 ? units[cur] : null;
+    const mod = $('#mod').value.trim(), key = u ? (u.kind === 'change' ? u.unit : u.key) || '' : '';
+    if (!u || !mod) { built.hidden = true; builtKey = ''; return; }
+    const sig = mod + '|' + key; if (sig === builtKey && !force) return;
+    builtKey = sig; const seq = ++builtSeq;
+    let r; try { r = await api('/api/tools/state?mod=' + encodeURIComponent(mod) + '&keys=' + encodeURIComponent(key)); } catch (e) { r = { error: e.message }; }
+    if (seq !== builtSeq) return;
+    built.hidden = false;
+    if (r.error) { built.innerHTML = `<span class="hint">${esc(r.error)}</span>`; return; }
+    const b = r.built;
+    if (!b) { built.innerHTML = `<span class="hint">Not built yet. After <b>Build pack</b> you can look at ${esc(mod)}.pack here, in RPFM or AssetEditor, before starting the game.</span>`; return; }
+    if (b.error) { built.innerHTML = `<span class="hint">${esc(b.error)}</span>`; return; }
+    const opt = (n, mine) => `<option value="${esc(n)}">${key && n.includes(key.toLowerCase()) ? '★ ' : ''}${esc(n.split('/').pop())}</option>`;
+    built.innerHTML = `<span><b>${esc(mod)}.pack</b> built ${esc(b.modified)}, ${b.files} files</span>
+      <button id="toRpfm" ${r.rpfm ? '' : 'disabled title="RPFM not found"'}>Open pack in RPFM</button>
+      ${b.models.length || b.anims.length ? `<select id="aeFile" aria-label="Model or clip to open">${b.models.length ? `<optgroup label="Models">${b.models.map(opt).join('')}</optgroup>` : ''}${b.anims.length ? `<optgroup label="Animations">${b.anims.map(opt).join('')}</optgroup>` : ''}</select>
+      <button id="toAe" ${r.assetedit ? '' : 'disabled title="AssetEditor not found"'}>Open in AssetEditor</button>` : '<span class="hint">No models or clips in it: the unit uses the game\'s own.</span>'}
+      ${!r.rpfm || !r.assetedit ? `<span class="hint">${!r.assetedit ? 'AssetEditor not found at ' + esc(r.assetedit_hint) + '. ' : ''}${!r.rpfm ? 'RPFM not found in ' + esc(r.rpfm_hint) + '. ' : ''}Set the paths in phar_scan\\out\\tools.json.</span>` : ''}`;
+    const go = async (path, body) => { try { const x = await api(path, body); toast(x.error || x.note || 'Done.'); } catch (e) { toast(e.message); } };
+    if ($('#toRpfm')) $('#toRpfm').onclick = () => go('/api/tools/rpfm', { mod });
+    if ($('#toAe')) $('#toAe').onclick = () => go('/api/tools/assetedit', { mod, inner: $('#aeFile').value });
+  }
+  new MutationObserver(() => { if (/Pack written/.test(res.textContent)) builtShow(true); }).observe(res, { childList: true });
+  $('#mod').addEventListener('change', () => builtShow(true));
+
   let queued = false;
-  const update = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; openSel(); render(); }); };
+  const update = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; openSel(); render(); builtShow(false); }); };
   // the page and the sidebar are redrawn by the editor's own code; follow them (section titles can change as you type)
   new MutationObserver(update).observe(ed, { childList: true, subtree: true });
   new MutationObserver(update).observe(side, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -4793,6 +4852,7 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); $('#save').click(); }
   });
   checks();
+  setMode(unitMode() ? 'unit' : 'all');
 })();
 </script>
 </body>
