@@ -5,7 +5,10 @@ docs/designs/armoury.md. Real-file checks run on what is here and are skipped wi
   - the pack index of the user's game (every file's path; TW_PACK_INDEX or phar_scan/out/pack_index.json.gz),
   - CA's variant mesh definitions read from the user's game (TW_CA_REAL2 or /home/claude/ca_real2),
   - CA's Royal Khopesh Guards files (TW_CA_EXTRACTED or phar_scan/out/extracted),
-  - a Python with Blender's bpy module for the pictures (TW_BPY_PYTHON or /home/claude/venv53/bin/python).
+  - a Python with Blender's bpy module for the pictures (TW_BPY_PYTHON or /home/claude/venv53/bin/python),
+  - every look definition of the game, its database tables and sample parts with their textures (TW_CA_REAL3 or
+    /home/claude/ca_real3: variantmeshes/variantmeshdefinitions/, db/<table>_tables/, variantmeshes/_variantmodels/)
+    with RPFM's schema (TW_SCHEMA): the whole game's index, CA's own units' parts, "fits", a real build, pictures.
 The rest uses made-up definitions with CA's slot and attach-point layout.
 
     py test_armoury.py
@@ -38,6 +41,10 @@ REAL2 = os.environ.get('TW_CA_REAL2') or '/home/claude/ca_real2'
 EXTRACTED = os.environ.get('TW_CA_EXTRACTED') or next(
     (p for p in (os.path.join(HERE, 'out', 'extracted'), os.path.join(USER_OUT, 'extracted')) if os.path.isdir(p)), '')
 BPY = os.environ.get('TW_BPY_PYTHON') or '/home/claude/venv53/bin/python'
+REAL3 = os.environ.get('TW_CA_REAL3') or '/home/claude/ca_real3'
+SCHEMA = os.environ.get('TW_SCHEMA') or next(
+    (p for p in (os.path.join(HERE, 'schema_ph_dyn.ron'),
+                 '/mnt/user-data/uploads/Total War PHARAOH DYNASTIES/phar_scan/schema_ph_dyn.ron') if os.path.isfile(p)), '')
 KHOPESH = 'variantmeshes/_variantmodels/humanoid01s/weapons/phar_elit_pha_royal_khopesh_guards_sword/' \
           'phar_elit_pha_royal_khopesh_guards_sword_01.wsmodel'
 GUARDS_VMD = 'variantmeshes/variantmeshdefinitions/phar_main_pharaoh_elite_royal_khopesh_guards.variantmeshdefinition'
@@ -422,8 +429,182 @@ def t_real_thumbs():
         shutil.rmtree(d, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- the whole game (TW_CA_REAL3)
+
+class Loose:
+    """packindex.GameFiles-like over a folder of files extracted from the game, plus the pack index's paths."""
+
+    def __init__(self, root, listed=()):
+        self.where = {}
+        for dp, _dirs, names in os.walk(root):
+            for n in names:
+                rel = os.path.relpath(os.path.join(dp, n), root).replace('\\', '/').lower()
+                self.where[rel] = ('loose', (os.path.join(dp, n),))
+        self.listed = sorted(set(listed) | set(self.where))
+
+    def exists(self, p):
+        return norm(p) in self.where
+
+    def read(self, p):
+        return open(self.where[norm(p)][1][0], 'rb').read()
+
+    def is_encrypted(self, p):
+        return False
+
+    def glob_prefix(self, prefix):
+        return [k for k in self.listed if k.startswith(prefix.lower())]
+
+
+def real3_world():
+    import pickle
+    import time
+    import ron
+    cache = os.path.join(tempfile.gettempdir(), 'test_armoury_schema.pkl')
+    if os.path.isfile(cache) and os.path.getmtime(cache) > os.path.getmtime(SCHEMA):
+        defs = pickle.load(open(cache, 'rb'))['definitions']
+    else:
+        sch = ron.load(SCHEMA)
+        pickle.dump(sch, open(cache, 'wb'))
+        defs = sch['definitions']
+    listed = [p for p in _pack_paths() if not p.startswith('variantmeshes/variantmeshdefinitions/')] if PACK_INDEX else []
+    files = Loose(REAL3, listed)
+    g = uc.GameDB(files, defs)
+    cat = ulook.Catalogue(files, g, lambda k, fb: fb)
+    t0 = time.time()
+    lib = arm.Library(files, cat)
+    idx = lib.index()
+    return files, g, cat, lib, idx, time.time() - t0
+
+
+SAMPLES = ['humanoid01s/weapons/phar_gen_egy_generic_bow_01/phar_gen_egy_generic_bow_01.wsmodel',
+           'man/weapons/troy_spear/troy_spear_onehanded_02.rigid_model_v2',
+           'man/weapons/troy_spear/troy_spear_twohanded_03.rigid_model_v2',
+           'humanoid01s/helmets/phar_egy_gen_crown_deshret/phar_egy_gen_crown_deshret.wsmodel',
+           'humanoid01s/shield/phar_fac_irsu_maryanna_of_the_king_shield_01/phar_fac_irsu_maryanna_of_the_king_shield_01.wsmodel',
+           'humanoid01s/armour/phar_sea_gen_armour_medium_bronze_01/phar_sea_gen_armour_medium_bronze_01.wsmodel']
+
+
+def t_real3():
+    if not (os.path.isdir(os.path.join(REAL3, 'variantmeshes', 'variantmeshdefinitions')) and SCHEMA and PACK_INDEX):
+        skip('the whole game (TW_CA_REAL3)', f'no definitions in {REAL3}, no schema or no pack index'); return
+    import collections
+    files, g, cat, lib, idx, secs = real3_world()
+    P, styles = idx['parts'], idx['styles']
+    used = [e for e in P.values() if e.get('uses')]
+    units = cat.units()
+    check(f"the whole game: {idx['definitions']} definitions, {len(units)} foot units, index in {secs:.1f} s",
+          idx['definitions'] > 4000 and len(units) > 400 and len(P) > 2000 and len(used) > 1600 and secs < 60,
+          f"{len(P)} parts, {len(used)} used by CA's definitions, {sum(1 for e in P.values() if e['units'])} worn by foot units")
+    held = [e for e in used if e['held']]
+    wrong = [(e['name'], e['attach']) for e in held if
+             (e['kind'] == 'shield' and e['attach'] != ['be_prop_2']) or (e['two_handed'] and 'be_prop_0' not in e['attach'])
+             or (e['kind'] == 'bow' and e['attach'] != ['be_prop_3']) or (e['kind'] == 'arrow' and e['attach'] != ['be_prop_4'])
+             or (e['kind'] == 'javelin' and e['attach'] != ['be_prop_5'])]
+    check('every CA shield on be_prop_2, two-handed weapons on be_prop_0, bows 3, arrows 4, javelins 5 (the back)',
+          not wrong and len(held) > 400, f'{len(held)} held parts; {wrong[:5]}')
+    check('no worn part on a prop bone, no held part without one', not [e for e in used if bool(e['held']) != bool(e['attach'])])
+    # every soldier part a definition names is in the library (CA's bare-model references included)
+    missing = collections.Counter()
+    for v in files.glob_prefix('variantmeshes/variantmeshdefinitions/'):
+        for _s, _a, vm in arm.read_definition(files, v):
+            m = norm(vm.get('model'))
+            b = m.split('/')
+            if m.startswith(arm.ROOT) and len(b) > 4 and b[2] in ('man', 'humanoid01s') and b[3] in arm.FOLDERS \
+                    and m not in P:
+                missing[m] += 1
+    check('every soldier part CA\'s definitions name is in the library', not missing, str(missing.most_common(5)))
+    marked = [e['name'] for e in P.values() if arm.NOT_PARTS.search(e['path'])]
+    check('no skinned bow, ghost copy, cinematic or placeholder in the library', not marked, str(marked[:5]))
+    # CA's own units: each part they wear or hold is offered in its own slot as "fits"
+    n, bad = 0, collections.Counter()
+    for u in units.values():
+        for s, a, vm in arm.read_definition(files, u['vmd']):
+            e = P.get(norm(vm.get('model')))
+            if e is None:
+                continue
+            n += 1
+            f = arm.fit(e, s, a, u['anim'], styles)
+            if f != 'fits':
+                bad[(s, a, e['kind'], f)] += 1
+    check(f'all {n} parts of CA\'s {len(units)} foot units "fit" their own slots (their slot names included)', not bad and n > 5000,
+          str(bad.most_common(6)))
+    # offers for the common fighting styles
+    def offered(anim, slot, attach):
+        return arm.offer(lib, slot, attach, anim, limit=10000)['parts']
+    sws = offered('hu1_basic_sword_and_shield', 'weapon_2', 'be_prop_1')
+    fits = {x['kind'] for x in sws if x['fit'] == 'fits'}
+    check('a sword-and-shield unit\'s right hand: swords, khopeshes and daggers fit; spears and axes do not',
+          {'sword', 'khopesh'} <= fits and not fits & {'spear', 'axe', 'bow', 'shield'}, str(sorted(fits)))
+    sps = {x['kind'] for x in offered('hu1_basic_spear_and_shield', 'weapon_2', 'be_prop_1') if x['fit'] == 'fits'}
+    check('a spear-and-shield unit\'s right hand: spears fit', sps == {'spear'}, str(sorted(sps)))
+    sh = collections.Counter(x['fit'] for x in offered('hu1_basic_sword_and_shield', 'shield', 'be_prop_2'))
+    check('every shield CA hangs on be_prop_2 fits a shield unit', sh['fits'] > 250 and not sh['other style'], str(dict(sh)))
+    two = {x['kind'] for x in offered('hu1_basic_2handed_spear', 'weapon_1', 'be_prop_0') if x['fit'] == 'fits'}
+    bows = collections.Counter(x['fit'] for x in offered('hu1_basic_sword_and_longbow', 'weapon_3', 'be_prop_3'))
+    check('two-handed spearmen: spears fit both hands; archers: every bow CA uses fits the bow prop',
+          two == {'spear'} and bows['fits'] >= 10 and not bows['other style'], f'{sorted(two)} {dict(bows)}')
+    head = collections.Counter(x['kind'] for x in arm.offer(lib, 'Helm', '', 'hu1_basic_sword_and_shield', limit=10000)['parts'])
+    bracers = arm.offer(lib, 'Bracers', '', '', limit=10000)['parts']
+    check('worn slots: Helm offers helmets and hair; CA\'s own slot names (Bracers) offer what CA put there',
+          head['helmet'] > 300 and head['hair'] > 50 and not set(head) - {'helmet', 'hair', 'beard', 'armour'} and bracers,
+          f"{dict(head.most_common(4))}; Bracers {len(bracers)}")
+    # a real build: a CA sword-and-shield unit with a library khopesh and a spear of another style
+    src = next((k for k, u in sorted(units.items()) if u['anim'] == 'hu1_basic_sword_and_shield'
+                and 'weapon_2' in u['slots']), None)
+    kh = next((x['path'] for x in sws if x['kind'] == 'khopesh' and x['fit'] == 'fits'), None)
+    sp = next((x['path'] for x in sws if x['kind'] == 'spear'), None)
+    if src and kh and sp:
+        mu = next(r for r in g.table('main_units')['rows'] if r['unit'] == src)
+        rows = {'unit_variants': [{'unit': 'my_unit', 'variant': 'x'}]}
+        u = {'key': 'my_unit', 'clone_from': mu['unit'], 'look': {'slots': {'weapon_2': {'library': [kh, sp]}}}}
+        log = {}
+        out = ulook.build(g, files, cat, u, rows, {}, log)
+        sl = slot_of(out[VDIR + 'my_unit.variantmeshdefinition'], 'weapon_2')
+        ms = [norm(x.get('model')) for x in sl.findall('VARIANT_MESH')]
+        check(f'a real build ({src}): CA\'s khopesh and a spear in weapon_2, the spear warned about',
+              ms == [kh, sp] and sl.get('attach_point') == 'be_prop_1' and len(log.get('look_warnings', [])) == 1
+              and any('meta' in ET.tostring(x, encoding='unicode').lower() for x in sl.findall('VARIANT_MESH')),
+              f"{ms}; {log.get('look_warnings')}")
+    else:
+        skip('a real build', 'no sword-and-shield unit, khopesh or spear found')
+    # pictures of the sample parts with their real textures
+    if not os.path.isfile(BPY):
+        skip('real pictures', 'no Python with bpy'); return
+    paths = [arm.ROOT + p for p in SAMPLES if files.exists(arm.ROOT + p)]
+    job, blobs = arm.thumb_job(files, lib, paths)
+    d = tempfile.mkdtemp(prefix='armoury_thumbs3_')
+    try:
+        done = arm.render_thumbs(job, blobs, BPY, os.path.join(d, 'thumbs'), os.path.join(d, 'jobs'), python=True)
+        stats = _png_stats([os.path.join(d, 'thumbs', i + '.png') for i in done])
+        textured = [i for i, (cover, spread) in zip(done, stats) if cover > 0.02 and spread > 0.02]
+        check(f'pictures of {len(paths)} real parts with their textures (bow, spears, crown, shield, armour)',
+              len(paths) >= 5 and len(done) == len(paths) and all(t.get('textures') and t['textures'][0] for t in job['items'])
+              and len(textured) == len(done), f'{len(done)} drawn; cover and colour spread {stats}')
+        keep = os.environ.get('TW_ARMOURY_KEEP')
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            for i in done:
+                shutil.copy(os.path.join(d, 'thumbs', i + '.png'), keep)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _png_stats(paths):
+    """(share of the picture covered, spread of its colours) per PNG, read with the Python that has bpy."""
+    import subprocess
+    code = ("import bpy, numpy as np, sys, json\nout = []\nfor p in sys.argv[1:]:\n"
+            "    a = np.array(bpy.data.images.load(p).pixels[:], np.float32).reshape(-1, 4)\n"
+            "    m = a[:, 3] > 0.5\n"
+            "    out.append([round(float(m.mean()), 3), round(float(a[m, :3].std()) if m.any() else 0.0, 3)])\n"
+            "print('STATS', json.dumps(out))\n")
+    r = subprocess.run([BPY, '-I', '-c', code] + paths, capture_output=True, text=True, timeout=300)
+    line = next((x for x in r.stdout.splitlines() if x.startswith('STATS ')), 'STATS []')
+    return [tuple(x) for x in json.loads(line[6:])]
+
+
 if __name__ == '__main__':
-    for f in (t_classify, t_index_fakes, t_build_fakes, t_copy_fakes, t_real_index, t_real_definitions, t_real_thumbs):
+    for f in (t_classify, t_index_fakes, t_build_fakes, t_copy_fakes, t_real_index, t_real_definitions, t_real_thumbs,
+              t_real3):
         f()
     print(f'\n{sum(RESULTS)} of {len(RESULTS)} passed')
     sys.exit(0 if all(RESULTS) else 1)

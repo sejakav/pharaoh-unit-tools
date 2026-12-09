@@ -107,3 +107,30 @@ fighting style* parts are not checked beyond the attach point.
   usage index and "fits" on all units), and for pictures a few parts with their `.wsmodel`, `materials/*.material`
   and `tex/*_diffuse.dds` (e.g. `humanoid01s/weapons/phar_gen_egy_generic_bow_01/`, `man/weapons/troy_spear/`,
   `humanoid01s/helmets/` one Hittite and one Egyptian helmet).
+
+## Build notes, part 2: the whole game (same AI, with the coordinator's extract /home/claude/ca_real3)
+- All 4,154 of CA's look definitions and the game's tables (531 foot units on the human skeletons): index built in
+  about 1-2 s here; 2,123 parts, 1,771 used by CA's definitions, 1,510 worn by foot units. Every soldier part a
+  definition names is in the library; every shield is on be_prop_2, every two-handed weapon on be_prop_0, bows on
+  be_prop_3, arrows on be_prop_4, javelins on be_prop_5 (on the back); no worn part on a prop bone. All 8,383 parts
+  of CA's 531 foot units are offered as "fits" in their own slots.
+- Fixed from what the full data showed:
+  - CA names some Troy helmets and armours by their bare .rigid_model_v2 although a .wsmodel sits beside them; those
+    references are now parts of their own (before, their use was lost).
+  - CA's worn slots also have names like Bracers, kilt, Pouch, Sleeves, Plate, Chest, cloths and the typo Breads: a
+    slot with an unknown name is offered what CA put in slots of that name (Chest and Plate count as armour, Breads as
+    beard); a quiver in a Body slot is offered there too.
+  - Kinds come from the file's own name first: CA's troy_javelin folder holds one-handed spears and a two-handed
+    mace, which were all called javelins.
+  - Left out of the library (none is in any CA definition): the skinned bows CA's animations draw (*_weighted, on a
+    prop skeleton such as p_longbow01_hu1), Troy's ghost copies (*_ethereal), cinematic and proxy standards,
+    placeholders and test files.
+  - "fits" was too strict: exact animation set only, so 185 of 279 shields were "other style" for a sword-and-shield
+    unit. Now a part fits when CA's units with this animation set hold it, or a part of its family (swords,
+    khopeshes and daggers; clubs, maces and hammers) on that attach point (`styles` in the index). Sword-and-shield
+    right hand: swords, khopeshes, daggers fit, spears and axes do not; spear-and-shield: spears; every shield fits a
+    shield unit; every bow CA uses fits an archer's bow prop.
+- Pictures checked on the extract's bow, two spears, the red crown, a tinted shield and an armour, with their real
+  textures: shields are now drawn from their face (away from the handle), the picture is a little brighter (CA's
+  diffuse maps are dark), a texture shared by parts is sent once. Faction-tinted areas show untinted (Workbench draws
+  the diffuse only).
