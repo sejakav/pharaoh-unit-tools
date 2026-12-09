@@ -34,6 +34,7 @@ import general_elder as gelder   # the old general's elder model on the campaign
 import unit_sounds as usnd   # sounds and voices of a new unit (separate AI, builder "sounds", round 10)
 import unit_stats as ustats   # stats with a comparison: similar CA units, worth by CA's prices (separate AI, builder "stats", round 10)
 import testbattle   # Test in a battle: build, start the game with only this mod, read its logs (separate AI, builder "testbattle", round 10)
+import blender_jobs   # the add-on's one-button jobs run from the editor (roadmap stage 2, 9 Dec 2026)
 import outside_tools   # New unit mode: look at the built pack in RPFM or AssetEditor (redesign, 9 Dec 2026)
 import armoury   # CA's parts library: weapons, shields, helmets for a look (separate AI, builder "armoury", round 10)
 import unit_colours as ucol   # faction colours: the copied unit's own kept, mask notes, list for Blender (separate AI, builder "factioncolours", round 10)
@@ -2397,6 +2398,8 @@ def norm_icon(p):
 
 
 DATA_OBJ = None
+BLENDER_JOBS = blender_jobs.Jobs(OUT)   # roadmap stage 2 (9 Dec 2026)
+PICK_LOCK = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2439,6 +2442,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.tech_tree(q['key']))
             if u.path == '/api/tech':
                 return self._send(200, DATA_OBJ.tech(q['key']))
+            if u.path == '/api/blender/status':   # roadmap stage 2: the add-on run from the editor
+                return self._send(200, BLENDER_JOBS.status())
+            if u.path == '/api/blender/weapons':
+                return self._send(200, {'weapons': blender_jobs.WEAPONS})
             if u.path == '/api/tools/state':   # New unit mode: the built pack, RPFM and AssetEditor (redesign)
                 mod = re.sub(r'[^A-Za-z0-9_\-]', '', q.get('mod', ''))
                 if not mod:
@@ -2576,6 +2583,17 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Host', '').split(':')[0] not in ('127.0.0.1', 'localhost'):
                 return self._send(403, {'error': 'local use only'})
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+            if self.path in ('/api/blender/model', '/api/blender/anims'):   # roadmap stage 2
+                try:
+                    return self._send(200, BLENDER_JOBS.start(self.path.rsplit('/', 1)[1], body))
+                except blender_jobs.JobError as exc:
+                    return self._send(200, {'error': str(exc)})
+            if self.path == '/api/pick':   # a file or folder dialog on this PC
+                with PICK_LOCK:
+                    try:
+                        return self._send(200, {'path': blender_jobs.pick(body.get('kind', 'file'), body.get('title', ''))})
+                    except Exception as exc:
+                        return self._send(200, {'error': f'No file dialog here ({exc}): paste the path instead.'})
             if self.path in ('/api/tools/rpfm', '/api/tools/assetedit'):   # New unit mode (redesign)
                 mod = re.sub(r'[^A-Za-z0-9_\-]', '', body.get('mod', ''))
                 pack = os.path.join(DATA, mod + '.pack')

@@ -111,6 +111,19 @@
   #built { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 14px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:13px; }
   #built b { font-weight:600; } #built select { max-width:340px; } #built .hint { flex-basis:100%; }
 
+  /* Blender jobs run from the editor */
+  #fromblender { margin:0 0 10px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  #fromblender .row { margin:0; }
+  #fromblender .bjlines { margin:8px 0 0; padding-left:18px; font-size:13px; } #fromblender .bjlines li { margin:2px 0; }
+  #fromblender .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--muted); border-top-color:transparent; border-radius:50%; animation:bjspin .9s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes bjspin { to { transform:rotate(360deg); } }
+  dialog#bjdlg { border:1px solid var(--line); border-radius:10px; padding:20px; width:min(620px, 94vw); color:var(--ink); }
+  dialog#bjdlg::backdrop { background:rgb(0 0 0 / .35); }
+  dialog#bjdlg h2 { font:700 20px Georgia, serif; margin:0 0 6px; }
+  dialog#bjdlg .field { display:grid; gap:4px; margin:12px 0; } dialog#bjdlg .field > label { font-weight:600; font-size:13px; }
+  dialog#bjdlg .pathrow { display:flex; gap:6px; } dialog#bjdlg .pathrow input { flex:1; }
+  dialog#bjdlg .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+
   /* the welcome page */
   .home h2.big { font:700 26px/1.2 Georgia, serif; margin:6px 0 4px; text-transform:none; letter-spacing:0; color:var(--ink); }
   .home p { color:var(--muted); max-width:70ch; margin:0 0 16px; }
@@ -265,6 +278,7 @@
   </nav>
   <div class="work">
     <div id="crumbs"></div>
+    <div id="fromblender" hidden></div>
     <div id="built" hidden></div>
     <div class="panel" id="editor"><div class="empty">Loading your game data…</div></div>
   </div>
@@ -275,6 +289,7 @@
   </aside>
 </main>
 <div class="toast" id="toast"></div>
+<dialog id="bjdlg"><form method="dialog" id="bjform"></form></dialog>
 <script>
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -4696,8 +4711,8 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
       <p>Copy one of the game's units, then make it your own: name and stats, your model or the game's parts, your animations, a unit card. The steps strip at the top of the unit's page says what's done and what's next.</p>
       <div class="cards">${HOME.slice(0, 2).map(([id, t, d, main]) => `<button data-home="${id}" class="${main ? 'main' : ''}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>
       <section><h3>What you need</h3><ol>
-        <li>For your own model: the Blender add-on's <b>Make Unit from Model</b>. Its export shows up in section 7's library list.</li>
-        <li>For your own animations: Mixamo clips and the add-on's <b>Make Animations from Folder</b>. They show up in section 10.</li>
+        <li>For your own model: a rigged model file (.fbx from Mixamo, .glb or .blend). On the unit's page, <b>Make unit from a model</b> runs the Blender add-on for you, in the background; the result shows up in section 7's library list.</li>
+        <li>For your own animations: a folder of Mixamo clips. <b>Make animations from Mixamo clips</b> on the unit's page turns them into the game's clips; they show up in section 10.</li>
         <li>After <b>Build pack</b>, the bar over the page opens the pack in RPFM, or a model or clip from it in AssetEditor, so you can look before you start the game.</li>
       </ol></section></div>`;
     return `<div class="home"><h2 class="big">What do you want to make?</h2>
@@ -4839,10 +4854,77 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
     if ($('#toAe')) $('#toAe').onclick = () => go('/api/tools/assetedit', { mod, inner: $('#aeFile').value });
   }
   new MutationObserver(() => { if (/Pack written/.test(res.textContent)) builtShow(true); }).observe(res, { childList: true });
+
+  // your own model and clips, made by the Blender add-on in a background Blender (roadmap stage 2)
+  const fb = $('#fromblender'), dlg = $('#bjdlg'), form = $('#bjform');
+  let bj = { state: 'none' }, bjPoll = null, bjSeen = '', WEAPONS = null;
+  function fbShow() {
+    const u = selType === 'unit' && cur >= 0 ? units[cur] : null;
+    if (!u || u.kind === 'change') { fb.hidden = true; return; }
+    fb.hidden = false;
+    const busy = bj.state === 'working';
+    const what = bj.kind === 'model' ? 'the model' : 'the clips';
+    let st = '';
+    if (busy) st = `<div class="hint" style="margin-top:8px"><span class="spin"></span>Blender is making ${what} from ${esc(bj.what)} (${bj.seconds || 0} s). You can carry on meanwhile.</div>`;
+    else if (bj.state === 'done' || bj.state === 'error') {
+      const next = bj.state === 'error' ? '' : bj.kind === 'model'
+        ? 'Next: section 7, <b>Own model and textures</b>: pick it from the library list.'
+        : 'Next: section 10, <b>Animations</b>: pick the clip set from the library and press <b>Use my clips</b>.';
+      st = `<div class="msg ${bj.state === 'error' ? 'bad' : bj.level === 'WARNING' ? 'warn' : 'good'}" style="margin:8px 0 0">${bj.state === 'error' ? 'Blender could not finish.' : 'Done'} (${esc(bj.what)}, ${bj.seconds} s)
+        <ul class="bjlines">${(bj.lines || []).slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}</ul>${next ? `<div style="margin-top:4px">${next}</div>` : ''}
+        ${bj.blend ? `<div class="hint">To fine-tune by hand, open ${esc(bj.blend)} in Blender.</div>` : ''}</div>`;
+    }
+    fb.innerHTML = `<div class="row"><b>Your own model and animations</b><span class="hint">made by the Blender add-on in the background, without opening Blender</span><span class="spacer"></span>
+      <button id="bjmodel" ${busy ? 'disabled' : ''}>Make unit from a model…</button><button id="bjanims" ${busy ? 'disabled' : ''}>Make animations from Mixamo clips…</button></div>${st}`;
+    $('#bjmodel').onclick = () => bjAsk('model'); $('#bjanims').onclick = () => bjAsk('anims');
+  }
+  async function bjAsk(kind) {
+    const u = units[cur] || {};
+    if (kind === 'anims' && !WEAPONS) { try { WEAPONS = (await api('/api/blender/weapons')).weapons; } catch (e) { WEAPONS = [['', 'Let the clip names decide']]; } }
+    const last = JSON.parse(localStorage.getItem('bj_' + kind) || '{}');
+    form.innerHTML = kind === 'model' ? `<h2>Make unit from a model</h2>
+      <p class="hint">A rigged model: from Mixamo, download it as FBX <b>With Skin</b>; or a .glb, or a .blend with the model in it. The add-on puts it on the game's skeleton, keeps it within CA's triangle budget, checks the look and exports it.</p>
+      <div class="field"><label for="bjpath">Model file</label><div class="pathrow"><input type="text" id="bjpath" value="${esc(last.path || '')}" placeholder="C:\\...\\my_soldier.fbx"><button type="button" id="bjbrowse">Browse…</button></div></div>
+      <div class="field"><label for="bjname">Name for the exported unit</label><input type="text" id="bjname" value="${esc(u.key || last.name || '')}"></div>
+      <div class="field"><label>If CA's parts are in the .blend, the model is</label><div class="row"><label style="width:auto"><input type="radio" name="bjmode" value="WHOLE" checked> the whole soldier</label><label style="width:auto"><input type="radio" name="bjmode" value="ARMOUR"> armour over CA's body</label></div></div>
+      <div class="btns"><button value="cancel" formnovalidate>Cancel</button><button value="go" class="primary" id="bjgo">Make unit</button></div>`
+      : `<h2>Make animations from Mixamo clips</h2>
+      <p class="hint">The folder you downloaded Mixamo clips into (unzipped, FBX). The add-on retargets each clip to the game's skeleton, finds the blows and writes the game's animation files.</p>
+      <div class="field"><label for="bjpath">Clips folder</label><div class="pathrow"><input type="text" id="bjpath" value="${esc(last.path || '')}" placeholder="C:\\...\\Sword and Shield Pack"><button type="button" id="bjbrowse">Browse…</button></div></div>
+      <div class="field"><label for="bjweapon">What does this unit fight with?</label><select id="bjweapon">${WEAPONS.map(([k, l]) => `<option value="${esc(k)}" ${k === (last.weapon || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="field"><label for="bjset">Name for the clip set (optional)</label><input type="text" id="bjset" value="${esc(last.set_name || '')}" placeholder="the folder's name"></div>
+      <div class="btns"><button value="cancel" formnovalidate>Cancel</button><button value="go" class="primary" id="bjgo">Make animations</button></div>`;
+    $('#bjbrowse').onclick = async () => {
+      const r = await api('/api/pick', { kind: kind === 'model' ? 'file' : 'folder', title: kind === 'model' ? 'Your model' : 'Your Mixamo clips folder' }).catch(e => ({ error: e.message }));
+      if (r.error) toast(r.error); else if (r.path) $('#bjpath').value = r.path; };
+    dlg.showModal();
+    dlg.onclose = async () => {
+      if (dlg.returnValue !== 'go') return;
+      const body = kind === 'model' ? { path: $('#bjpath').value, name: $('#bjname').value, mode: (form.querySelector('[name=bjmode]:checked') || {}).value }
+        : { path: $('#bjpath').value, weapon: $('#bjweapon').value, set_name: $('#bjset').value };
+      localStorage.setItem('bj_' + kind, JSON.stringify(body));
+      let r; try { r = await api('/api/blender/' + kind, body); } catch (e) { r = { error: e.message }; }
+      if (r.error) { toast(r.error); return; }
+      bj = r; fbShow(); bjWatch();
+    };
+  }
+  function bjWatch() {
+    clearInterval(bjPoll);
+    bjPoll = setInterval(async () => {
+      try { bj = await api('/api/blender/status'); } catch (e) { return; }
+      fbShow();
+      if (bj.state !== 'working') { clearInterval(bjPoll);
+        if (bj.id !== bjSeen) { bjSeen = bj.id; toast(bj.state === 'done' ? 'Blender is done: the result is in the library.' : 'Blender could not finish: see the box over the page.');
+          if (bj.state === 'done' && selType === 'unit') renderEditor(); } }
+    }, 2000);
+  }
+  api('/api/blender/status').then(r => { bj = r; bjSeen = r.id || ''; if (r.state === 'working') bjWatch(); fbShow(); }).catch(() => {});
   $('#mod').addEventListener('change', () => builtShow(true));
 
   let queued = false;
-  const update = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; openSel(); render(); builtShow(false); }); };
+  const update = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; openSel(); render(); builtShow(false); fbShowIf(); }); };
+  let fbFor = null;
+  function fbShowIf() { const u = selType === 'unit' && cur >= 0 ? units[cur] : null; if (u !== fbFor) { fbFor = u; fbShow(); } }
   // the page and the sidebar are redrawn by the editor's own code; follow them (section titles can change as you type)
   new MutationObserver(update).observe(ed, { childList: true, subtree: true });
   new MutationObserver(update).observe(side, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
