@@ -1675,6 +1675,8 @@ function wireArmoury(u, set) {
     try { const r = await api('/api/armoury/copy', { paths: c.library || [] });
       $('#armmsg').textContent = `Copied ${r.parts.length} part(s) to ${r.folder}. In Blender: CA's parts library, Import CA Part.` + (r.notes.length ? ' ' + r.notes.join('; ') : ''); }
     catch (err) { $('#armmsg').textContent = err.message; } };
+}
+
 // ---------------- variety inside a unit (added by a separate AI, builder "variety", see unit_variety.py) ----------------
 // Each slot's alternatives with how often each shows (CA writes it by repeating an alternative), "none", CA's own kept
 // beside yours, and the colour variants found in the art folder (variants\<name>). Read from the server on request.
