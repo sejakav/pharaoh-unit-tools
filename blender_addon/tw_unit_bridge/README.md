@@ -621,6 +621,30 @@ body match the body's own (median difference 0.000 on a single-layer body).
 Check 12 checks Skirt or kilt on a made-up kilt with CA's skirt bones: no weight on the side-flap bones, at most 4
 bones per vertex summing to 1, and smaller weight jumps between neighbouring vertices than without the tick.
 
+## CA's parts library: Import CA Part (added by a separate AI, builder "armoury", round 10)
+
+Use CA's own spears, swords, khopeshes, bows, shields and helmets instead of modelling them.
+
+1. In the unit editor, section 8 (*Look*), click **Change…** on a slot and open the tab **CA's parts library**: search
+   (khopesh, hittite helmet, two-handed axe…), pick a kind, click pictures to put parts in the slot (up to 6; the game
+   gives each soldier one). Only parts that fit the slot are listed. **Copy for Blender** copies the picked parts,
+   read-only, into `phar_scan/out/armoury/parts/<part>/` (model, textures, `parts.json`, picture).
+2. In Blender, box *Armour on CA's bodies*, **CA's parts library**: the copied parts as a picture grid with a search
+   and a kind filter (the folder is found through the **Unit Editor Folder** preference; or set it). **Import CA Part**
+   loads the picked one onto the Target Rig:
+   - a helmet, armour or legs: skinned to the rig as reference, like Import CA Model (or, with **Starting Mesh**, as
+     yours to change, in its slot);
+   - a weapon or shield: as reference on its prop bone (be_prop_1 right hand, be_prop_0 both hands, be_prop_2 the
+     shield arm…), parented to that bone. In the rest pose it lies where CA builds weapons (at the rig's feet, exactly
+     where Import CA Model puts it); in any clip baked with **Weapon Bones Follow Hands** it is in the hand, so you can
+     fit your soldier's hands, arms and armour around it.
+3. Nothing imported this way is exported: in game the slot of the unit's look holds CA's part itself.
+
+Checked by check 54 of the check script: the library is listed and searched, a weapon imported onto be_prop_1 lies
+exactly where Import CA Model puts it at rest and follows the bone when posed (under 0.001 mm), a helmet is skinned to
+the head as reference and as a starting mesh in Helm, a weapon is never a starting mesh, an empty library is a plain
+error; with CA_REAL_DIR, CA's khopesh (if one is there) is imported onto be_prop_1.
+
 ## Far away: a stand-in built from the parts (added by a separate AI, v0.5.9)
 
 Past 500 m the game draws each soldier as one small "stand-in" model instead of its parts. CA's (checked on

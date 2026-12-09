@@ -11,6 +11,7 @@ from . import missile_ui   # D6: bows, slings and javelins (separate AI)
 from . import chariot_body_ui   # D10 P3: your own chariot body (separate AI, builder "chariotbody")
 from . import horse_rig_ui   # round 7 (separate AI, builder "realdata"): Add Pharaoh Horse Rig
 from . import horse_anim_ui   # round 8 (separate AI, builder "horseanim"): horse clips of your own
+from . import armoury_ui   # round 10 (separate AI, builder "armoury"): CA's parts library, Import CA Part
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -1558,6 +1559,7 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
         box.label(text="Armour on CA's bodies", icon="MOD_CLOTH")
         box.operator("tw_bridge.import_ca_model", icon="IMPORT")
         box.operator("tw_bridge.import_ca_model", text="Start from CA Model", icon="DUPLICATE").editable = True   # v0.5.7
+        armoury_ui.draw(box, context)   # round 10 (separate AI, armoury): CA's parts library, Import CA Part
         row = box.row(align=True)
         row.operator("tw_bridge.weights_from_ca", icon="MOD_VERTEX_WEIGHT")
         sub = row.row(align=True)
@@ -1649,6 +1651,7 @@ CLASSES = (
     *chariot_body_ui.CLASSES,   # D10 P3 (separate AI, chariotbody)
     *horse_rig_ui.CLASSES,   # round 7 (separate AI, realdata)
     *horse_anim_ui.CLASSES,   # round 8 (separate AI, horseanim)
+    *armoury_ui.CLASSES,   # round 10 (separate AI, armoury)
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

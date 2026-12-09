@@ -148,8 +148,11 @@ def _xml(data):
     return ET.fromstring(txt.lstrip('﻿').strip())
 
 
-def read_definition(files, vmd, depth=0):
-    """[(slot name, attach point, VARIANT_MESH element)] of a definition, following nested definitions."""
+def read_definition(files, vmd, depth=0, memo=None):
+    """[(slot name, attach point, VARIANT_MESH element)] of a definition, following nested definitions. memo: a dict
+    keeping what was read (the index reads every definition once)."""
+    if memo is not None and (vmd, depth) in memo:
+        return memo[(vmd, depth)]
     if depth > 4 or not files.exists(vmd):
         return []
     try:
@@ -161,9 +164,11 @@ def read_definition(files, vmd, depth=0):
         for vm in s.findall('VARIANT_MESH'):
             m = norm(vm.get('model') or '')
             if m.endswith('.variantmeshdefinition'):
-                out += read_definition(files, m, depth + 1)
+                out += read_definition(files, m, depth + 1, memo)
             elif m:
                 out.append((s.get('name') or '', s.get('attach_point') or '', vm))
+    if memo is not None:
+        memo[(vmd, depth)] = out
     return out
 
 
@@ -184,12 +189,12 @@ def add_usage(parts, vmd, used):
         e['uses'] = e.get('uses', 0) + 1
 
 
-def add_units(parts, files, cat):
+def add_units(parts, files, cat, memo=None):
     """The foot units (unit_look.Catalogue) that wear each part, and their animation sets."""
     if cat is None:
         return
     for u in cat.units().values():
-        for _slot, _attach, vm in read_definition(files, u['vmd']):
+        for _slot, _attach, vm in read_definition(files, norm(u['vmd']), 0, memo):
             e = parts.get(norm(vm.get('model')))
             if e is None:
                 continue
@@ -205,9 +210,10 @@ def build_index(files, cat=None):
                               else [k for k in getattr(files, 'where', {})
                                     if k.startswith('variantmeshes/variantmeshdefinitions/')])
                   if p.endswith('.variantmeshdefinition'))
+    memo = {}
     for v in vmds:
-        add_usage(parts, v, read_definition(files, v))
-    add_units(parts, files, cat)
+        add_usage(parts, v, read_definition(files, v, 0, memo))
+    add_units(parts, files, cat, memo)
     return {'version': INDEX_VERSION, 'parts': parts, 'definitions': len(vmds)}
 
 
