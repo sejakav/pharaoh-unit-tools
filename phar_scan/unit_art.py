@@ -686,6 +686,7 @@ def build_parts(gdb, files, u, rows, mod, warns, log):
     kind_name = lambda p, v: 'skin4' if (p in skin and v == 4) else TEMPLATES[v][0]
     material = {(p, v): f'{base}/materials/{label[p]}_{kind_name(p, v)}.xml.material' for p, v in kinds}
     tex_paths = {p: {x: f'{base}/tex/{label[p]}_{x}.dds' for x, _ in TEXTURES} for p in used}
+    log.setdefault('art_textures', {})[key] = tex_paths   # for colour variants (separate AI, builder "variety", unit_variety.py)
     vmd = f'variantmeshes/variantmeshdefinitions/{key}.variantmeshdefinition'
     out, slots_ws = {}, {}
     for m, info, wear in infos:
@@ -781,6 +782,7 @@ def build(gdb, files, u, rows, mod, warns, log):
     kind_name = lambda p, v: 'skin4' if (p in skin and v == 4) else TEMPLATES[v][0]
     material = {(p, v): f'{base}/materials/{label[p]}_{kind_name(p, v)}.xml.material' for p, v in kinds}
     tex_paths = {p: {s: f'{base}/tex/{label[p]}_{s}.dds' for s, _ in TEXTURES} for p in used}
+    log.setdefault('art_textures', {})[key] = tex_paths   # for colour variants (separate AI, builder "variety", unit_variety.py)
     vmd = f'variantmeshes/variantmeshdefinitions/{key}.variantmeshdefinition'
     for p in (vmd, wsmodel, geometry):
         if files.exists(p):

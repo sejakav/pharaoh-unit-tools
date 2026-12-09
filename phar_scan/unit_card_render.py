@@ -132,11 +132,14 @@ def _slots(files, vmd_path, depth=0, soldier=0):
         return []
     out = []
     for slot in _xml(files.read(vmd_path)).iter('SLOT'):
-        alts = [x for x in slot.findall('VARIANT_MESH') if x.get('model')]
+        # separate AI, builder "variety": distinct alternatives in their order (CA repeats one to make it commoner, so
+        # "Another soldier" skips repeats), and CA's whole sub-looks (VARIANT_MESH_REFERENCE) count as alternatives
+        alts = list(dict.fromkeys(norm(x.get('model') or x.get('definition') or '') for x in slot
+                                  if x.tag in ('VARIANT_MESH', 'VARIANT_MESH_REFERENCE')))
+        alts = [a for a in alts if a]
         if not alts:
             continue
-        vm = alts[soldier % len(alts)]
-        model = norm(vm.get('model'))
+        model = alts[soldier % len(alts)]
         if model.endswith('.variantmeshdefinition'):
             out += _slots(files, model, depth + 1, soldier)
         else:
