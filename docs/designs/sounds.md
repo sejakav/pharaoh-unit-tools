@@ -36,7 +36,7 @@ voices on my Egyptian-looking unit") without knowing five tables and their keys.
   make own copies of those shared records (unit_creator._own_copy); nothing touches a sound field.
 
 ## 3. What I'll build (new module phar_scan/unit_sounds.py, one hook in editor.py, one section in editor.html)
-- **Sounds and voices** section (after Animations, new units only). Seven rows, each a list in plain words made
+- **Sounds and voices** section (after Animations, new units only). Eight rows, each a list in plain words made
   from CA's own units, with examples, and **Automatic** first:
   *Voice* ("Hittite soldiers, Hittite speech, e.g. Hittite Spearmen, ..."), *Selection line* ("says: spearmen"),
   *Body: footsteps and cries* ("man (Pharaoh)", "woman (Amazon)"), *Weapon swings and hits* ("spear, as CA's spear
@@ -71,3 +71,12 @@ M. Risks: the audio tables are only in data.pack (not read here: their values in
 PC run; the code reads whatever is there); the selection-line events are voice events not checked against Wwise
 banks (only CA's own values are offered, so they exist); chariot crew and the general's own personality keep CA's
 bodies (later); changed game units (kind "change") are not covered.
+
+## Build notes (same AI, after building)
+Built as designed: `phar_scan/unit_sounds.py`, the hook in `editor.py` (after the horse, clip and horse-clip builders,
+before the checks) and `GET /api/sounds`, the section in `editor.html`, `test_sounds.py` (47 checks). Measured while
+building: on 337 regular Pharaoh units whose weapon record and animation table both name a weapon, 322 agree; CA's
+usual selection line per weapon read from the real land_units is "spears" for spears, "axes" for one- and two-handed
+axes, "clubs", "swords". In the game's data.pack main_units has no `audio_voiceover_culture_override` (only the
+Assembly Kit's copy has it); the voice copy sets the fields the rows have. Left for later: the chariot crew's and the
+general's own bodies (battle_personalities.battle_entity), changed game units.

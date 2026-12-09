@@ -254,6 +254,32 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - The page now also sends a chariot crew's looks and clips (`crew`, `crew_anim`) with the unit; before, they were
   shown but never reached the build.
 
+## Unit editor: sounds and voices (added by a separate AI, builder "sounds", round 10)
+
+- A new unit's page has **Sounds and voices** (after Animations): *Voice* (battle and campaign voice lines), *Selection
+  line* (what is said when you click the unit), *Body* (footsteps, grunts, death cries), *Weapon* (swings and hits),
+  *Missile* (shooting units), *Armour*, *Shield* and *Mount armour* (units with horses). Each is a list made from CA's own
+  units, in plain words with examples ("Hittite soldiers, Hittite speech – e.g. ...", "axe sounds (...)", "man
+  (Pharaoh)"), with **Automatic** first.
+- **Automatic** keeps the copied unit's sounds, except when the unit fights with another weapon: your clips are made
+  for one (clips.json's "made for", from the add-on's "What does this unit fight with?"), its attack actions come from
+  another CA table, or its melee weapon record was changed. Then its weapon sounds become the ones most of CA's weapons
+  of that kind use, and a selection line that names a weapon ("spears!") becomes CA's usual line for the new one
+  ("axes!"); a plain line stays. The build notes say what changed and why.
+- How it is built: the voice fields (`main_units.audio_voiceover_actor_group`, `_leader`, `audio_voiceover_culture`) are
+  copied from the CA unit picked; the selection line is `land_units.selection_vo`; the rest give the unit its own copy
+  of the shared record (`battle_entities.audio_entity_type`, `melee_weapons.audio_type`, `missile_weapons.audio_type`,
+  `unit_armour_types.audio_type`, `unit_shield_types.audio_type`, `mounts.audio_armour_type`) under its key, as stats
+  edits do; a record it already owns (a stats edit, the horse builder's mount) is changed in place. Nothing of CA's
+  changes. The clips' own sound timing (.snd.meta) was already copied and fitted with your clips.
+- Warnings (never block): weapon sounds of another weapon, a selection line naming another weapon, a missile sound of
+  another missile, a woman's body with a man's voice (or the reverse). Unknown choices are refused in plain words.
+- Spec: `"sound": {"voice": "<CA unit key>", "line": ..., "body": ..., "weapon": ..., "missile": ..., "armour": ...,
+  "shield": ..., "mount": ...}` (missing = automatic). Not for changed game units. Chariot crew and the general's own
+  figure keep CA's body sounds. Files: `unit_sounds.py` (one hook in `editor.py`, `GET /api/sounds`); `py test_sounds.py`
+  (the Assembly Kit's real unit rows, stand-ins for the data.pack-only tables; with `TW_SOUND_TABLES` also the real ones).
+  Design: `docs/designs/sounds.md`. Not yet heard in game.
+
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 
 At the top of every new unit's page, six steps in the order to do them: 1 copy a game unit, 2 your own model,

@@ -238,6 +238,7 @@ function spec() {
     if (u.rmode === 'choose') o.recruit = u.recruit.map(r => ({ chain: r.chain, from: Number(r.from), faction: r.faction || '' }));
     else if (u.rmode === 'none') o.recruit = [];
     if (u.kind !== 'change' && u.chariot_body) o.chariot_body = { folder: (u.chariot_body.folder || '').trim() };   // your own chariot body (separate AI, builder "chariotbody", D10 P3)
+    if (u.kind !== 'change' && u.sound && Object.keys(u.sound).length) o.sound = Object.assign({}, u.sound);   // sounds and voices (separate AI, builder "sounds", round 10)
     return o; }),
     items: items.map(it => { const o = { clone_from: it.clone_from, key: it.key, name: it.name, description: it.description };
       if (it.icon != null) o.icon = it.icon;
@@ -446,6 +447,7 @@ async function renderEditor() {
     ${u.kind === 'change' ? '' : lookHtml(u)}
     ${u.kind === 'change' ? '' : cardHtml(u, s)}
     ${u.kind === 'change' ? '' : animHtml(u)}
+    ${u.kind === 'change' ? '' : soundsHtml(u)}
     <div class="row"><span class="spacer"></span>${u.kind === 'change'
       ? '<button id="dup" title="A new unit, copied from this game unit, with these same changes. The game unit stays changed too.">Copy as a new unit</button>'
       : '<button id="dup" title="Another unit like this one, under its own key">Duplicate</button>'}<button id="del">Remove this unit</button></div>` :
@@ -493,6 +495,7 @@ function wire(u) {
   wireCard(u);   // unit card (separate AI)
   wirePortrait(u);   // general's portrait (separate AI, builder portrait)
   wireAnim(u);   // its own animation table (separate AI)
+  wireSounds(u);   // sounds and voices (separate AI, builder "sounds", round 10)
   wireLib(u);   // A3: pick from the shared library (separate AI, builder ux)
   $('#dup').onclick = () => dupUnit(cur);
   $('#del').onclick = () => { if (!confirmRemove('unit', u, u.name)) return; units.splice(cur, 1); cur = Math.min(cur, units.length - 1); renderList(); renderEditor(); scheduleCheck(); };
@@ -997,6 +1000,41 @@ function animKindNote(u, a, x) {
   if (a.category !== 'jump attack' && roles.includes('jump attack'))
     return ' <span class="hint">(travels; use its in-place copy here)</span>';
   return '';
+}
+// ---------------- sounds and voices (added by a separate AI, builder "sounds", round 10; see unit_sounds.py) ----------------
+// Whose voice the unit has, what it says when selected, and the sounds of its body, weapons, armour, shield and mount,
+// each from a list made from CA's own units. Automatic keeps the copied unit's, following a change of weapon.
+// Spec: u.sound = {voice: <CA unit>, line, body, weapon, missile, armour, shield, mount} (missing = automatic).
+const SND = {};
+let sndLoading = false;
+async function ensureSounds(u) {
+  if (sndLoading || SND[u.clone_from]) return;
+  sndLoading = true;
+  try { SND[u.clone_from] = await api('/api/sounds?unit=' + encodeURIComponent(u.clone_from)); }
+  catch (e) { SND[u.clone_from] = { error: e.message }; }
+  finally { sndLoading = false; }
+  renderEditor();
+}
+function soundsHtml(u) {
+  const head = '<section><h3>Sounds and voices</h3>', s = srcInfo[u.clone_from], d = SND[u.clone_from], ch = u.sound || {};
+  if (!d) { setTimeout(() => ensureSounds(u), 0); return head + '<div class="hint">Reading the copied unit\'s sounds…</div></section>'; }
+  if (d.error) return head + `<div class="msg warn">${esc(d.error)}</div></section>`;
+  const rows = d.rows.map(r => `<div class="row"><label title="${esc(r.hint)}">${esc(r.label)}</label>
+    <select data-snd="${r.id}" style="flex:1" title="${esc(r.hint)}"><option value="">Automatic (${esc(s ? s.name : 'the copied unit')}'s: ${esc(r.current_label)})</option>
+    ${r.options.map(o => `<option value="${esc(o.value)}" ${ch[r.id] === o.value ? 'selected' : ''}>${esc(o.label)}${o.examples.length
+      ? ' – e.g. ' + esc(o.examples.join(', ')) : ''}</option>`).join('')}</select></div>`).join('');
+  return head + rows + `<div class="hint">Automatic keeps ${esc(s ? s.name : 'the copied unit')}'s sounds${d.kind_label ? ` (it fights with ${esc(d.kind_label)})` : ''},
+    except when your unit fights with another weapon (your clips are made for one, or its attacks come from another unit's table):
+    then its weapon swings and hits, and a line that names the weapon when you click the unit, become those of CA's units with that weapon.
+    The build notes say what changed and the checks warn when sounds and weapon don't match. A choice gives the unit its own copy
+    of the record it changes; no game unit changes. Not yet heard in game.</div></section>`;
+}
+function wireSounds(u) {
+  document.querySelectorAll('[data-snd]').forEach(sel => sel.onchange = e => {
+    u.sound = Object.assign({}, u.sound || {});
+    if (e.target.value) u.sound[sel.dataset.snd] = e.target.value; else delete u.sound[sel.dataset.snd];
+    if (!Object.keys(u.sound).length) delete u.sound;
+    scheduleCheck(); });
 }
 async function ensureAnim(u) {
   if (animLoading || ANIMU[u.clone_from]) return;

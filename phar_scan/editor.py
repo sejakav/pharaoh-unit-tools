@@ -31,6 +31,7 @@ import general_mounted as gmount, campaign_clips as cclips   # chariot/horse gen
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import unit_horse_anim as uhanim   # D10 P3 P1 your own horse clips (separate AI, builder "horseanim")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
+import unit_sounds as usnd   # sounds and voices of a new unit (separate AI, builder "sounds", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1605,6 +1606,8 @@ class Data:
                     if uhanim.wanted(u):   # the horses' own clips (separate AI, builder horseanim, unit_horse_anim.py): after the rider's table
                         for entry, frgs, own in uhanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log, anim_entries):
                             anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)
+                    usnd.apply(self.gdb, u, rows, log, warns, tables=self._anim_tables,   # sounds and voices (separate AI "sounds", round 10):
+                               name=lambda k: self.tr('land_units_onscreen_name_' + k, k))   # after the builders that change weapon or mount
                     if uanim.changes(u) or u.get('art'):   # checks before building (separate AI, unit_checks.py, A7): warnings only
                         a7 = uchecks.check(self.gdb, self.files, self._anim_tables() if uanim.changes(u) else None, u, art_files)
                         warns += a7; self.a7_by_unit[u.get('key')] = a7   # A10 (separate AI): kept per unit for its steps
@@ -2198,6 +2201,9 @@ class Data:
         return usteps.steps(u, check=body.get('check'), ui=ui, src_name=ui.get('src_name') or '',
                             anim_warns=self.a7_by_unit.get(u.get('key')))
 
+    def sounds(self, key):   # the copied unit's sounds and the choices, in plain words (separate AI "sounds", round 10)
+        return usnd.describe(self.gdb, key, lambda k: self.tr('land_units_onscreen_name_' + k, k))
+
     def chariot(self, key):   # a chariot or horseman unit's parts and crew, read-only (separate AI "chariot", D10 M0)
         d = uhorse.add_to(self.gdb, self.files, uchar.describe(self.gdb, self.files, key))   # + Horses choice (separate AI "horse", D10 P3)
         try:   # + Horse clips choice (separate AI "horseanim", D10 P3 P1); the page works without it
@@ -2351,6 +2357,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_units())
             if u.path == '/api/look/unit':
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
+            if u.path == '/api/sounds':   # sounds and voices (separate AI "sounds", round 10)
+                try:
+                    return self._send(200, DATA_OBJ.sounds(q.get('unit', '')))
+                except uc.Problem as exc:
+                    return self._send(200, {'error': plain_errors.explain(str(exc))})
             if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
                 return self._send(200, DATA_OBJ.chariot(q['key']))
             if u.path == '/api/horse/check':   # your horse's folder (separate AI "horse", D10 P3)
