@@ -31,6 +31,7 @@ import general_mounted as gmount, campaign_clips as cclips   # chariot/horse gen
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import unit_horse_anim as uhanim   # D10 P3 P1 your own horse clips (separate AI, builder "horseanim")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
+import armoury   # CA's parts library: weapons, shields, helmets for a look (separate AI, builder "armoury", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1592,6 +1593,7 @@ class Data:
                     art_files.update(ucbody.apply(self.gdb, self.files, u, rows, mod, log, warns))   # your own chariot body (separate AI "chariotbody", D10 P3)
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
+                        warns += log.pop('look_warnings', [])   # CA's parts library (separate AI, builder "armoury")
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
@@ -2079,7 +2081,40 @@ class Data:
     def _look_cat(self):
         if getattr(self, '_lookcat', None) is None:
             self._lookcat = ulook.Catalogue(self.files, self.gdb, self.tr)
+            self._lookcat.armoury = armoury.Library(self.files, self._lookcat, OUT)   # separate AI, builder "armoury"
         return self._lookcat
+
+    # ---- CA's parts library (added by a separate AI, builder "armoury", round 10; armoury.py) ----
+    def _armoury_thumbs(self):
+        if getattr(self, '_arthumbs', None) is None:
+            self._arthumbs = armoury.Thumbs(OUT, os.path.join(OUT, 'armoury', 'thumbs'), CARD_JOBS)
+        return self._arthumbs
+
+    def armoury_offer(self, q):
+        """The CA parts that fit one slot of a look (section 8, CA's parts library)."""
+        with self.lock:
+            lib = self._look_cat().armoury
+            return armoury.offer(lib, q.get('slot', ''), q.get('attach', ''), q.get('anim', ''), q.get('q', ''),
+                                 q.get('kind', ''), troy=q.get('troy') == '1', limit=int(q.get('limit') or 120))
+
+    def armoury_thumbs(self, body):
+        """Pictures of the parts the page shows: ready ones at once, the rest rendered in the background."""
+        paths = [p for p in (body.get('paths') or [])[:200] if isinstance(p, str)]
+        with self.lock:
+            lib = self._look_cat().armoury
+            paths = [p for p in paths if armoury.norm(p) in lib.index()['parts']]
+        return self._armoury_thumbs().request(self.files, lib, paths)
+
+    def armoury_copy(self, body):
+        """Copy for Blender: the picked parts' models and textures, read-only, for the add-on's Import CA Part."""
+        paths = [p for p in (body.get('paths') or []) if isinstance(p, str)]
+        if not paths:
+            raise uc.Problem("CA's parts library: pick a part first")
+        folder = (body.get('folder') or '').strip().strip('"') or os.path.join(OUT, 'armoury', 'parts')
+        with self.lock:
+            done, notes = armoury.copy_for_blender(self.files, self._look_cat().armoury, paths, folder,
+                                                   self._armoury_thumbs())
+        return {'folder': folder, 'parts': [os.path.basename(d) for d in done], 'notes': notes}
 
     def look_units(self):
         with self.lock:
@@ -2351,6 +2386,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.look_units())
             if u.path == '/api/look/unit':
                 return self._send(200, DATA_OBJ.look_unit(q['key']))
+            if u.path == '/api/armoury/offer':   # CA's parts library (separate AI, builder "armoury")
+                return self._send(200, DATA_OBJ.armoury_offer(q))
+            if u.path == '/api/armoury/thumb':
+                try:
+                    return self._send(200, DATA_OBJ._armoury_thumbs().image(q.get('id', '')), 'image/png')
+                except uc.Problem:
+                    return self._send(404, b'', 'image/png')
             if u.path == '/api/chariot':   # chariot and crew read-out (separate AI "chariot", D10 M0)
                 return self._send(200, DATA_OBJ.chariot(q['key']))
             if u.path == '/api/horse/check':   # your horse's folder (separate AI "horse", D10 P3)
@@ -2493,6 +2535,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.chariot_body_copy(body))
             if self.path == '/api/look/parts':   # Copy parts for Blender (separate AI)
                 return self._send(200, DATA_OBJ.look_parts(body))
+            if self.path == '/api/armoury/thumbs':   # CA's parts library (separate AI, builder "armoury")
+                return self._send(200, DATA_OBJ.armoury_thumbs(body))
+            if self.path == '/api/armoury/copy':
+                return self._send(200, DATA_OBJ.armoury_copy(body))
             if self.path == '/api/portrait/render':   # general portraits (separate AI, builder portrait)
                 return self._send(200, DATA_OBJ.portrait_render(body))
             if self.path == '/api/card/render':   # unit cards (separate AI)
