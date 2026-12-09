@@ -279,6 +279,24 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   figure keep CA's body sounds. Files: `unit_sounds.py` (one hook in `editor.py`, `GET /api/sounds`); `py test_sounds.py`
   (the Assembly Kit's real unit rows, stand-ins for the data.pack-only tables; with `TW_SOUND_TABLES` also the real ones).
   Design: `docs/designs/sounds.md`. Not yet heard in game.
+## Unit editor: stats with a comparison (added by a separate AI, builder "stats", round 10)
+
+- In section 3 (Stats) each stat now also says **similar a-b**: the range among similar CA units (same class, same
+  weapon kind, tier within one; widened to the class, then the category, when fewer than 4), in the warning colour
+  with *very high* / *very low* when far outside it. Under the stats a few lines say who those units are, the hit
+  points per man, what **CA's own prices** say the stats are worth against the custom battle cost, and the campaign
+  costs (all resources together) against similar units and against that worth. Refreshed as you type.
+- *Worth by CA's prices*: a fit of CA's custom battle cost on the stats (men, attack, defence, charge, morale, hit
+  points, speed, armour, shield, weapon and projectile damage, range, reload, ammo, accuracy) over the CA units of the
+  same class, each stat's price kept the right way round, then scaled so the copied unit is worth exactly its cost.
+  On CA's own melee infantry it guesses a left-out unit's cost within about 6% (half of them).
+- Plain warnings, only for what you changed, in section 3 and in the check list (never blocking a build): a cost far
+  below or above the worth, naming CA units ("Cheap for its stats: costs 320, less than Levy Fighters (330), but by
+  CA's own prices its stats are worth about 1,570, more than Royal Khopesh Guards (1,400)"), stats far outside similar
+  units (one line), and campaign costs far from what CA would ask for those stats.
+- Files: `unit_stats.py` (`compare`, `warnings`), `POST /api/stats/compare`; `py test_stats.py` (the Assembly Kit's
+  real unit tables; weapon, armour and cost rows are stand-ins until `TW_STATS_DB` points at the game's own db
+  tables). Design: `docs/designs/stats.md`. Abilities and traits are not priced.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 
