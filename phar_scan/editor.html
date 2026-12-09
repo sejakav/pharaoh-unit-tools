@@ -4,63 +4,152 @@
 <meta charset="utf-8">
 <title>Pharaoh Mod Editor</title>
 <style>
-  :root { --bg:#f6f3ec; --panel:#fff; --ink:#22201c; --muted:#6f6a60; --line:#e2dccf; --accent:#8a5a14;
-          --accent-soft:#f3e7d1; --bad:#b3261e; --bad-soft:#fbe9e7; --good:#2e6b34; --good-soft:#e6f2e6; --warn:#8a6d00; }
+  /* Look shared with Map Workshop: white page, warm panels, Georgia headings, deep red for the main action.
+     Old variable names are kept because the page's code uses them in inline styles. */
+  :root { color-scheme:light;
+          --bg:#ffffff; --panel:#f6f2ec; --card:#ffffff; --ink:#1b1714; --muted:#625a52; --line:#e2dbd2;
+          --brand:#a3262a; --brand-soft:#f7e3e1;
+          --accent:#8a5a14; --accent-soft:#f6ead3;
+          --bad:#a3262a; --bad-soft:#f7e3e1; --good:#2d6a3e; --good-soft:#e5f1e7; --warn:#8a5d00; --warn-soft:#fbf0d4;
+          --head-h:58px; }
+  [hidden] { display:none !important; }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
-  header { display:flex; gap:12px; align-items:center; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
-  header h1 { font-size:16px; margin:0 12px 0 0; letter-spacing:.02em; }
-  header label { color:var(--muted); font-size:12px; }
-  input, select, button { font:inherit; }
-  input[type=text], input[type=number], select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
-  input:focus, select:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
-  button { padding:7px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; }
-  button:hover { border-color:var(--accent); }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
-  button.primary:disabled, button:disabled { opacity:.5; cursor:default; }
-  button:disabled:hover { border-color:var(--line); }
-  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#2b2620; color:#f2ead8; padding:8px 14px; border-radius:8px;
-           font-size:13px; box-shadow:0 4px 14px rgba(0,0,0,.25); z-index:20; max-width:640px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  body { margin:0; font:14px/1.5 "Segoe UI", Inter, system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  input, select, button, textarea { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+
+  /* ---------- top bar ---------- */
+  header { position:sticky; top:0; z-index:10; display:flex; gap:10px; align-items:center; flex-wrap:wrap; min-height:var(--head-h);
+           padding:9px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font:700 19px/1.1 Georgia, serif; margin:0 10px 0 0; white-space:nowrap; }
+  header .grp { display:flex; gap:6px; align-items:center; }
+  header .sep { width:1px; align-self:stretch; background:var(--line); margin:2px 4px; }
+  header label.modname { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; font-weight:600; }
+  header #mod { font-weight:600; }
+  #pill { display:flex; align-items:center; gap:7px; font-weight:600; font-size:13px; padding:6px 10px; border-radius:999px;
+          border:1px solid var(--line); background:var(--bg); color:var(--muted); cursor:pointer; min-height:34px; }
+  #pill .dot { width:9px; height:9px; border-radius:50%; background:currentColor; }
+  #pill.good { color:var(--good); } #pill.warn { color:var(--warn); } #pill.bad { color:var(--bad); }
+  #pill.busy .dot { animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  @media (prefers-reduced-motion: reduce) { #pill.busy .dot { animation:none; } }
+
+  /* ---------- controls ---------- */
+  input[type=text], input[type=number], input[type=search], select { padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); min-height:34px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
+  button { padding:6px 12px; border:1px solid var(--line); border-radius:7px; background:var(--bg); cursor:pointer; min-height:34px; }
+  button:hover { border-color:var(--ink); }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  button.primary:hover { filter:brightness(1.08); border-color:var(--brand); }
+  button.primary:disabled, button:disabled { opacity:.45; cursor:default; }
+  button:disabled:hover { border-color:var(--line); filter:none; }
+  header button { font-weight:600; }
+  textarea { padding:6px 9px; border:1px solid var(--line); border-radius:6px; width:100%; resize:vertical; background:var(--bg); }
+  input[type=checkbox], input[type=radio] { accent-color:var(--brand); }
+
+  .toast { position:fixed; right:18px; bottom:18px; background:var(--ink); color:var(--bg); padding:10px 14px; border-radius:8px;
+           font-size:13px; box-shadow:0 4px 14px rgba(0,0,0,.25); z-index:30; max-width:460px; opacity:0; transition:opacity .2s; pointer-events:none; }
   .toast.on { opacity:1; }
   .effgood { color:var(--good); font-size:12px; } .effbad { color:var(--bad); font-size:12px; }
   .spacer { flex:1; }
-  main { display:grid; grid-template-columns:240px 1fr 340px; gap:16px; padding:16px 20px; align-items:start; }
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
-  .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
-  .unitlist button { display:block; width:100%; text-align:left; margin-bottom:6px; }
-  .unitlist button.sel { border-color:var(--accent); background:var(--accent-soft); }
-  .unitlist .k { color:var(--muted); font-size:12px; }
-  section { margin-bottom:18px; }
-  section h3 { font-size:14px; margin:0 0 8px; }
+
+  /* ---------- three columns: what's in the mod | the page | checks ---------- */
+  main { display:grid; grid-template-columns:264px minmax(0,1fr) 340px; gap:18px; padding:16px 18px 60px; align-items:start; }
+  .side, .checkpanel { position:sticky; top:calc(var(--head-h) + 16px); max-height:calc(100vh - var(--head-h) - 32px); overflow:auto; }
+  @media (max-width:1240px) { main { grid-template-columns:240px minmax(0,1fr); } .checkpanel { grid-column:2; position:static; max-height:none; } }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } .side, .checkpanel { position:static; max-height:none; grid-column:auto; } }
+  .panel { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .panel h2 { font-size:12px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 10px; }
+
+  /* sidebar */
+  .side { background:var(--panel); padding:10px; }
+  .side .find { width:100%; margin-bottom:8px; }
+  .side details.area { border-bottom:1px solid var(--line); padding:4px 0 8px; }
+  .side details.area:last-child { border-bottom:0; }
+  .side details.area > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:6px; padding:6px 4px;
+       font:700 15px/1.2 Georgia, serif; }
+  .side details.area > summary::-webkit-details-marker { display:none; }
+  .side details.area > summary::before { content:'▸'; font:12px system-ui; color:var(--muted); width:10px; transition:transform .15s; }
+  .side details.area[open] > summary::before { transform:rotate(90deg); }
+  .side .cnt { margin-left:auto; font:600 11px/1 "Segoe UI", system-ui, sans-serif; color:var(--muted); background:var(--bg);
+       border:1px solid var(--line); border-radius:999px; padding:3px 7px; }
+  .side .cnt.zero { visibility:hidden; }
+  .side .cat { margin:6px 0 10px 4px; }
+  .side .cat h2 { display:flex; align-items:center; gap:6px; margin:0 0 4px; font-size:11px; }
+  .unitlist button { display:block; width:100%; text-align:left; margin-bottom:4px; background:var(--bg); padding:6px 10px; min-height:0; }
+  .unitlist button.sel { border-color:var(--brand); background:var(--bg); box-shadow:inset 3px 0 0 var(--brand); font-weight:600; }
+  .unitlist .k { color:var(--muted); font-size:11.5px; font-weight:400; overflow-wrap:anywhere; }
+  .side .adds { display:flex; flex-wrap:wrap; gap:4px; margin-top:2px; }
+  .side .adds button { width:auto; display:inline-block; margin:0; padding:3px 9px; font-size:12.5px; background:transparent; border-style:dashed; color:var(--muted); }
+  .side .adds button:hover { color:var(--ink); border-color:var(--ink); border-style:solid; }
+  .side .adds button.sel { border-style:solid; color:var(--ink); box-shadow:inset 3px 0 0 var(--brand); background:var(--bg); }
+  .side .list > .hint { font-size:12px; padding:0 2px 4px; }
+  .side .nomatch { display:none; }
+
+  /* the page */
+  #crumbs { position:sticky; top:var(--head-h); z-index:5; background:var(--bg); padding:8px 0 8px; margin-bottom:4px; border-bottom:1px solid var(--line); }
+  #crumbs .where { font-size:12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+  #crumbs .title { font:700 22px/1.2 Georgia, serif; margin:2px 0 0; overflow-wrap:anywhere; }
+  #crumbs .jump { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  #crumbs .jump a { font-size:12.5px; text-decoration:none; color:var(--ink); padding:3px 9px; border:1px solid var(--line); border-radius:999px; background:var(--panel); white-space:nowrap; }
+  #crumbs .jump a:hover { border-color:var(--ink); }
+  #crumbs .jump a.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  #crumbs:empty { display:none; }
+  #editor { border:0; padding:0; background:none; }
+  #editor > section, #editor > #usteps, #editor > div > section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  #editor section { margin-bottom:14px; scroll-margin-top:calc(var(--head-h) + 120px); }
+  #editor section section { border:0; padding:0; margin-bottom:10px; }
+  section h3 { font:700 16px/1.25 Georgia, serif; margin:0 0 10px; }
+
+  /* the welcome page */
+  .home h2.big { font:700 26px/1.2 Georgia, serif; margin:6px 0 4px; text-transform:none; letter-spacing:0; color:var(--ink); }
+  .home p { color:var(--muted); max-width:70ch; margin:0 0 16px; }
+  .home .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; margin-bottom:22px; }
+  .home .cards button { text-align:left; padding:14px; border-radius:8px; background:var(--bg); min-height:92px; display:flex; flex-direction:column; gap:4px; }
+  .home .cards button b { font:700 15px Georgia, serif; }
+  .home .cards button span { color:var(--muted); font-size:12.5px; }
+  .home .cards button.main { border-color:var(--brand); box-shadow:inset 0 3px 0 var(--brand); }
+  .home ol { margin:0; padding-left:20px; color:var(--ink); } .home ol li { margin:4px 0; }
+
+  /* checks */
+  .checkpanel h2 { display:flex; align-items:center; gap:8px; }
+  #chksum { font-size:13px; font-weight:600; margin:-4px 0 10px; color:var(--muted); }
+  #chksum.good { color:var(--good); } #chksum.warn { color:var(--warn); } #chksum.bad { color:var(--bad); }
+  .msg { padding:8px 10px 8px 30px; border-radius:6px; margin-bottom:6px; position:relative; overflow-wrap:anywhere; }
+  .msg::before { position:absolute; left:10px; top:8px; font-weight:700; }
+  .msg.bad { background:var(--bad-soft); color:var(--bad); } .msg.bad::before { content:'✕'; }
+  .msg.warn { background:var(--warn-soft); color:var(--warn); } .msg.warn::before { content:'!'; left:13px; }
+  .msg.good { background:var(--good-soft); color:var(--good); } .msg.good::before { content:'✓'; }
+  details.warns { margin:6px 0 10px; }
+  details.warns > summary { cursor:pointer; font-weight:600; color:var(--warn); padding:6px 0; }
+  details.warns[open] > summary { margin-bottom:6px; }
+  .plan { font-size:13px; color:var(--muted); }
+  .plan li { margin:2px 0; }
+  code { font:12.5px/1.45 Consolas, ui-monospace, monospace; overflow-wrap:anywhere; }
+
+  /* parts used inside the pages (unchanged names) */
   .row { display:flex; gap:10px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
-  .row > label { width:120px; color:var(--muted); }
-  .picker { border:1px solid var(--line); border-radius:8px; max-height:220px; overflow:auto; }
-  .picker div { padding:6px 10px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
-  .picker div:hover { background:var(--accent-soft); }
-  .picker div.sel { background:var(--accent-soft); font-weight:600; }
+  .row > label { width:130px; color:var(--muted); font-weight:600; font-size:13px; }
+  .picker { border:1px solid var(--line); border-radius:8px; max-height:240px; overflow:auto; }
+  .picker div { padding:6px 10px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #f1ece4; }
+  .picker div:hover { background:var(--panel); }
+  .picker div.sel { background:var(--accent-soft); font-weight:600; box-shadow:inset 3px 0 0 var(--accent); }
   .picker .meta { color:var(--muted); font-size:12px; white-space:nowrap; }
-  .stats { display:grid; grid-template-columns:1fr 70px 90px; gap:6px 10px; align-items:center; }
-  .stats .h { color:var(--muted); font-size:12px; }
-  .stats .orig { color:var(--muted); text-align:right; }
+  .stats { display:grid; grid-template-columns:1fr 70px 100px; gap:6px 10px; align-items:center; }
+  .stats .h { color:var(--muted); font-size:12px; font-weight:600; }
+  .stats .orig { color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
   .stats input.changed { border-color:var(--accent); background:var(--accent-soft); }
-  .checks { columns:2; column-gap:16px; max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .checks { columns:2; column-gap:16px; max-height:240px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:8px; }
   .checks label { display:block; break-inside:avoid; padding:2px 0; }
   .camp { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; }
   .camp .why { color:var(--muted); font-size:12px; }
-  .msg { padding:8px 10px; border-radius:6px; margin-bottom:6px; }
-  .msg.bad { background:var(--bad-soft); color:var(--bad); }
-  .msg.warn { background:#fff7d6; color:var(--warn); }
-  .msg.good { background:var(--good-soft); color:var(--good); }
-  .plan { font-size:13px; color:var(--muted); }
-  .plan li { margin:2px 0; }
-  .hint { color:var(--muted); font-size:12px; }
-  .empty { color:var(--muted); text-align:center; padding:40px 0; }
-  h4.grp { font-size:13px; margin:14px 0 6px; color:var(--accent); }
-  .stats { grid-template-columns:1fr 70px 100px; }
+  .hint { color:var(--muted); font-size:12.5px; }
+  .empty { color:var(--muted); text-align:center; padding:48px 0; }
+  h4.grp { font:700 14px Georgia, serif; margin:14px 0 6px; color:var(--accent); }
   .lst { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
   .chips { margin:6px 0; display:flex; flex-wrap:wrap; gap:6px; }
   .chip { background:var(--accent-soft); border-radius:12px; padding:2px 4px 2px 10px; font-size:13px; }
-  .chip button { border:0; background:none; padding:0 4px; cursor:pointer; }
+  .chip button { border:0; background:none; padding:0 4px; cursor:pointer; min-height:0; }
   .lst select { max-width:100%; }
   .tree { overflow:auto; border:1px solid var(--line); border-radius:8px; background:#2b2620; }
   .tree svg text { font:9px system-ui, sans-serif; fill:#e9e2d4; pointer-events:none; }
@@ -75,7 +164,6 @@
   .tree .free:hover { stroke:#e0b35a; fill:rgba(224,179,90,.15); }
   .tree line { stroke:#8a7d68; stroke-width:1.5; }
   .tree line.mine { stroke:#7fc4ff; stroke-width:2; }
-  textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; width:100%; resize:vertical; }
   .tipprev { background:#1f1b16; color:#efe6d3; border-radius:8px; padding:16px 20px; max-width:560px; white-space:pre-wrap; }
   .tipprev .t { font-size:17px; color:#e0b35a; margin-bottom:8px; font-family:Georgia, serif; }
   .ftfield { margin-bottom:14px; }
@@ -83,7 +171,7 @@
   .ftfield.changed textarea { border-color:var(--accent); background:var(--accent-soft); }
   .flags { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:6px; max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:6px; }
   .flags div { text-align:center; font-size:11px; color:var(--muted); cursor:pointer; border:2px solid transparent; border-radius:6px; padding:4px 2px; }
-  .flags div:hover { background:var(--accent-soft); }
+  .flags div:hover { background:var(--panel); }
   .flags div.sel { border-color:var(--accent); background:var(--accent-soft); color:var(--ink); }
   .flags img { width:48px; height:48px; display:block; margin:0 auto 2px; }
   .colgrp { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
@@ -94,7 +182,7 @@
   .mapwrap canvas.top { position:absolute; left:0; top:0; cursor:crosshair; }
   .maptip { position:absolute; pointer-events:none; background:rgba(20,18,15,.88); color:#f2ead8; font-size:12px; padding:3px 7px; border-radius:4px; white-space:nowrap; display:none; }
   .tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
-  .tools .on { border-color:var(--accent); background:var(--accent-soft); }
+  .tools .on { border-color:var(--brand); background:var(--brand-soft); }
   .steps li { margin-bottom:6px; }
   .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:6px 0; }
 </style>
@@ -102,74 +190,77 @@
 <body>
 <header>
   <h1>Pharaoh Mod Editor</h1>
-  <label>Mod name <input type="text" id="mod" value="my_units" size="18"></label>
-  <select id="openSel"><option value="">Open saved mod…</option></select>
-  <button id="save">Save</button>
-  <button id="undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
-  <button id="redo" disabled title="Redo (Ctrl+Y)">Redo</button>
+  <div class="grp">
+    <label class="modname">Mod <input type="text" id="mod" value="my_units" size="16" title="The pack's name: Build pack writes &lt;name&gt;.pack"></label>
+    <select id="openSel" title="Open a mod you saved before"><option value="">Open saved mod…</option></select>
+    <button id="save" title="Save this mod so you can open it again (Ctrl+S)">Save</button>
+  </div>
+  <span class="sep"></span>
+  <div class="grp">
+    <button id="undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
+    <button id="redo" disabled title="Redo (Ctrl+Y)">Redo</button>
+  </div>
   <span class="spacer"></span>
-  <button id="check">Check</button>
-  <button id="build" class="primary">Build pack</button>
+  <button id="pill" type="button" title="Show the checks"><span class="dot"></span><span id="pilltext">Not checked yet</span></button>
+  <button id="check" title="Check the whole mod now (it is also checked as you change it)">Check</button>
   <button id="testbattle" title="Build the pack, start the game with only this mod loaded, and afterwards read what the game wrote (separate AI, builder testbattle)">Test in a battle</button>
+  <button id="build" class="primary" title="Write the mod's .pack into the game's data folder">Build pack</button>
 </header>
 <main>
-  <div class="panel unitlist">
-    <h2>Units in this mod</h2>
-    <div id="units"></div>
-    <button id="add">+ Add unit</button>
-    <button id="chgunit" style="margin-top:6px">+ Change a game unit</button>
-    <h2 style="margin-top:18px">Campaign start</h2>
-    <div id="camplist"></div>
-    <button id="diplobtn" style="margin-top:6px">Diplomacy and AI</button>
-    <h2 style="margin-top:18px">Factions in this mod</h2>
-    <div id="facs"></div>
-    <button id="addfac">+ New faction</button>
-    <h2 style="margin-top:18px">Buildings in this mod</h2>
-    <div id="blds"></div>
-    <button id="addbld">+ New building</button>
-    <button id="chgbld" style="margin-top:6px">+ Change a game building</button>
-    <h2 style="margin-top:18px">General types in this mod</h2>
-    <div id="gens"></div>
-    <button id="addgen">+ New general type</button>
-    <h2 style="margin-top:18px">Local areas in this mod</h2>
-    <div id="areas"></div>
-    <button id="addarea">+ New local area</button>
-    <h2 style="margin-top:18px">Recruitment</h2>
-    <button id="overbtn">What can a faction recruit?</button>
-    <h2 style="margin-top:18px">Deities</h2>
-    <div id="deis"></div>
-    <button id="adddei">+ Change a deity</button>
-    <button id="deirules" style="margin-top:6px">Deity rules</button>
-    <h2 style="margin-top:18px">Ancient legacies</h2>
-    <div id="legs"></div>
-    <button id="addleg">+ Change a legacy</button>
-    <h2 style="margin-top:18px">Court</h2>
-    <div id="courts"></div>
-    <button id="addcourt">+ Change the court</button>
-    <h2 style="margin-top:18px">Missions, dilemmas and incidents</h2>
-    <div id="evs"></div>
-    <button id="addev">+ New event</button>
-    <h2 style="margin-top:18px">Items in this mod</h2>
-    <div id="items"></div>
-    <button id="additem">+ Add item</button>
-    <h2 style="margin-top:18px">Effect bundles in this mod</h2>
-    <div id="bnds"></div>
-    <button id="addbnd">+ New effect bundle</button>
-    <h2 style="margin-top:18px">Technologies in this mod</h2>
-    <div id="techs"></div>
-    <button id="addtech">+ New technology</button>
-    <button id="chgtech" style="margin-top:6px">+ Change a game technology</button>
-    <h2 style="margin-top:18px">Loading screens</h2>
-    <div id="loads"></div>
-    <button id="addtip">+ New tip</button>
-    <button id="chgtip" style="margin-top:6px">+ Change a game tip</button>
-    <button id="addftext" style="margin-top:6px">+ Faction start texts</button>
+  <nav class="panel side unitlist" aria-label="What's in this mod">
+    <input type="search" class="find" id="find" placeholder="Find in this mod…" aria-label="Find in this mod">
+
+    <details class="area" open><summary>Units <span class="cnt"></span></summary>
+      <div class="cat"><h2>Units in this mod</h2><div class="list" id="units"></div>
+        <div class="adds"><button id="add" title="Copy one of the game's units and make it your own">+ New unit</button><button id="chgunit" title="Change one of the game's own units">+ Change a game unit</button></div></div>
+      <div class="cat"><h2>General types in this mod</h2><div class="list" id="gens"></div>
+        <div class="adds"><button id="addgen">+ New general type</button></div></div>
+      <div class="cat"><h2>Recruitment</h2>
+        <div class="adds"><button id="overbtn">What can a faction recruit?</button></div></div>
+    </details>
+
+    <details class="area" open><summary>Factions and map <span class="cnt"></span></summary>
+      <div class="cat"><h2>Factions in this mod</h2><div class="list" id="facs"></div>
+        <div class="adds"><button id="addfac">+ New faction</button></div></div>
+      <div class="cat"><h2>Campaign start</h2><div class="list" id="camplist"></div>
+        <div class="adds"><button id="diplobtn">Diplomacy and AI</button></div></div>
+      <div class="cat"><h2>Local areas in this mod</h2><div class="list" id="areas"></div>
+        <div class="adds"><button id="addarea">+ New local area</button></div></div>
+      <div class="cat"><h2>Buildings in this mod</h2><div class="list" id="blds"></div>
+        <div class="adds"><button id="addbld">+ New building</button><button id="chgbld">+ Change a game building</button></div></div>
+    </details>
+
+    <details class="area"><summary>Gods and court <span class="cnt"></span></summary>
+      <div class="cat"><h2>Deities</h2><div class="list" id="deis"></div>
+        <div class="adds"><button id="adddei">+ Change a deity</button><button id="deirules">Deity rules</button></div></div>
+      <div class="cat"><h2>Ancient legacies</h2><div class="list" id="legs"></div>
+        <div class="adds"><button id="addleg">+ Change a legacy</button></div></div>
+      <div class="cat"><h2>Court</h2><div class="list" id="courts"></div>
+        <div class="adds"><button id="addcourt">+ Change the court</button></div></div>
+    </details>
+
+    <details class="area"><summary>Campaign content <span class="cnt"></span></summary>
+      <div class="cat"><h2>Missions, dilemmas and incidents</h2><div class="list" id="evs"></div>
+        <div class="adds"><button id="addev">+ New event</button></div></div>
+      <div class="cat"><h2>Items in this mod</h2><div class="list" id="items"></div>
+        <div class="adds"><button id="additem">+ Add item</button></div></div>
+      <div class="cat"><h2>Effect bundles in this mod</h2><div class="list" id="bnds"></div>
+        <div class="adds"><button id="addbnd">+ New effect bundle</button></div></div>
+      <div class="cat"><h2>Technologies in this mod</h2><div class="list" id="techs"></div>
+        <div class="adds"><button id="addtech">+ New technology</button><button id="chgtech">+ Change a game technology</button></div></div>
+      <div class="cat"><h2>Loading screens</h2><div class="list" id="loads"></div>
+        <div class="adds"><button id="addtip">+ New tip</button><button id="chgtip">+ Change a game tip</button><button id="addftext">+ Faction start texts</button></div></div>
+    </details>
+  </nav>
+  <div class="work">
+    <div id="crumbs"></div>
+    <div class="panel" id="editor"><div class="empty">Loading your game data…</div></div>
   </div>
-  <div class="panel" id="editor"><div class="empty">Loading your game data…</div></div>
-  <div class="panel">
+  <aside class="panel checkpanel" id="checkpanel">
     <h2>Checks</h2>
+    <div id="chksum"></div>
     <div id="results"><div class="hint">Changes are checked automatically.</div></div>
-  </div>
+  </aside>
 </main>
 <div class="toast" id="toast"></div>
 <script>
@@ -4563,6 +4654,141 @@ async function refreshOpen() { const i = await api('/api/init'); INIT.specs = i.
   $('#openSel').innerHTML = '<option value="">Open saved mod…</option>' + INIT.specs.map(s => `<option>${esc(s)}</option>`).join('');
   renderList(); renderEditor();
   hist.last = histParts();
+})();
+</script>
+<script>
+// ---------------- page frame (redesign, 9 Dec 2026) ----------------
+// Only reads what the editor above already shows: the sidebar's lists, the page's sections and the checks. It changes no
+// spec, check or build; it adds the welcome page, the title and section links over the page, the counts in the sidebar,
+// the find box, the checks summary in the top bar, and Ctrl+S for Save.
+(function frame() {
+  const side = document.querySelector('.side'), ed = $('#editor'), crumbs = $('#crumbs'), res = $('#results');
+
+  // the welcome page, in place of "Add a unit to start."
+  const HOME = [
+    ['add', 'New unit', 'Copy one of the game\'s units, then give it your name, stats, model and animations.', true],
+    ['chgunit', 'Change a game unit', 'Change the stats, cost or recruitment of a unit already in the game.'],
+    ['addfac', 'New faction', 'A faction with its own flag, colours and army.'],
+    ['campbtn', 'Campaign map', 'Who owns which region, armies, new regions and provinces.'],
+    ['addbld', 'New building', 'Copy a building chain and change what it recruits or gives.'],
+    ['addev', 'Mission, dilemma or incident', 'Campaign events with their text, picture and rewards.'],
+    ['additem', 'New item', 'An item with its own effects, and who can hold it.'],
+    ['addtech', 'New technology', 'Placed in a technology tree, with its own effects.'],
+  ];
+  function homeHtml() {
+    const saved = INIT && INIT.specs && INIT.specs.length;
+    return `<div class="home"><h2 class="big">What do you want to make?</h2>
+      <p>Pick a starting point. Everything you add shows on the left; the checks on the right run by themselves as you work.${saved ? ' To carry on with a mod you saved, use <b>Open saved mod</b> at the top.' : ''}</p>
+      <div class="cards">${HOME.map(([id, t, d, main]) => `<button data-home="${id}" class="${main ? 'main' : ''}"><b>${esc(t)}</b><span>${esc(d)}</span></button>`).join('')}</div>
+      <section><h3>How it works</h3><ol>
+        <li>Add something on the left, or pick one of the cards above.</li>
+        <li>Fill in its numbered sections from the top. The links under the title jump between them.</li>
+        <li>When the checks on the right say <b>Ready to build</b>, press <b>Build pack</b>, then tick the mod in the game's launcher. <b>Test in a battle</b> builds and starts the game with only this mod.</li>
+        <li><b>Save</b> (Ctrl+S) keeps the mod so you can open it again. Undo and Redo work for every change.</li>
+      </ol></section></div>`;
+  }
+  function wireHome() {
+    ed.querySelectorAll('[data-home]').forEach(b => b.onclick = () => { const t = document.getElementById(b.dataset.home); if (t) t.click(); });
+  }
+
+  // the title over the page, and links to its sections
+  let lastCrumbs = '';
+  function sectionsOf() {
+    return [...ed.querySelectorAll(':scope > section, :scope > div > section, :scope > #usteps')].filter(s => s.querySelector('h3'));
+  }
+  function render() {
+    const empty = ed.querySelector(':scope > .empty');
+    if (empty && /^Add a unit to start/.test(empty.textContent.trim())) { ed.innerHTML = homeHtml(); wireHome(); }
+    if (ed.querySelector(':scope > .home') || ed.querySelector(':scope > .empty')) { crumbs.innerHTML = ''; lastCrumbs = ''; counts(); return; }
+    const sel = side.querySelector('.list button.sel, .adds button.sel');
+    let where = '', title = '';
+    if (sel) {
+      const cat = sel.closest('.cat'); where = cat ? cat.querySelector('h2').textContent.replace(/ in this mod$/, '') : '';
+      const k = sel.querySelector('.k'); title = (k ? sel.textContent.slice(0, sel.textContent.length - k.textContent.length) : sel.textContent).trim();
+    }
+    const secs = sectionsOf();
+    secs.forEach((s, i) => { if (!s.id) s.id = 'sec' + i; });
+    const jump = secs.length > 2 ? secs.map(s => { const h = s.querySelector('h3').textContent.trim();
+      return `<a href="#${s.id}" data-jump="${s.id}">${esc(h.length > 34 ? h.slice(0, 32) + '…' : h)}</a>`; }).join('') : '';
+    const html = (where || title) ? `<div class="where">${esc(where)}</div><div class="title">${esc(title || where)}</div>${jump ? `<div class="jump">${jump}</div>` : ''}` : '';
+    if (html === lastCrumbs) { spy(); counts(); return; }   // unchanged: keep the links in place, so a click on one isn't lost
+    lastCrumbs = html; crumbs.innerHTML = html;
+    crumbs.querySelectorAll('[data-jump]').forEach(a => a.onclick = e => { e.preventDefault();
+      const s = document.getElementById(a.dataset.jump); if (s) s.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    spy(); counts();
+  }
+  function spy() {
+    const links = crumbs.querySelectorAll('[data-jump]'); if (!links.length) return;
+    const top = crumbs.getBoundingClientRect().bottom + 8;
+    let on = null;
+    for (const a of links) { const s = document.getElementById(a.dataset.jump); if (s && s.getBoundingClientRect().top <= top + 40) on = a; }
+    links.forEach(a => a.classList.toggle('on', a === (on || links[0])));
+  }
+  window.addEventListener('scroll', () => requestAnimationFrame(spy), { passive: true });
+
+  // counts in the sidebar, and the find box
+  function counts() {
+    side.querySelectorAll('details.area').forEach(d => {
+      let n = 0;
+      d.querySelectorAll('.list').forEach(l => {
+        if (l.id === 'camplist') { const b = l.querySelector('button'); if (b && !/^Edit the campaign map/.test(b.textContent.trim())) n++; }
+        else n += l.querySelectorAll('button').length;
+      });
+      const c = d.querySelector('summary .cnt'); c.textContent = n; c.classList.toggle('zero', !n);
+    });
+    filter();
+  }
+  const find = $('#find');
+  function filter() {
+    const q = find.value.trim().toLowerCase();
+    side.querySelectorAll('.list button').forEach(b => b.classList.toggle('nomatch', !!q && !b.textContent.toLowerCase().includes(q)));
+    if (q) side.querySelectorAll('details.area').forEach(d => { if ([...d.querySelectorAll('.list button')].some(b => !b.classList.contains('nomatch'))) d.open = true; });
+  }
+  find.addEventListener('input', filter);
+  // keep the group of the open page unfolded
+  function openSel() { const s = side.querySelector('.list button.sel, .adds button.sel'); if (s) s.closest('details').open = true; }
+
+  // the checks: a summary over them and in the top bar
+  const pill = $('#pill'), pillText = $('#pilltext'), sum = $('#chksum');
+  let folding = false;
+  function fold(warn) {   // many warnings: fold them under one line, so problems and the build result stay in view
+    if (warn <= 4 || res.querySelector('details.warns')) return;
+    const ws = [...res.querySelectorAll(':scope > .msg.warn')]; if (ws.length <= 4) return;
+    folding = true;
+    const d = document.createElement('details'); d.className = 'warns';
+    d.innerHTML = `<summary>${ws.length} warnings: worth a look before you test in game. They never stop a build.</summary>`;
+    ws[0].before(d); ws.forEach(w => d.appendChild(w));
+    folding = false;
+  }
+  function checks() {
+    if (folding) return;
+    const bad = res.querySelectorAll('.msg.bad').length, warn = res.querySelectorAll('.msg.warn').length, good = res.querySelector('.msg.good');
+    const busy = /^(Checking|Building)…/.test(res.textContent.trim());
+    let cls = '', t = 'Not checked yet';
+    if (busy) { cls = 'busy'; t = res.textContent.trim(); }
+    else if (bad) { cls = 'bad'; t = `${bad} problem${bad === 1 ? '' : 's'}` + (warn ? `, ${warn} warning${warn === 1 ? '' : 's'}` : ''); }
+    else if (good && /Pack written/.test(good.textContent)) { cls = 'good'; t = 'Pack written' + (warn ? ` (${warn} warning${warn === 1 ? '' : 's'})` : ''); }
+    else if (good && /Saved to/.test(good.textContent)) { cls = 'good'; t = 'Saved'; }
+    else if (good) { cls = warn ? 'warn' : 'good'; t = 'Ready to build' + (warn ? `, ${warn} warning${warn === 1 ? '' : 's'}` : ''); }
+    else if (warn) { cls = 'warn'; t = `${warn} warning${warn === 1 ? '' : 's'}`; }
+    else if (res.querySelector('.hint')) t = 'Not checked yet';
+    pill.className = cls; pillText.textContent = t;
+    if (!busy) fold(warn);
+    sum.className = cls === 'busy' ? '' : cls; sum.textContent = (bad || warn || good) ? t : '';
+  }
+  pill.onclick = () => { $('#checkpanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
+  let queued = false;
+  const update = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; openSel(); render(); }); };
+  // the page and the sidebar are redrawn by the editor's own code; follow them (section titles can change as you type)
+  new MutationObserver(update).observe(ed, { childList: true, subtree: true });
+  new MutationObserver(update).observe(side, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(checks).observe(res, { childList: true, subtree: true, characterData: true });
+
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); $('#save').click(); }
+  });
+  checks();
 })();
 </script>
 </body>
