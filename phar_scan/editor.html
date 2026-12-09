@@ -225,6 +225,7 @@ function spec() {
     if (u.kind !== 'change' && u.portrait && u.portrait.campaign) o.portrait = Object.assign(o.portrait || {}, { campaign: true });   // ... also in the campaign (separate AI, builder general2)
     if (u.kind !== 'change' && u.look && (Object.keys(u.look.slots || {}).length || (u.look.standin && u.look.standin !== 'auto')))   // look (separate AI)
       o.look = JSON.parse(JSON.stringify({ slots: u.look.slots || {}, standin: u.look.standin || 'auto' }));
+    if (u.kind !== 'change' && u.variety && Object.keys(u.variety.slots || {}).length) o.variety = JSON.parse(JSON.stringify(u.variety));   // variety (separate AI, builder "variety")
     if (u.kind !== 'change' && u.anim && (Object.keys(u.anim.slots || {}).length || u.anim.clips))   // its own animation table (separate AI)
       o.anim = JSON.parse(JSON.stringify(u.anim.clips ? { slots: u.anim.slots || {}, clips: u.anim.clips } : { slots: u.anim.slots }));
     if (o.anim && u.anim.for && u.anim.for !== 'bodyguards') o.anim.for = u.anim.for;   // the general's own clips (separate AI, builder general2)
@@ -490,6 +491,7 @@ function wire(u) {
   if ($('#camplook')) $('#camplook').onchange = e => { u.portrait = Object.assign({}, u.portrait || {});   // separate AI, builder general2
     if (e.target.checked) u.portrait.campaign = true; else delete u.portrait.campaign; scheduleCheck(); };
   wireLook(u);   // look from the game's parts (separate AI)
+  wireVariety(u);   // how often each part shows (separate AI, builder "variety")
   wireCard(u);   // unit card (separate AI)
   wirePortrait(u);   // general's portrait (separate AI, builder portrait)
   wireAnim(u);   // its own animation table (separate AI)
@@ -1484,7 +1486,7 @@ function lookHtml(u) {
       <span id="lmsg" class="hint"></span></div>${prev}
     <div class="row" style="margin-top:8px"><button id="lparts" title="For making armour in Blender: this soldier's models and textures, copied read-only from the game, with a parts.json for the add-on's Import CA Model">Copy parts for Blender</button>
       <input type="text" id="lpdir" placeholder="folder (empty: phar_scan\\out\\ca_parts\\<unit key>)" style="flex:1"></div>
-    <div id="lpmsg" class="hint"></div>
+    <div id="lpmsg" class="hint"></div>${varietyHtml(u)}
     <div class="hint">Each slot holds alternatives the game picks between per soldier, so a unit is not made of clones.
       Parts keep CA's face paint, cloth and sounds; faction colours follow the faction as on CA's units. The pack only points at the game's models.</div></section>`;
 }
@@ -1531,6 +1533,48 @@ function wireLook(u) {
     try { const r = await api('/api/look/parts', { spec: spec(), key: u.key, soldier: u._lsoldier || 0, folder: $('#lpdir').value });
       $('#lpmsg').textContent = `Copied ${r.files} files to ${r.folder}. In Blender: Import CA Model, pick its parts.json.`; }
     catch (err) { $('#lpmsg').textContent = err.message; } };
+}
+
+// ---------------- variety inside a unit (added by a separate AI, builder "variety", see unit_variety.py) ----------------
+// Each slot's alternatives with how often each shows (CA writes it by repeating an alternative), "none", CA's own kept
+// beside yours, and the colour variants found in the art folder (variants\<name>). Read from the server on request.
+function varietyHtml(u) {
+  const vi = u._vinfo;
+  const head = `<div class="row" style="margin-top:8px"><button id="vopen" title="How often each part shows among the men, CA's parts beside yours, colour variants">${u._vopen ? 'Hide variety' : 'Variety: how often each part shows…'}</button><span id="vmsg" class="hint"></span></div>`;
+  if (!u._vopen) return head;
+  if (!vi) return head + '<div class="hint">Reading the unit\'s look…</div>';
+  const vs = (u.variety && u.variety.slots) || {};
+  const num = (attr, v) => `<input type="number" min="0" max="9" ${attr} value="${v}" style="width:3.2em">`;
+  const rowsH = vi.slots.map(s => {
+    const alts = s.alts.map(a => `<label style="white-space:nowrap;margin-right:10px" title="${esc(a.id)}">${esc(a.label)} ${num(`data-vw="${esc(s.slot)}" data-vid="${esc(a.id)}"`, a.weight)}</label>`).join('');
+    const none = s.held ? '' : `<label style="white-space:nowrap;margin-right:10px">none ${num(`data-vnone="${esc(s.slot)}"`, s.none)}</label>`;
+    const ca = s.ca_extra ? `<label style="white-space:nowrap"><input type="checkbox" data-vca="${esc(s.slot)}" ${s.keep_ca ? 'checked' : ''}> also the copied unit's (${s.ca_extra})</label>` : '';
+    return `<div class="row"><label>${esc(s.name)}</label><span style="flex:1">${alts}${none}${ca}<br><span class="hint">${esc(s.share)}</span></span>`
+      + (vs[s.slot] ? `<button data-vreset="${esc(s.slot)}" title="Back to the numbers the look has">Reset</button>` : '') + '</div>';
+  }).join('');
+  const cols = vi.colours.length ? `<div class="hint">Colour variants found: ${vi.colours.map(c => `${esc(c.name)} (${c.files} texture${c.files === 1 ? '' : 's'}${c.used ? '' : ', worn by none of your models'})`).join(', ')}</div>` : '';
+  const warns = (vi.warnings || []).map(w => `<div class="hint" style="color:var(--warn)">${esc(w)}</div>`).join('');
+  return head + rowsH + cols + warns + `<div class="hint">Each man gets one alternative per slot. The numbers say how often: 2 shows twice as often as 1,
+    0 never; "none" is nothing there. The card shows the commonest of each. For a colour variant, put repainted copies of your
+    textures (same file names) in a subfolder variants\\&lt;name&gt; of the art folder, or use the Blender add-on's Export Colour Variant.</div>`;
+}
+async function loadVariety(u) {
+  if ($('#vmsg')) $('#vmsg').textContent = 'Reading…';
+  try { u._vinfo = await api('/api/unit/variety', { spec: spec(), key: u.key }); }
+  catch (e) { u._vinfo = null; u._vopen = false; renderEditor().then(() => { if ($('#vmsg')) $('#vmsg').textContent = e.message; }); return; }
+  renderEditor();
+}
+function wireVariety(u) {
+  if (u.kind === 'change' || !$('#vopen')) return;
+  $('#vopen').onclick = () => { u._vopen = !u._vopen; u._vinfo = null; renderEditor().then(() => { if (u._vopen) loadVariety(u); }); };
+  const slot = n => { u.variety = u.variety || { slots: {} }; u.variety.slots = u.variety.slots || {}; return (u.variety.slots[n] = u.variety.slots[n] || {}); };
+  const n09 = v => Math.max(0, Math.min(9, Math.round(+v) || 0));
+  const changed = () => { scheduleCheck(); loadVariety(u); };
+  document.querySelectorAll('[data-vw]').forEach(i => i.onchange = () => { const s = slot(i.dataset.vw); s.weights = s.weights || {}; s.weights[i.dataset.vid] = n09(i.value); changed(); });
+  document.querySelectorAll('[data-vnone]').forEach(i => i.onchange = () => { slot(i.dataset.vnone).none = n09(i.value); changed(); });
+  document.querySelectorAll('[data-vca]').forEach(c => c.onchange = () => { slot(c.dataset.vca).keep_ca = c.checked; changed(); });
+  document.querySelectorAll('[data-vreset]').forEach(b => b.onclick = () => { delete u.variety.slots[b.dataset.vreset];
+    if (!Object.keys(u.variety.slots).length) u.variety = null; changed(); });
 }
 
 // ---------------- guided new-unit steps (roadmap A10; added by a separate AI, builder a10, see unit_steps.py) ----------------
@@ -3903,7 +3947,7 @@ function scheduleCheck() { followKeys(); clearTimeout(timer); timer = setTimeout
 const HIST_PARTS = { mod: 'the mod name', units: 'units', items: 'items', techs: 'technologies', loads: 'loading screens', facs: 'factions', bnds: 'effect bundles',
   camp: 'the campaign start', areas: 'local areas', blds: 'buildings', gens: 'general types', evs: 'events', deis: 'deities',
   drules: 'deity rules', legs: 'ancient legacies', courts: 'the court' };
-const UI_ONLY = new Set(['_q', '_rq', '_rk', '_ruq', '_uq', '_eq', '_fq', '_k', '_cat', '_open', '_box', '_artInfo', '_cq', '_cimg', '_crop', '_rid', '_lopen', '_lq', '_lprev', '_lsoldier', '_aopen', '_aslot', '_afill']);   // search boxes, open branches: not changes
+const UI_ONLY = new Set(['_q', '_rq', '_rk', '_ruq', '_uq', '_eq', '_fq', '_k', '_cat', '_open', '_box', '_artInfo', '_cq', '_cimg', '_crop', '_rid', '_lopen', '_lq', '_lprev', '_lsoldier', '_aopen', '_aslot', '_afill', '_vopen', '_vinfo']);   // _vopen, _vinfo: variety (separate AI)   // search boxes, open branches: not changes
 const noUi = (k, v) => UI_ONLY.has(k) ? undefined : v;
 const hist = { undo: [], redo: [], last: null, timer: null, busy: 0, dirty: false, selBefore: null };
 function histParts() {
@@ -4210,6 +4254,7 @@ const openSaved = async e => { if (!e.target.value) return;
     delete u.set['main_units.weight'];
     u.hero = x.hero ? Object.assign({}, x.hero) : null;   // one hero figure (separate AI "d8")
     u.portrait = x.portrait ? Object.assign({}, x.portrait) : null;   // general's portrait (separate AI, builder portrait)
+    u.variety = x.variety ? JSON.parse(JSON.stringify(x.variety)) : null;   // how often each part shows (separate AI, builder "variety")
     await loadSource(u);
     u.costs = {};   // keep only what differs from the game unit
     for (const [kind, all] of Object.entries(x.costs || {})) { const src = ((srcInfo[u.clone_from] || {}).costs || {})[kind] || {};
