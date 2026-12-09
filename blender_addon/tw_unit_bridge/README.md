@@ -734,6 +734,27 @@ sets it on CA's body) is listed as skin in the parts list, so the editor gives i
 
 Checked by check 13 of the check script.
 
+## Variety inside a unit: slots from collections, How often, colour variants (added by a separate AI, round 10)
+
+CA's men are not clones: each slot of a look holds alternatives and the game draws one per man; CA writes how often an
+alternative shows by repeating it (a 2:1 mix lists one twice). In the box "Pharaoh unit (no AssetEditor)":
+
+- **How often** (the "x" beside Version, 1-9): how often the game gives a man this version against the slot's other
+  versions. Export Pharaoh Unit (Parts) writes it into `<name>_parts.json` as `weight`; the unit editor writes it CA's way.
+- **Slots from Collections**: tags every mesh from where it sits, so you don't set TW Slot and Version by hand. Put the
+  meshes in collections named after slots: **Body**, **Helm** (or Helmet, Head, Hair), **Armour** (Armor, Torso),
+  **Boots** (Legs), **Bracelet**, **Amulet**, **Beard**. Each mesh directly in one is a version (1, 2... by name); a
+  collection inside it is one version named after it, its meshes worn together (Helm > `wig` > wig + headband). A name
+  ending in `x2` makes it twice as common (`wig x2`). Meshes in no such collection are tagged from their names
+  (`Helm.2`, `helm_wig`, `Helm.001` = version 2). Sets The model is: Parts and says what it couldn't place.
+- **Export Colour Variant** (asks for a name): after Export Pharaoh Unit, recolour materials (or swap their images) and
+  press it. Only the textures that changed are written, under the export's own file names, into
+  `<unit folder>/variants/<name>/`; nothing changed is refused. The unit editor makes every model wearing a changed
+  texture a twin over the same mesh (no second model), another alternative of its slot. Works for whole soldiers too.
+
+Weapons and shields of your own are not parts yet (the game's stay). Checked by check 50 of the check script. Not yet
+seen in game. Design: `docs/designs/variety.md`.
+
 ## Export Pharaoh Unit: no AssetEditor (added by a separate AI, v0.5.4)
 
 **3. Export to AssetEditor > Export Pharaoh Unit** writes everything Section 7 of the unit editor needs to

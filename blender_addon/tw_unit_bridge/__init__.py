@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, EnumProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, PointerProperty, StringProperty
 from mathutils import Vector
 
 from . import bone_match_ui   # D7: other animation sources (separate AI)
@@ -13,6 +13,7 @@ from . import horse_rig_ui   # round 7 (separate AI, builder "realdata"): Add Ph
 from . import horse_anim_ui   # round 8 (separate AI, builder "horseanim"): horse clips of your own
 from . import armoury_ui   # round 10 (separate AI, builder "armoury"): CA's parts library, Import CA Part
 from . import faction_colours_ui   # round 10 (separate AI, builder "factioncolours"): faction colours marked for you
+from . import variety_ui   # round 10 (separate AI, builder "variety"): slots from collections, colour variants
 from .bridge import ae_bridge
 from .core import cape_weights   # D5 (separate AI)
 from .core import anim_export, batch_retargeter, tw_rig, budget, ca_import, look, standin, gltf_exporter, rmv2_export, pharaoh_textures, profile_loader, retargeter, rig_aligner, skin_merger, validator, weapon_sets
@@ -75,6 +76,12 @@ class TWPartSettings(bpy.types.PropertyGroup):
         description="Meshes of the same slot with different versions become alternatives the game picks from per "
                     "soldier (1, 2, 3 or names such as wig, headcloth)",
         default="1",
+    )
+    weight: IntProperty(   # round 10 (separate AI, builder "variety")
+        name="How often",
+        description="How often the game gives a man this version, against the slot's other versions (2 = twice as "
+                    "often as a version at 1). Written to the parts list; the unit editor writes it CA's way",
+        default=1, min=1, max=9,
     )
 
 
@@ -969,6 +976,7 @@ class TWBRIDGE_OT_export_pharaoh_unit(bpy.types.Operator):
                 res = rmv2_export.export_model(context, objs, arm, out / fname, skel,
                                                kinds=rmv2_export.SLOT_KINDS.get(slot, "body"))   # D11
                 models.append({"file": fname, "slot": slot, "version": ver, "attach": None,
+                               "weight": max(o.tw_part.weight for o in objs),   # How often (separate AI, builder "variety")
                                "objects": [o.name for o in objs if o.type == "MESH" and o.data.polygons],
                                "textures": [{k: f"{st}_{k}.dds" for k in pharaoh_textures.SUFFIXES}
                                             for o in objs if o.data.polygons for st in sets.get(o.name, [])],
@@ -1603,6 +1611,8 @@ class TWBRIDGE_PT_export(_Panel, bpy.types.Panel):
             row = col.row(align=True)
             row.prop(ob.tw_part, "slot", text="")
             row.prop(ob.tw_part, "version", text="Version")
+            row.prop(ob.tw_part, "weight", text="x")   # How often (separate AI, builder "variety")
+        variety_ui.draw(box, context)   # Slots from Collections, Export Colour Variant (separate AI, builder "variety")
         box.prop(props, "texture_size")
         box.prop(props, "faction_mask")
         col = box.column(align=True)
@@ -1655,6 +1665,7 @@ CLASSES = (
     *horse_rig_ui.CLASSES,   # round 7 (separate AI, realdata)
     *horse_anim_ui.CLASSES,   # round 8 (separate AI, horseanim)
     *armoury_ui.CLASSES,   # round 10 (separate AI, armoury)
+    *variety_ui.CLASSES,   # round 10 (separate AI, variety)
     TWBRIDGE_OT_faction_paint,
     TWBRIDGE_OT_faction_brush,
     TWBRIDGE_OT_faction_preview,

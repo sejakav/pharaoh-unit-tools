@@ -342,6 +342,29 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   `editor.html`, the `thumbs` job in `card_render_blender.py`); `py test_armoury.py` (fakes, plus CA's real pack
   index, definitions and khopesh guards' files when present, and the pictures when a Python with Blender's bpy is
   there). Design: `docs/designs/armoury.md`. Not yet seen in game.
+## Unit editor: variety inside a unit (added by a separate AI, builder "variety", round 10)
+
+- Measured on CA's 436 look files read from the game: a slot's alternatives carry no weight; CA writes how often one
+  shows by **repeating** it (Hittite bodies var1, var1, var2 = 2:1) and "sometimes nothing" as an **empty**
+  `<VARIANT_MESH/>` (1 man in 5 without a beard). Never more than 6 entries in a slot. A recolour is another `.wsmodel`
+  over the same mesh.
+- Section 8 has **Variety: how often each part shows**: every slot of the unit's look (yours, your colour variants,
+  CA's) with a number 0-9 per alternative (0 = never), a **none** number, and, where your model fills or emptied the
+  slot, **also the copied unit's (N)** (CA's heads with your body, CA's beards with their "none"). The build writes the
+  numbers CA's way (divided by their common factor; above 12 entries scaled down with a warning) and puts the commonest
+  alternative first, so the unit card shows the most common man. Slots you don't touch stay exactly as written; a unit
+  with no numbers and no colour folder builds as before. Your parts' numbers start from the add-on's How often.
+- **Colour variants**: a subfolder `variants\<name>` of the art folder holding repainted copies of the folder's
+  textures (same file names; the add-on's Export Colour Variant writes one) gives each model of yours that wears a
+  changed texture set a twin `.wsmodel` over the same mesh, with its own materials and only the changed textures; the
+  twin is another alternative, as common as its model unless you say otherwise. Works for whole, armour and parts.
+- The unit card's *Another soldier* now steps through distinct alternatives (repeats skipped) and draws CA's whole
+  sub-looks (`VARIANT_MESH_REFERENCE`, e.g. Hittite charioteers' armour).
+- Spec: `"variety": {"slots": {"helm": {"weights": {"mine:helm_1": 2}, "none": 1, "keep_ca": true}}}`. Files:
+  `unit_variety.py` (after `unit_look.build`), `POST /api/unit/variety`; `py test_variety.py` (fakes; CA's real looks
+  with `TW_CA_REAL2`; CA's sample models standing in for yours; the add-on's own output from kit check 50 when
+  present). Design: `docs/designs/variety.md`. Not yet seen in game. Not covered: matched sets ("helm 2 only with
+  armour 2"), a general's fitted (humanoid01s2) copy of the look gets no colour twins.
 
 ## Unit editor: steps to a new unit (added by a separate AI, roadmap A10)
 

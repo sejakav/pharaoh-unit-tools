@@ -36,6 +36,7 @@ import unit_stats as ustats   # stats with a comparison: similar CA units, worth
 import testbattle   # Test in a battle: build, start the game with only this mod, read its logs (separate AI, builder "testbattle", round 10)
 import armoury   # CA's parts library: weapons, shields, helmets for a look (separate AI, builder "armoury", round 10)
 import unit_colours as ucol   # faction colours: the copied unit's own kept, mask notes, list for Blender (separate AI, builder "factioncolours", round 10)
+import unit_variety as uvar   # variety inside a unit: how often each part shows, CA's kept, colour variants (separate AI, builder "variety", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -1602,6 +1603,11 @@ class Data:
                     if u.get('look'):   # the game's parts mixed into the unit's look (separate AI, unit_look.py)
                         art_files.update(ulook.build(self.gdb, ua._Overlay(self.files, art_files), self._look_cat(), u, rows, art_files, log))
                         warns += log.pop('look_warnings', [])   # CA's parts library (separate AI, builder "armoury")
+                    # ---- variety inside the unit (separate AI, builder "variety", unit_variety.py): after the look, before the card ----
+                    vinfo = {} if getattr(self, '_variety_want', None) == u.get('key') else None
+                    art_files.update(uvar.apply(self.gdb, self.files, u, rows, art_files, log, warns, info=vinfo))
+                    if vinfo is not None:
+                        self._variety_got = vinfo
                     if uanim.changes(u):   # the unit's own animation table (separate AI, unit_anim.py)
                         entry, frgs, own = uanim.build(self.gdb, self.files, self._anim_tables(), u, rows, log)
                         anim_entries.append(entry); anim_frgs.update(frgs); art_files.update(own)   # own: the unit's own .anim clips
@@ -2087,6 +2093,21 @@ class Data:
             raise uc.Problem((mine or res.get('problems') or ['the parts were not copied'])[0])
         n, notes = self._parts_done
         return {'folder': folder, 'files': n, 'notes': notes}
+
+    def unit_variety(self, body):
+        """The unit's slots with their alternatives and how often each shows (separate AI, builder "variety")."""
+        key = body.get('key') or ''
+        self._variety_want, self._variety_got = key, None
+        try:
+            res = self.run(body.get('spec') or {})
+        finally:
+            self._variety_want = None
+        if self._variety_got is None:
+            mine = [p for p in res.get('problems', []) if key and key in p]
+            raise uc.Problem((mine or res.get('problems') or ['the unit was not checked'])[0])
+        if self._variety_got.get('error'):
+            raise uc.Problem(self._variety_got['error'])
+        return self._variety_got
 
     def _look_cat(self):
         if getattr(self, '_lookcat', None) is None:
@@ -2579,6 +2600,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {'error': plain_errors.explain(str(exc))})
             if self.path == '/api/chariot/body/copy':   # Copy chariot for Blender (separate AI "chariotbody", D10 P3)
                 return self._send(200, DATA_OBJ.chariot_body_copy(body))
+            if self.path == '/api/unit/variety':   # variety inside a unit (separate AI, builder "variety")
+                return self._send(200, DATA_OBJ.unit_variety(body))
             if self.path == '/api/look/parts':   # Copy parts for Blender (separate AI)
                 return self._send(200, DATA_OBJ.look_parts(body))
             if self.path == '/api/armoury/thumbs':   # CA's parts library (separate AI, builder "armoury")
