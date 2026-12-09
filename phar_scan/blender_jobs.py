@@ -6,7 +6,7 @@ folder out/blender_jobs/<id>/ with job.json, result.json and Blender's log. The 
 its library/ folder, unless the add-on's preferences name another library), and the library becomes the newest in
 library.json, so sections 7 and 10 list the result.
 """
-import json, os, subprocess, sys, threading, time
+import json, os, shutil, subprocess, sys, threading, time
 
 import unit_card_render as ucr, unit_library as ulib
 
@@ -52,6 +52,37 @@ def make_job(kind, body, out_dir):
     raise JobError('Unknown job.')
 
 
+def file_result(r, jd):
+    """Put the result where the editor's library lists look: <output>/library/<name>/. Make Animations from Folder writes
+    its clips to <output>/anims/pharaoh (and a model export may land in <output>/textures) whatever the library
+    setting, so a result that isn't in the library yet is copied there."""
+    try:
+        with open(os.path.join(jd, 'job.json'), encoding='utf-8') as f:
+            job = json.load(f)
+    except (OSError, ValueError):
+        return r
+    if r.get('where') and os.path.isdir(r['where']) and os.listdir(r['where']):
+        return r
+    base = job['output_dir']
+    if job['kind'] == 'anims':
+        src = os.path.join(base, 'anims', 'pharaoh')
+        name = job.get('set_name') or safe(os.path.basename(os.path.normpath(job['folder'])), 'my_clips')
+        ok = os.path.isfile(os.path.join(src, 'clips.json'))
+    else:
+        src = os.path.join(base, 'textures')
+        name = job.get('name') or 'custom_unit'
+        ok = os.path.isdir(src) and any(f.lower().startswith(name.lower()) for f in os.listdir(src))
+    if not ok:
+        return r
+    dest = os.path.join(base, 'library', name)
+    os.makedirs(dest, exist_ok=True)
+    for f in os.listdir(src):
+        if job['kind'] == 'anims' or f.lower().startswith(name.lower()):
+            sp = os.path.join(src, f)
+            (shutil.copytree(sp, os.path.join(dest, f), dirs_exist_ok=True) if os.path.isdir(sp) else shutil.copy2(sp, dest))
+    return dict(r, where=dest, library=os.path.join(base, 'library'))
+
+
 class Jobs:
     def __init__(self, out_dir, find_blender=ucr.find_blender, timeout=3600):
         self.out, self.find, self.timeout = out_dir, find_blender, timeout
@@ -95,6 +126,8 @@ class Jobs:
             r = {'ok': False, 'lines': [f'Blender took over {self.timeout // 60} minutes and was stopped.']}
         except OSError as exc:
             r = {'ok': False, 'lines': [f'Blender could not start: {exc}']}
+        if r.get('ok'):
+            r = file_result(r, jd)
         if r.get('ok') and r.get('library') and os.path.isdir(r['library']):
             try:
                 ulib.set_library(self.out, r['library'], by='the unit editor (Blender job)')

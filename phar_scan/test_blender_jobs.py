@@ -59,6 +59,14 @@ def main():
         st = jobs.status()
         check('the add-on\'s summary comes back', st['state'] == 'done' and st['lines'] == ['Wrote 3 clip(s)'], st)
         note = json.load(open(os.path.join(out, 'library.json')))
+        # the real add-on writes the clips to <output>/anims/pharaoh: they are copied into <output>/library/<set>
+        jd = os.path.join(tmp, 'jobdir'); os.makedirs(jd)
+        base = os.path.join(tmp, 'fb'); ap = os.path.join(base, 'anims', 'pharaoh'); os.makedirs(ap)
+        open(os.path.join(ap, 'clips.json'), 'w').write('{"clips": []}'); open(os.path.join(ap, 'a.anim'), 'wb').close()
+        json.dump({'kind': 'anims', 'folder': clips, 'set_name': 'my_set', 'output_dir': base}, open(os.path.join(jd, 'job.json'), 'w'))
+        r = bj.file_result({'ok': True, 'where': os.path.join(base, 'library', 'my_set'), 'library': ''}, jd)
+        check('clips written outside the library are filed into it', r['library'] == os.path.join(base, 'library')
+              and sorted(os.listdir(r['where'])) == ['a.anim', 'clips.json'], r)
         check('the library becomes the newest, so sections 7 and 10 list it', note['library'] == lib, note)
     else:
         print('[SKIP] the stand-in Blender run (not on Windows)')
