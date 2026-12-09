@@ -31,6 +31,7 @@ import general_mounted as gmount, campaign_clips as cclips   # chariot/horse gen
 import unit_horse as uhorse   # D10 P3 your own horses (separate AI, builder "horse")
 import unit_horse_anim as uhanim   # D10 P3 P1 your own horse clips (separate AI, builder "horseanim")
 import general_elder as gelder   # the old general's elder model on the campaign map (separate AI, builder "polish", round 6)
+import testbattle   # Test in a battle: build, start the game with only this mod, read its logs (separate AI, builder "testbattle", round 10)
 import base64
 
 GAME = os.path.dirname(HERE)                     # phar_scan sits inside the game folder
@@ -2281,6 +2282,32 @@ class Data:
                 self._script_names |= {n[:-4] for n in names if n.endswith('.lua')}
         return self._script_names
 
+    # ---- Test in a battle (separate AI, builder "testbattle", round 10; testbattle.py, docs/designs/testbattle.md) ----
+    def _testruns(self):
+        if getattr(self, '_tb', None) is None:
+            self._tb = testbattle.Runs(GAME, DATA, OUT, lambda path, name, files: uc.write_pack(path, name, {}, [], self.defs, None, files))
+        return self._tb
+
+    def testbattle_start(self, body):
+        """Build the pack as Build pack does, then start the game with only this mod and the test helper.
+        body: the spec plus "test": {"launcher_mods": bool, "start_game": bool}."""
+        opts = body.pop('test', None) or {}
+        res = self.run(body, build=True)
+        if not res.get('ok'):
+            return dict(res, test=None)
+        units = testbattle.test_units(body, self.gdb, self.name_of)
+        res['test'] = self._testruns().start(body.get('mod_name', ''), units, res.get('files') or [],
+                                             launcher_mods=bool(opts.get('launcher_mods')),
+                                             start_game=opts.get('start_game', True) is not False)
+        return res
+
+    def testbattle_status(self):
+        return self._testruns().status()
+
+    def testbattle_logs(self):
+        return self._testruns().read_logs()
+    # ---- end of Test in a battle ----
+
     def save(self, spec):
         mod = spec.get('mod_name', '')
         if not uc.KEY_RE.match(mod or ''):
@@ -2442,6 +2469,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.area(q['key']))
             if u.path == '/api/open':
                 return self._send(200, DATA_OBJ.open_spec(q['name']))
+            if u.path == '/api/testbattle/status':   # Test in a battle (separate AI, builder "testbattle", round 10)
+                return self._send(200, DATA_OBJ.testbattle_status())
             # ---- A5 / A3 (separate AI, builder ux): restart handshake, the shared library folder ----
             if u.path == '/api/ping':
                 return self._send(200, {'editor': editor_control.WHO})
@@ -2507,6 +2536,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, DATA_OBJ.unit_steps(body))
             if self.path == '/api/save':
                 return self._send(200, DATA_OBJ.save(body))
+            if self.path == '/api/testbattle/start':   # Test in a battle (separate AI, builder "testbattle", round 10)
+                return self._send(200, DATA_OBJ.testbattle_start(body))
+            if self.path == '/api/testbattle/logs':   # read the game's logs now (same)
+                return self._send(200, DATA_OBJ.testbattle_logs())
             # ---- A5 / A3 (separate AI, builder ux) ----
             if self.path == '/api/library':
                 try:

@@ -110,6 +110,7 @@
   <span class="spacer"></span>
   <button id="check">Check</button>
   <button id="build" class="primary">Build pack</button>
+  <button id="testbattle" title="Build the pack, start the game with only this mod loaded, and afterwards read what the game wrote (separate AI, builder testbattle)">Test in a battle</button>
 </header>
 <main>
   <div class="panel unitlist">
@@ -4188,6 +4189,60 @@ $('#diplobtn').onclick = () => { selType = 'diplo'; renderList(); renderEditor()
 $('#overbtn').onclick = () => { selType = 'over'; renderList(); renderEditor(); };
 $('#check').onclick = () => runCheck(false);
 $('#build').onclick = () => runCheck(true);
+// ---- Test in a battle (separate AI, builder "testbattle", round 10; testbattle.py, testbattle_report.py) ----
+// Builds as Build pack does, starts the game with only this mod and a small test helper (never the launcher's list),
+// says what to click, then reads the game's logs when it closes. Nothing here changes the launcher's mods or the saves.
+let tbPoll = null;
+const tbLauncher = () => localStorage.getItem('tbLauncherMods') === '1';
+function tbReportHtml(rep) {
+  if (!rep) return '';
+  let h = `<div class="msg ${rep.crashed || (rep.errors || []).length ? 'bad' : 'good'}"><strong>Test report.</strong> ${esc(rep.verdict)}</div>`;
+  if ((rep.reached || []).length) h += `<div class="plan"><strong>How far the game got</strong><ul>${rep.reached.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+  if ((rep.units || []).length) h += `<div class="plan"><strong>Your units</strong><ul>${rep.units.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+  h += (rep.errors || []).map(e => `<div class="msg warn">Error in ${esc(e.where)}: <code>${esc(e.line)}</code> <span class="hint">(${esc(e.source)})</span></div>`).join('');
+  h += (rep.mentions || []).map(m => `<div class="msg warn">${esc(m.part)} (<code>${esc(m.file)}</code>): <code>${esc(m.line)}</code> <span class="hint">(${esc(m.source)})</span></div>`).join('');
+  if ((rep.crash_files || []).length) h += `<div class="hint">Crash report files: ${rep.crash_files.map(esc).join(', ')} (in the game's AppData folder, crash_report).</div>`;
+  h += (rep.notes || []).map(n => `<div class="hint">${esc(n)}</div>`).join('');
+  if ((rep.read || []).length) h += `<div class="hint">Read: ${rep.read.map(p => esc(p.split(/[\\/]/).pop())).join(', ')}</div>`;
+  return h;
+}
+function tbHtml(t) {
+  if (!t) return '';
+  if (t.problem) return `<div class="msg bad">${esc(t.problem)}</div>`;
+  const live = ['starting', 'running'].includes(t.status);
+  let h = `<div class="msg ${live ? 'good' : 'warn'}"><strong>Test in a battle.</strong> ${
+    t.status === 'starting' ? 'The game is starting with only this mod loaded (your launcher\'s list is not changed).' :
+    t.status === 'running' ? 'The game is running. When you have seen enough, quit it to the desktop: the report comes here.' :
+    t.status === 'ready' ? 'Ready: start the game with the line below.' :
+    'The game has closed.'}</div>`;
+  if ((t.steps || []).length && t.status !== 'closed') h += `<div class="plan"><strong>In the game</strong><ul>${t.steps.map(s => `<li>${esc(s)}</li>`).join('')}<li>The camera moves onto your unit when the battle opens.</li></ul></div>`;
+  h += (t.notes || []).map(n => `<div class="hint">${esc(n)}</div>`).join('');
+  if (t.command) h += `<div class="hint">To start the same test yourself, paste this into a Command Prompt: <code>${esc(t.command)}</code></div>`;
+  h += tbReportHtml(t.report);
+  h += `<div class="tools" style="margin-top:6px"><button id="tblogs">Read the game's logs</button>
+    <label class="hint"><input type="checkbox" id="tbmods" ${tbLauncher() ? 'checked' : ''}> Next test: also load the mods ticked in the launcher (read only)</label></div>`;
+  return h;
+}
+function tbShow(t, head = '') {
+  $('#results').innerHTML = head + tbHtml(t);
+  if ($('#tblogs')) $('#tblogs').onclick = async () => { try { tbShow(await api('/api/testbattle/logs')); } catch (e) { toast(e.message); } };
+  if ($('#tbmods')) $('#tbmods').onchange = e => localStorage.setItem('tbLauncherMods', e.target.checked ? '1' : '0');
+  clearInterval(tbPoll); tbPoll = null;
+  if (t && ['starting', 'running'].includes(t.status)) tbPoll = setInterval(async () => {
+    try { const s = await api('/api/testbattle/status'); if (s.status !== t.status || s.report) tbShow(s); } catch (e) { /* editor busy or closed */ }
+  }, 10000);
+}
+$('#testbattle').onclick = async () => {
+  const res = $('#results');
+  if (!units.length) { res.innerHTML = '<div class="hint">Add a unit first: the test battle looks for this mod\'s units.</div>'; return; }
+  res.innerHTML = '<div class="hint">Building, then starting the game…</div>';
+  let r;
+  try { r = await api('/api/testbattle/start', Object.assign(spec(), { test: { launcher_mods: tbLauncher() } })); }
+  catch (e) { res.innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; return; }
+  if (!r.ok) { res.innerHTML = r.problems.map(p => `<div class="msg bad">${esc(p)}</div>`).join('') + r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join(''); return; }
+  tbShow(r.test, `<div class="msg good"><strong>Pack written.</strong> ${esc(r.pack)}</div>` + r.warnings.map(w => `<div class="msg warn">${esc(w)}</div>`).join(''));
+};
+// ---- end of Test in a battle ----
 $('#mod').oninput = () => scheduleCheck();
 $('#save').onclick = async () => { try { const r = await api('/api/save', spec());
   $('#results').innerHTML = `<div class="msg good">Saved to ${esc(r.saved)}</div>`; refreshOpen(); }

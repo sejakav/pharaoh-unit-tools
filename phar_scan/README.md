@@ -263,6 +263,31 @@ them names the first step that needs you. Click a step to jump to its section, w
 control. The states come from the unit, what its art and clips folders hold, and the last check of the mod
 (`unit_steps.py`, `POST /api/unit/steps`); nothing is changed by looking. `py test_steps.py` tests it without the game.
 
+## Unit editor: test in a battle (added by a separate AI, builder "testbattle", round 10)
+
+- **Test in a battle** (top bar, beside Build pack) builds the pack exactly as Build pack does, then starts the game
+  with **only this mod** loaded, the way the map tools and RPFM do: our own start file `unit_editor_test_run.txt` in
+  the game folder (`mod <mod>.pack;`, `mod unit_editor_test_helper.pack;`) and `Pharaoh.exe unit_editor_test_run.txt;`.
+  The launcher's list (`used_mods.txt`) is never written and saves are never opened. The page says what to click
+  (Battle, Custom battle, the faction, the unit) and shows the command line, for starting the same test by hand.
+  A tick, off by default, also loads the mods ticked in the launcher (their lines are read and copied, read only).
+- A small **test helper pack** (`data/unit_editor_test_helper.pack`, named only in our start file) carries a battle
+  script that finds this mod's units by key, moves the camera onto the first one at deployment and writes what happens
+  (battle loading, units found with their men, battle started, men alive every 15 s, battle over) to
+  `unit_editor_test_log.txt` in the game folder; a main-menu script that writes one line; and the empty
+  `script/enable_console_logging` that turns on CA's script log. Nothing of CA's is replaced.
+- The editor watches the game; when it closes, a **test report** comes on the page: how far the game got, whether it
+  crashed and at which point (with the likely cause there: the pack's tables before the main menu, the model, textures
+  or clips while the battle loads, attack or death clips in the fight), Lua errors from the script log with whose
+  script they are in, and any log line naming a file of the pack or a unit key, with the editor section that made it.
+  It reads only files written since the test started: our log, the newest `script_log*.txt`, and the game's AppData
+  `crash_report` and `logs` folders (never the save folders). Then the start file and the helper pack are removed.
+  **Read the game's logs** gives the same report at any time.
+- Not built (decisions for the user): straight into a prepared battle without clicking, skipping the intro, a campaign
+  test. Not yet seen in game: the battle and main-menu mod folders, the log switch and CA's crash report layout are
+  read from file names only. Files: `testbattle.py`, `testbattle_report.py`; `py test_testbattle.py` tests it with
+  fakes. Design and the game files still to read: `docs/designs/testbattle.md`.
+
 ## Known limits
 
 Direct references only (variant to model chain not followed yet). Art files live in game packs, not the
