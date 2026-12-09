@@ -114,7 +114,7 @@ class TWBRIDGE_OT_faction_preset(bpy.types.Operator):
     """Added by a separate AI (round 10, builder "factioncolours")."""
     bl_idname = "tw_bridge.faction_preset"
     bl_label = "Faction Colour Set"
-    bl_description = "Preview in this set of three colours (the game uses each faction's own)"
+    bl_description = "Preview in this faction's army colours (faction_uniform_colours, as the game tints its soldiers)"
     bl_options = {"REGISTER", "UNDO"}
     preset: StringProperty()
 
@@ -175,10 +175,13 @@ def draw(box, context):
     row.label(text="Faces:")
     for ch, lab in (("PRIMARY", "1st"), ("SECONDARY", "2nd"), ("TERTIARY", "3rd"), ("CLEAR", "Clear")):
         row.operator("tw_bridge.faction_mark", text=lab).channel = ch
-    row = col.row(align=True)
-    for key, (name, _c) in fc.PRESETS.items():
-        row.operator("tw_bridge.faction_preset", text=name.split(",")[0]).preset = key
-    row.operator("tw_bridge.faction_game", text="", icon="VIEWZOOM")
+    keys = list(fc.PRESETS)
+    for i in range(0, len(keys), 4):          # the playable leaders' colours, four a row; the magnifier: any faction
+        row = col.row(align=True)
+        for key in keys[i:i + 4]:
+            row.operator("tw_bridge.faction_preset", text=fc.PRESETS[key][0]).preset = key
+        if i + 4 >= len(keys):
+            row.operator("tw_bridge.faction_game", text="", icon="VIEWZOOM")
 
 
 CLASSES = (TWBRIDGE_OT_faction_auto, TWBRIDGE_OT_faction_mark, TWBRIDGE_OT_faction_preset, TWBRIDGE_OT_faction_game)
