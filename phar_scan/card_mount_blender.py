@@ -72,6 +72,34 @@ def pose(skel, clip, twist=0.0):
     return names, wb, wp
 
 
+def alpha_mode(part):
+    """The model part's alpha mode (its material's int 0: 0 off, 1 or more on; CA's manes, tails, tassels and
+    feathers are cut out of their diffuse's alpha this way)."""
+    for k, v in getattr(part.material, 'ints', None) or []:
+        if k == 0:
+            return int(v)
+    return 0
+
+
+def cut_out(mat):
+    """Cut the material out where its diffuse's alpha is clear (as the game does for an alpha model); the foot
+    card's material() leaves alpha alone."""
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    tex = next((n for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image is not None
+                and n.image.colorspace_settings.name == 'sRGB'), None)   # the diffuse is the first sRGB image
+    if bsdf is None or tex is None or 'Alpha' not in bsdf.inputs:
+        return False
+    nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    for attr, val in (('surface_render_method', 'DITHERED'), ('blend_method', 'CLIP')):   # Eevee (old and new)
+        if hasattr(mat, attr):
+            try:
+                setattr(mat, attr, val)
+            except (TypeError, ValueError):
+                pass
+    return True
+
+
 def _blender_point(m):
     return [round(float(x), 4) for x in crb.to_blender(np.array([list(m.to_translation())]))[0]]
 
@@ -84,7 +112,7 @@ def main(job_dir, out_dir):
     scene = bpy.context.scene
     frame = dict({'azimuth': -20.0, 'elevation': 8.0, 'lens': 85.0, 'top_share': 0.22, 'bottom': 0.45, 'lean': 0.0},
                  **(job.get('frame') or {}))
-    notes, pts, placed, report, bounds = [], [], [], {}, {}
+    notes, pts, placed, report, bounds, cut = [], [], [], {}, {}, 0
     for gi, g in enumerate(job['groups']):
         skels = {k: tw_anim.read(J(f)) for k, f in g['skeletons'].items()}
         clip = tw_anim.read(J(g['pose'])) if g.get('pose') else None
@@ -100,12 +128,18 @@ def main(job_dir, out_dir):
                 placed.append(posed[default])
                 continue
             P = bone.copy()
+        U = Matrix.Identity(4)
         if g.get('unturn') and 'animroot' in posed[default][2]:
-            P = P @ posed[default][2]['animroot'].inverted()
-        posed = {k: (n, wb, {b: P @ m for b, m in wp.items()}) for k, (n, wb, wp) in posed.items()}
+            # CA's chariot meshes are made facing forwards in the animroot's own space, and the skeleton's bind turns
+            # the animroot half round: the turn is taken off the bind and the pose alike (so the mesh is not turned),
+            # and the attach points (crew, team) come out facing forwards with it.
+            U = posed[default][2]['animroot'].inverted()
+        posed = {k: (n, {b: U @ m for b, m in wb.items()}, {b: P @ U @ m for b, m in wp.items()})
+                 for k, (n, wb, wp) in posed.items()}
         placed.append(posed[default])
         gpts = []
-        for mi, m in enumerate(g['models']):
+        hidden = frame.get('crew') == 'focus' and g['name'].startswith('crew_') and gi != job.get('focus', 0)
+        for mi, m in enumerate([] if hidden else g['models']):   # CA's chariot cards show one crewman
             model = rmv2.read(open(J(m['file']), 'rb').read())
             names, wb, wp = posed.get(model.skeleton or default) or posed[default]
             for pi, part in enumerate(model.lods[0].parts):
@@ -117,6 +151,8 @@ def main(job_dir, out_dir):
                 tex = {k: (m.get(k) or []) for k in ('textures', 'masks', 'specs', 'glosses')}
                 pick = lambda k: J(tex[k][pi]) if pi < len(tex[k]) and tex[k][pi] else None
                 mat = crb.material(f'g{gi}m{mi}p{pi}', pick('textures'), pick('masks'), pick('specs'), pick('glosses'))
+                if alpha_mode(part) and cut_out(mat):
+                    cut += 1
                 crb.add_mesh(f'g{gi}m{mi}p{pi}', pos, nrm, uv, np.ascontiguousarray(tri[:, ::-1]), mat)   # the mirror's winding (polish)
                 gpts.append(pos)
         wp = posed[default][2]
@@ -140,6 +176,8 @@ def main(job_dir, out_dir):
         notes.append('the focus figure has no head bone: framed on the top of its model')
     hips = np.array(_blender_point(fw['root'])) if 'root' in fw else np.array([float(pts[:, 0].mean()), float(pts[:, 1].mean()), 0])
     z_lo = ground + float(frame['bottom'])
+    if frame.get('bottom_from') == 'focus' and 'animroot' in fw:   # above the focus man's feet (a chariot's floor)
+        z_lo = float(_blender_point(fw['animroot'])[2]) + float(frame['bottom'])
     span = (head_top - z_lo) / (1.0 - float(frame['top_share']))
     z_hi = z_lo + span
     z_mid = (z_lo + z_hi) / 2
@@ -184,6 +222,7 @@ def main(job_dir, out_dir):
     r.image_settings.color_mode = 'RGBA'
     scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
+    scene.view_settings.exposure = float(frame.get('exposure') or 0.0)   # stops; 0 = the foot card's (see the design, 8)
     os.makedirs(out_dir, exist_ok=True)
     raw = os.path.join(out_dir, '_render.png')
     r.filepath = raw
@@ -198,7 +237,7 @@ def main(job_dir, out_dir):
     json.dump({'kind': 'mounted_card', 'scene': job.get('scene'), 'engine': engine, 'blender': bpy.app.version_string,
                'notes': notes, 'groups': [g['name'] for g in job['groups']], 'bones': report, 'bounds': bounds,
                'frame_m': [round(z_lo, 3), round(z_hi, 3)], 'head_top_m': round(head_top, 3), 'ground_m': round(ground, 3),
-               'camera_distance': round(dist, 3)},
+               'camera_distance': round(dist, 3), 'cut_out_parts': cut},
               open(os.path.join(out_dir, 'render.json'), 'w'), indent=1)
 
 

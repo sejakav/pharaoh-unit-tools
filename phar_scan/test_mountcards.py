@@ -36,11 +36,14 @@ KEY = 'my_mod_sun_riders'
 HORSEMEN, CAMELS, CHARIOTS, OXEN = ('phar_map_fac_ash_assur_horsemen', 'phar_map_nat_aber_ahlamu_camel_riders',
                                     'phar_main_nat_low_egyptian_chariots', 'phar_sea_fac_pel_oxen_chariots')
 RIDER_T, CAMEL_RIDER_T = 'hu1_centa_hr1_warhorse_lance_sword_shield', 'hu1_warcamel_spear_and_shield'
+ARCHERS, ARCHER_T = 'phar_map_nat_zag_cimmerian_horse_archers', 'hu1_centa_hr1_warhorse_sword_and_bow'
+BLACK = 'troy_gen_horse_black_chariot_heavy_trojan'   # a textured CA horse look (ca_real3)
 HORSE_T, DRAUGHT_T, CAMEL_T, OX_T = 'hr1_warhorse', 'hr1_warhorse_draught', 'camel01_warcamel', 'ox1_oxen_draught'
 BOW_T, WHIP_T, SWS_T = 'hu1_wm_chariot01_sword_and_bow', 'hu1_wm_chariot01_whip', 'hu1_basic_sword_and_shield'
 RKG = 'phar_main_pharaoh_elite_royal_khopesh_guards'   # CA's sample look, standing in for every man's look
 STANDS = {   # slot 1 of each table, as in CA's animation_tables.animpack (read 9 Dec 2026)
     RIDER_T: 'animations/battle/humanoid01/rider/horse01/spear_and_shield/stand/hu1_hr1_sps_rider1_stand_01.anim',
+    ARCHER_T: 'animations/battle/humanoid01/rider/horse01/spear_and_shield/stand/hu1_hr1_sps_rider1_stand_01.anim',
     CAMEL_RIDER_T: 'animations/battle/humanoid01/rider/camel/cycles/hu1s_camel_rider_stand.anim',
     HORSE_T: 'animations/battle/horse01/stand/hr1_stand_01.anim',
     DRAUGHT_T: 'animations/battle/horse01/stand/hr1_stand_01.anim',
@@ -49,7 +52,7 @@ STANDS = {   # slot 1 of each table, as in CA's animation_tables.animpack (read 
     BOW_T: 'animations/battle/humanoid01/rider/chariot01/bow/stand/hu1_wm_chariot01_bow_stand_01.anim',
     WHIP_T: 'animations/battle/humanoid01/rider/chariot01/whip/stand/hu1_wm_chariot01_whip_stand_01.anim',
     SWS_T: 'animations/battle/humanoid01/sword_and_shield/stand/hu1_sws_stand_01.anim'}
-CHARIOT_MODEL = 'warmachines/chariot/phar_chariots_base/phar_chariots_base_01.rigid_model_v2'
+CHARIOT_MODEL = 'warmachines/chariot/phar_can_maryannu_chariot/phar_can_maryannu_chariot.rigid_model_v2'   # textured in ca_real2
 OX_CHARIOT_MODEL = 'warmachines/chariot/phar_sea_pel_chariot_hamashhith/phar_sea_pel_chariot_hamashhith.rigid_model_v2'
 JUNC = 'land_units_additional_personalities_groups_junctions'
 
@@ -89,21 +92,23 @@ def game():
     """CA's rows for the four kinds of mounted unit (keys, tables and places as read on the user's PC, 8 Dec 2026)."""
     t = {
         'main_units': [{'unit': u, 'land_unit': u, 'num_men': n, 'caste': c} for u, n, c in (
-            (HORSEMEN, 60, 'cavalry'), (CAMELS, 60, 'cavalry'), (CHARIOTS, 32, 'chariot'), (OXEN, 64, 'chariot'))],
+            (HORSEMEN, 60, 'cavalry'), (ARCHERS, 60, 'cavalry'), (CAMELS, 60, 'cavalry'), (CHARIOTS, 32, 'chariot'), (OXEN, 64, 'chariot'))],
         'land_units': [
             {'key': HORSEMEN, 'mount': 'phar_map_horse_medium_meso', 'engine': '', 'man_animation': RIDER_T, 'num_mounts': 60},
+            {'key': ARCHERS, 'mount': 'phar_black_horse', 'engine': '', 'man_animation': ARCHER_T, 'num_mounts': 60},
             {'key': CAMELS, 'mount': 'phar_map_camel', 'engine': '', 'man_animation': CAMEL_RIDER_T, 'num_mounts': 60},
             {'key': CHARIOTS, 'mount': 'phar_gen_egy_horse_medium', 'engine': 'phar_main_egy_seneny_light_chariots',
              'man_animation': SWS_T, 'num_engines': 16, 'officers': CHARIOTS},
             {'key': OXEN, 'mount': 'phar_sea_oxen', 'engine': 'phar_sea_pel_oxen_chariot', 'man_animation': SWS_T,
              'num_engines': 16, 'officers': OXEN}],
-        'unit_variants': [{'unit': u, 'variant': RKG} for u in (HORSEMEN, CAMELS, CHARIOTS, OXEN)],
-        'variants': [var(RKG), var('phar_gen_egy_horse_medium'), var('phar_uga_camel'), var('phar_sea_pel_oxen')],
+        'unit_variants': [{'unit': u, 'variant': RKG} for u in (HORSEMEN, ARCHERS, CAMELS, CHARIOTS, OXEN)],
+        'variants': [var(RKG), var('phar_gen_egy_horse_medium'), var(BLACK), var('phar_uga_camel'), var('phar_sea_pel_oxen')],
         'battle_animations_table': [{'key': k, 'skeleton': s} for k, s in (
-            (RIDER_T, 'humanoid01s'), (CAMEL_RIDER_T, 'humanoid01s'), (SWS_T, 'humanoid01s'), (HORSE_T, 'horse01'),
+            (RIDER_T, 'humanoid01s'), (ARCHER_T, 'humanoid01s'), (CAMEL_RIDER_T, 'humanoid01s'), (SWS_T, 'humanoid01s'), (HORSE_T, 'horse01'),
             (DRAUGHT_T, 'horse01'), (CAMEL_T, 'camel01'), (OX_T, 'oxen01'), (BOW_T, 'humanoid01s'), (WHIP_T, 'humanoid01s'))],
         'mounts': [{'key': 'phar_map_horse_medium_meso', 'animation': HORSE_T, 'variant': 'phar_gen_egy_horse_medium'},
                    {'key': 'phar_gen_egy_horse_medium', 'animation': DRAUGHT_T, 'variant': 'phar_gen_egy_horse_medium'},
+                   {'key': 'phar_black_horse', 'animation': HORSE_T, 'variant': BLACK},
                    {'key': 'phar_map_camel', 'animation': CAMEL_T, 'variant': 'phar_uga_camel'},
                    {'key': 'phar_sea_oxen', 'animation': OX_T, 'variant': 'phar_sea_pel_oxen'}],
         'battlefield_engines': [
@@ -236,14 +241,14 @@ def t_fakes():
           len(gs) == 2 and f.get(gs[1]['pose']) == STANDS[HORSE_T] and 'phar_gen_egy_horse_medium' in f.get(gs[1]['models'][0]['file'], '')
           and not gs[0].get('place') and not gs[1].get('place'))
     check('horsemen: framed on the rider, the card\'s bottom at the horse\'s knees', job.get('focus') == 0
-          and job['frame']['bottom'] == ucm.BOTTOM_M['horse01'] and job.get('kind') == 'mounted_card', str(job.get('frame')))
+          and job['frame'] == ucm.FRAME['horse01'] and job.get('kind') == 'mounted_card', str(job.get('frame')))
     check('horsemen: the note says how', 'saddle on his horse' in how and 'hr1_stand_01' in how, how)
     # camel riders
     _j0, job, how, notes, f = extend(g, CAMELS)
     gs = job.get('groups') or []
     check('camel riders: the rider on a camel, in the camel rider\'s stand and camel01_stand, bottom at the camel\'s knees',
           [x['name'] for x in gs] == ['rider', 'camel'] and f.get(gs[0]['pose']) == STANDS[CAMEL_RIDER_T]
-          and f.get(gs[1]['pose']) == STANDS[CAMEL_T] and job['frame']['bottom'] == ucm.BOTTOM_M['camel01'], how)
+          and f.get(gs[1]['pose']) == STANDS[CAMEL_T] and job['frame'] == ucm.FRAME['camel01'], how)
     # chariots
     _j0, job, how, notes, f = extend(g, CHARIOTS)
     gs = job.get('groups') or []
@@ -259,7 +264,10 @@ def t_fakes():
           gs[3].get('place') == {'group': 0, 'bone': 'ap_crewposition_1'} and f.get(gs[3]['pose']) == STANDS[BOW_T]
           and gs[4].get('place') == {'group': 0, 'bone': 'ap_crewposition_0'} and job.get('focus') == 3)
     check('chariot: the note names the chariot, the horses and the crew',
-          'phar_chariots_base_01' in how and '2 horses' in how and 'archer' in how and 'driver' in how, how)
+          'phar_can_maryannu_chariot' in how and '2 horses' in how and 'archer' in how and 'driver' in how, how)
+    check('chariot: like CA\'s chariot cards, only the focus crewman is drawn, framed from his feet; the note says so',
+          job['frame'].get('crew') == 'focus' and job['frame'].get('bottom_from') == 'focus'
+          and 'the card shows the archer' in how, how)
     # oxen
     _j0, job, how, notes, f = extend(g, OXEN, body={'bones': CHARIOT_BONES + ['ap_crewposition_3'],
                                                     'model': OX_CHARIOT_MODEL})
@@ -296,7 +304,7 @@ def t_fakes():
     check('your own chariot body (unit_chariot_body\'s engine copy under the unit\'s key): said so', '(yours)' in how, how)
     # no crew group: the unit's own figure at the crew places
     g3 = game()
-    g3.t['land_units'][2]['officers'] = ''
+    next(r for r in g3.t['land_units'] if r['key'] == CHARIOTS)['officers'] = ''
     _j0, job, how, notes, f = extend(g3, CHARIOTS)
     gs = job.get('groups') or []
     check('a chariot without a crew group: the unit\'s own figure at two crew places (32 men / 16 chariots)',
@@ -349,13 +357,14 @@ def t_fakes():
 
 def real_roots():
     r2 = os.environ.get('TW_CA_REAL2') or '/home/claude/ca_real2'
+    r3 = os.environ.get('TW_CA_REAL3') or '/home/claude/ca_real3'   # CA's mounted cards and a textured horse (optional)
     ex = os.environ.get('TW_CA_EXTRACTED') or os.path.join(HERE, 'out', 'extracted')
     if not os.path.isdir(ex):
         ex = '/mnt/user-data/uploads/Total War PHARAOH DYNASTIES/phar_scan/out/extracted'
     need = (os.path.join(r2, STANDS[HORSE_T]), os.path.join(r2, CHARIOT_MODEL),
             os.path.join(ex, f'variantmeshes/variantmeshdefinitions/{RKG}.variantmeshdefinition'))
     missing = [p for p in need if not os.path.isfile(p)]
-    return ([r2, ex], None) if not missing else (None, 'missing ' + ', '.join(missing))
+    return ([r2, ex] + ([r3] if os.path.isdir(r3) else []), None) if not missing else (None, 'missing ' + ', '.join(missing))
 
 
 class RealFiles:
@@ -391,7 +400,7 @@ def t_real_foot(files):
           a[0] == b[0] and a[2] == b[2] and 'groups' not in b[0])
 
 
-CASES = (('horsemen', HORSEMEN), ('camel_riders', CAMELS), ('chariot', CHARIOTS), ('oxen_chariot', OXEN))
+CASES = (('horsemen', HORSEMEN), ('horse_archers', ARCHERS), ('camel_riders', CAMELS), ('chariot', CHARIOTS), ('oxen_chariot', OXEN))
 
 
 def t_real(blender=None, out=None):
@@ -402,6 +411,9 @@ def t_real(blender=None, out=None):
     files = RealFiles(roots)
     t_real_foot(files)
     for name, src in CASES:
+        if src == ARCHERS and not files.exists(f'variantmeshes/variantmeshdefinitions/{BLACK}.variantmeshdefinition'):
+            skip(f'real {name}', f'the textured black horse ({BLACK}) is not here (TW_CA_REAL3)')
+            continue
         g = game()
         u, rows = spec(src), own_rows(g, src)
         try:
@@ -410,7 +422,7 @@ def t_real(blender=None, out=None):
             check(f'real {name}: planned', False, f'{type(e).__name__}: {e}')
             continue
         gs = job.get('groups') or []
-        want = {'horsemen': ['rider', 'horse'], 'camel_riders': ['rider', 'camel']}.get(name)
+        want = {'horsemen': ['rider', 'horse'], 'horse_archers': ['rider', 'horse'], 'camel_riders': ['rider', 'camel']}.get(name)
         ok = [x['name'] for x in gs] == want if want else (len(gs) >= 5 and gs[0]['name'] == 'chariot')
         check(f'real {name}: planned with the mount ({len(blobs)} files)', ok, str([x['name'] for x in gs]) + str(notes))
         job_foot, _b, cid_foot, _n = ucr.plan(files, g, u, rows, {})
@@ -448,13 +460,20 @@ def t_real(blender=None, out=None):
                       and 0.0 <= min(c['foot_left'][2], c['foot_right'][2]) - c['animroot'][2] <= 0.25 for c in crew]
                 check(f'real {name}: every crewman stands at one of the chariot\'s crew places, feet on its floor',
                       crew and all(on), json.dumps([c['animroot'] for c in crew]))
+                check(f'real {name}: the chariot body runs forwards to the team (its pole past the pivot), not backwards',
+                      info['bounds']['chariot'][0][1] < ch['pivot_0'][1] - 1.0, str(info['bounds']['chariot']))
+                check(f'real {name}: only the focus crewman is drawn, as on CA\'s chariot cards',
+                      sum(1 for k in info['bounds'] if k.startswith('crew_')) == 1, str(sorted(info['bounds'])))
                 horses = [v for k, v in bones.items() if k.startswith(('horse', 'ox'))]
                 check(f'real {name}: the team ahead of the chariot, facing the same way as the crew',
                       horses and all(h['head'][1] < ch['pivot_0'][1] < ch['root'][1] for h in horses)
                       and all(c['head'][1] < c['root'][1] + 0.5 for c in crew), str([h['head'] for h in horses]))
+            if name == 'horse_archers':
+                check('real horse_archers: the textured black horse\'s mane is cut out of its diffuse\'s alpha',
+                      info.get('cut_out_parts', 0) >= 1, str(info.get('cut_out_parts')))
             if out:
                 os.makedirs(out, exist_ok=True)
-                for f in ('icons_big', 'icons'):
+                for f in ('icons_big', 'icons_medium', 'icons'):
                     shutil.copy(os.path.join(cards, rid, f + '.png'), os.path.join(out, f'{name}_{f}.png'))
                 shutil.copy(os.path.join(cards, rid, 'render.json'), os.path.join(out, f'{name}_render.json'))
             rid2, _ = ucr.render(files, g, u, rows, {}, cards, jobs, tmp)

@@ -246,8 +246,9 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
   stand clip, both at the entity origin as CA's clips place them), or **the chariot with its team and crew** (the
   chariot on its own skeleton, a horse or ox at each draught point, one man per crew role at his place, each in his
   table's stand). Your own horse, camel or ox (*Horses: my horse folder*), your chariot body, crew wearing your model
-  and your own horse or rider stand clips are what is drawn. Framed on the rider (on a chariot: the man at the second
-  place, usually the archer) with the top of his head about 22% down the card, a three-quarter front view.
+  and your own horse or rider stand clips are what is drawn. Framed like CA's own cards of such units: the mount from
+  its near side with its head to the right and the rider at the left; a chariot as a close view of its box with one
+  crewman (the man at the second place, usually the archer) behind the rim and the pole to the right.
 - The tick **Show the rider in the saddle / the chariot, its team and its crew on the card** (on by default; shown only
   for mounted units) brings back the old card (the man standing) when unticked: spec `"card": {"mode": "render",
   "mount": false}`. If something can't be found (the mount's look or stand clip, the chariot's skeleton), the card is
@@ -256,7 +257,8 @@ caches them in `out/pack_index.json.gz`; it never loads whole packs. Mod packs a
 - Files: `unit_card_mount.py` (the job), `card_mount_blender.py` (Blender; reuses `card_render_blender.py`), one hook
   each in `unit_card_render.plan()`/`render()`. `py test_mountcards.py` (fakes, plus CA's real mount and chariot files
   with `TW_CA_REAL2`) and `py test_mountcards.py --render <blender.exe> [<folder>]` (real renders). Design:
-  `docs/designs/mountcards.md`. The framing was not yet compared with CA's own cavalry and chariot cards. Not seen in game.
+  `docs/designs/mountcards.md` (section 8: compared with CA's cards; no faction masks written, as for foot cards).
+  Not seen in game.
 
 ## Unit editor: your own horses (added by a separate AI, builder "horse", roadmap D10 part P3)
 

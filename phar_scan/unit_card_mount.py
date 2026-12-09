@@ -25,16 +25,21 @@ import xml.etree.ElementTree as ET
 import rmv2
 from assets import norm
 
-MOUNT_RENDERER = 1   # raise when the mounted card's look changes, so cached mounted cards are rendered again
+MOUNT_RENDERER = 2   # 2: CA's framing (round 10 follow-up); raise when the mounted card's look changes, so cached mounted cards are rendered again
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'card_mount_blender.py')
 
-# Framing (first choice, checked on renders of CA's real models; CA's own mounted cards were not available to compare):
-# a three-quarter front view, the top of the focus figure's head TOP_SHARE down the card, the card's bottom edge
-# BOTTOM_M above the ground (the horse's knees, a camel's knees, a chariot's wheel hub).
-FRAME = {'rider': {'azimuth': -20.0, 'elevation': 8.0, 'lens': 85.0, 'top_share': 0.22, 'lean': 0.3},
-         'chariot': {'azimuth': -32.0, 'elevation': 16.0, 'lens': 85.0, 'top_share': 0.22, 'lean': 0.15}}
-BOTTOM_M = {'horse01': 0.45, 'camel01': 0.75, 'oxen01': 0.45, 'chariot': 0.05}
+# Framing, matched to CA's own cards of six mounted units (round 10 follow-up, ui/units/icons_big read from the game):
+# CA shows the mount from its side with its head to the card's right and the rider at the left edge, cropped at the
+# horse's chest; a chariot's card is a close side view of the box with one crewman above it, no horses in sight.
+# azimuth/elevation in degrees (positive azimuth: the mount's head to the right), top_share: the top of the focus man's
+# head that far down the card, lean: how far the centre moves from his hips towards the mount's head, bottom: the card's
+# bottom edge in metres above the ground, or above the focus man's feet with bottom_from "focus" (chariots: their
+# floors stand 0.6-0.8 m up), crew "focus": only the chosen crewman is drawn, as on CA's chariot cards.
+FRAME = {'horse01': {'azimuth': 30.0, 'elevation': -4.0, 'lens': 50.0, 'top_share': 0.25, 'lean': 0.65, 'bottom': 0.75},
+         'camel01': {'azimuth': 30.0, 'elevation': -4.0, 'lens': 50.0, 'top_share': 0.30, 'lean': 0.6, 'bottom': 1.3},
+         'chariot': {'azimuth': 45.0, 'elevation': 8.0, 'lens': 50.0, 'top_share': 0.25, 'lean': 0.0, 'bottom': -0.35,
+                     'bottom_from': 'focus', 'crew': 'focus'}}
 SEAT_SKELETONS = ('horse01', 'camel01')   # a rider sits on these; an ox only pulls (the Sea Peoples' oxen chariot)
 
 
@@ -229,7 +234,7 @@ def _rider(files, over, u, land, job, put, notes):
         return None
     rider = _group('rider', (job['models'], job['skeletons'], job['skeleton']), put(seat, '.anim'), twist=0.0)
     beast = _group(noun, got, put(mount_pose, '.anim'))
-    frame = dict(FRAME['rider'], bottom=BOTTOM_M.get(skel, BOTTOM_M['horse01']))
+    frame = dict(FRAME.get(skel) or FRAME['horse01'])
     new = {'scene': 'rider', 'groups': [rider, beast], 'focus': 0, 'lean_to': [1], 'frame': frame}
     mine = ' (yours)' if str(mt.get('key') or '').startswith((u.get('key') or '\0') + '_') else ''
     how = (f"the saddle on his {noun}{mine} ({mt.get('key')}): rider in {_short(seat)}, {noun} in "
@@ -292,7 +297,7 @@ def _chariot(files, over, u, land, job, put, notes, soldier):
         notes.append(f'card: {e}')
         pers = []
     variants = {r.get('variant_name'): r for r in over.table('variants')['rows'][::-1]}   # own rows win
-    focus, crew, taken = None, [], set()
+    focus, crew, taken, labels = None, [], set(), {}
     for p in pers:
         at = p.get('rider_attachment_point') or ''
         short, label, _w = uchar.role_name(p.get('key', ''), _group_key, p.get('man_animations_table'), taken)
@@ -311,6 +316,7 @@ def _chariot(files, over, u, land, job, put, notes, soldier):
             continue
         groups.append(_group(f'crew_{short}', got, put(pose, '.anim'), place={'group': 0, 'bone': at}, twist=0.0))
         crew.append(label.lower())
+        labels[len(groups) - 1] = f'the {label.lower()}'
         if focus is None or at.lower() == 'ap_crewposition_1':   # the man at the second place (archer, spearman)
             focus = len(groups) - 1
     if not crew and crew_points:   # no crew group: the unit's own figure at the crew places, in its stand
@@ -324,8 +330,8 @@ def _chariot(files, over, u, land, job, put, notes, soldier):
     if focus is None:
         notes.append("card: no crewman could be placed on the chariot, so the unit is shown on foot")
         return None
-    said.append('crew: ' + ', '.join(crew))
-    frame = dict(FRAME['chariot'], bottom=BOTTOM_M['chariot'])
+    said.append('crew: ' + ', '.join(crew) + f' (the card shows {labels.get(focus, "one")})')
+    frame = dict(FRAME['chariot'])
     team = [i for i, x in enumerate(groups) if x.get('place', {}).get('bone', '').lower().startswith('ap_draught')]
     return {'scene': 'chariot', 'groups': groups, 'focus': focus, 'lean_to': team, 'frame': frame}, '; '.join(said)
 
