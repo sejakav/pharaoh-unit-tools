@@ -442,8 +442,36 @@ def t_real_build():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def t_addon_output():
+    """The Blender add-on's own output (kit check 50 writes it: Body 1/2, Helm 1, Helm wig at How often 2, colour variant
+    red_paint on the helmets) through unit_art.build and variety. Skipped without it (TW_VARIETY_ADDON_OUT)."""
+    f = os.environ.get('TW_VARIETY_ADDON_OUT') or '/tmp/kit_variety/check_variety/textures'
+    if not os.path.isfile(os.path.join(f, 'check_variety_parts.json')):
+        print(f'[SKIP] add-on output: {f} not found (run kit check 50, or set TW_VARIETY_ADDON_OUT)')
+        return
+    g = game()
+    g.t['land_units'] = [{'key': SRC, 'man_animation': 'hu1_x'}]
+    g.t['battle_animations_table'] = [{'key': 'hu1_x', 'skeleton': 'humanoid01s'}]
+    files = game_files()
+    for path in [p for _, p in ua.TEMPLATES.values()] + [ua.SKIN_TEMPLATE]:
+        files.d[norm(path)] = TEMPLATE.encode()
+    u = {'key': KEY, 'clone_from': SRC, 'art': {'folder': f, 'mode': 'parts', 'keep_others': True}}
+    rows, log, warns = {'unit_variants': [{'unit': KEY, 'variant': SRC}]}, {}, []
+    art = ua.build(g, files, u, rows, MOD, warns, log)
+    out = uv.apply(g, files, u, rows, art, log, warns)
+    helm = [short(m) for m in slot_models(out[uv.own_path(KEY)], 'helm')]
+    check('add-on output: the wig twice (How often 2), Helm 1 once, each with its red_paint twin as often, the wig first',
+          helm == [f'{KEY}_helm_wig', f'{KEY}_helm_wig', f'{KEY}_helm_1', f'{KEY}_helm_1__red_paint',
+                   f'{KEY}_helm_wig__red_paint', f'{KEY}_helm_wig__red_paint'], str(helm))
+    ck = Checker(None, ua._Overlay(files, {**art, **out}))
+    bad = [p for p in out if p.endswith('.wsmodel') and any(ck.walk(norm(p))[1:])]
+    check('add-on output: the twins resolve; the bodies (not repainted) get none', not bad and
+          not any('body' in p and '__red' in p for p in out), str(bad))
+
+
 if __name__ == '__main__':
-    for t in (t_unchanged, t_weights, t_keep_ca, t_colours, t_ca_only, t_ids_and_card, t_real_round_trip, t_real_build):
+    for t in (t_unchanged, t_weights, t_keep_ca, t_colours, t_ca_only, t_ids_and_card, t_real_round_trip, t_real_build,
+              t_addon_output):
         try:
             t()
         except Exception as e:   # a crash is a FAIL with its reason

@@ -4986,6 +4986,97 @@ def _breakup_preview_move(frames, f, b, shift):
     return s.inverted() @ frames[f][b] @ frames[0][b].inverted() @ s
 
 
+
+@check("50 variety inside a unit (Slots from Collections, How often, Export Colour Variant)")
+def c_variety(name):
+    """Added by a separate AI (round 10, builder "variety"). Naming rules (a mesh named helm_2 keeps version 2, so the
+    Helm collection's own meshes are numbered round it). Meshes sorted into collections Body (two bodies), Helm/1 and
+    Helm/wig x2 (two boxes worn together) get their slots, versions and How often by one click; Export Pharaoh Unit
+    (Parts) writes How often into the parts list; Export Colour Variant writes nothing while nothing changed, and after
+    the helmet's material turns red writes only the helmet set's changed textures, under the export's own names."""
+    va = importlib.import_module(ADDON + ".core.variety")
+    tags, unplaced = va.plan_tags([("a", ["Helm"]), ("b", ["wig x2"]), ("c", ["Helm"]), ("Shield", ["Scene Collection"]),
+                                   ("helm_2", ["Scene Collection"])], {"Helm": "Unit", "wig x2": "Helm", "Unit": None})
+    pure = tags == {"a": ("Helm", "1", 1), "c": ("Helm", "3", 1), "b": ("Helm", "wig", 2), "helm_2": ("Helm", "2", 1)} \
+        and unplaced == ["Shield"] and va.from_name("Helm.001") == ("Helm", "2", None)
+    if not need(TW_RIG_GLTF):
+        return log("PASS" if pure else "FAIL", name, f"naming rules only (needs TW_RIG_GLTF for the export): {tags} {unplaced}")
+    p = fresh()
+    tobjs = import_any(TW_RIG_GLTF)
+    tgt = arm_of(tobjs)
+    unit = [o for o in tobjs if o.type == "MESH" and o.vertex_groups]
+    if not unit:
+        return log("SKIP", name, "the glTF has no skinned mesh")
+    p.target_armature = tgt
+    b1 = unit[0]
+    for o in [o for o in tobjs if o.type == "MESH" and o is not b1]:
+        bpy.data.objects.remove(o)
+    b2 = b1.copy(); b2.data = b1.data.copy(); b2.name = "check_body_b"
+    mat = bpy.data.materials.new("check_helm_paint"); mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1.0)
+    head = tgt.matrix_world @ tgt.data.bones["head"].head_local
+    boxes = []
+    for i in range(3):
+        bpy.ops.mesh.primitive_cube_add(size=0.1 + 0.02 * i, location=tuple(head))
+        bx = bpy.context.active_object; bx.name = f"check_helm_{i}"
+        bx.data.materials.append(mat)
+        g = bx.vertex_groups.new(name="head"); g.add(list(range(len(bx.data.vertices))), 1.0, "REPLACE")
+        bx.parent = tgt; md = bx.modifiers.new("Armature", "ARMATURE"); md.object = tgt
+        boxes.append(bx)
+    cols = {}
+    for cname, parent in (("Body", None), ("Helm", None), ("1", "Helm"), ("wig x2", "Helm")):
+        c = bpy.data.collections.new(cname); cols[cname] = c
+        (cols[parent].children if parent else bpy.context.scene.collection.children).link(c)
+    for o, cname in ((b1, "Body"), (b2, "Body"), (boxes[0], "1"), (boxes[1], "wig x2"), (boxes[2], "wig x2")):
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        cols[cname].objects.link(o)
+    bpy.context.view_layer.update()
+    problems = [] if pure else [f"naming rules: {tags} {unplaced}"]
+    r = bpy.ops.tw_bridge.parts_from_collections()
+    got = {o.name: (o.tw_part.slot, o.tw_part.version, o.tw_part.weight) for o in [b1, b2] + boxes}
+    want = {b1.name: ("Body", "1" if b1.name < b2.name else "2", 1), b2.name: ("Body", "2" if b1.name < b2.name else "1", 1),
+            "check_helm_0": ("Helm", "1", 1), "check_helm_1": ("Helm", "wig", 2), "check_helm_2": ("Helm", "wig", 2)}
+    if r != {"FINISHED"} or got != want or p.export_part != "PARTS":
+        problems.append(f"Slots from Collections {r}: {got}, export_part {p.export_part}")
+    folder = OUT / "check_variety"
+    p.output_dir, p.export_name, p.texture_size = str(folder), "check_variety", "512"
+    select_only([b1, b2] + boxes, b1)
+    t0 = time.time()
+    r = bpy.ops.tw_bridge.export_pharaoh_unit()
+    lib = importlib.import_module(ADDON + ".library_ui")
+    out = lib.unit_dir(p)
+    man = json.loads((out / "check_variety_parts.json").read_text()) if (out / "check_variety_parts.json").exists() else {}
+    weights = sorted((m["slot"], m["version"], m.get("weight")) for m in man.get("models", []))
+    if r != {"FINISHED"} or weights != [("Body", "1", 1), ("Body", "2", 1), ("Helm", "1", 1), ("Helm", "wig", 2)]:
+        problems.append(f"export {r}: {weights}")
+    try:
+        bpy.ops.tw_bridge.export_colour_variant(name="same")
+        same = "accepted"
+    except RuntimeError as exc:
+        same = "refused" if "no texture differs" in str(exc) else f"failed: {exc}"
+    if same != "refused" or (out / "variants" / "same").exists():
+        problems.append(f"an unchanged scene as a colour variant was {same}")
+    bsdf.inputs["Base Color"].default_value = (0.8, 0.05, 0.05, 1.0)
+    r = bpy.ops.tw_bridge.export_colour_variant(name="Red Paint")
+    vdir = out / "variants" / "red_paint"
+    written = sorted(f.name for f in vdir.iterdir()) if vdir.is_dir() else []
+    helm_sets = {st for e in man.get("parts", []) if e["object"].startswith("check_helm") for st in e["sets"]}
+    body_sets = {st for e in man.get("parts", []) if not e["object"].startswith("check_helm") for st in e["sets"]}
+    ok_names = written and all(any(f == f"{st}_{sx}.dds" for st in helm_sets for sx in ("diffuse", "specular", "normal", "mask"))
+                               for f in written)
+    if r != {"FINISHED"} or not ok_names or not any(f.endswith("_diffuse.dds") for f in written) \
+            or any(f.startswith(tuple(body_sets - helm_sets)) for f in written if body_sets - helm_sets):
+        problems.append(f"colour variant {r}: wrote {written}; helmet sets {sorted(helm_sets)}")
+    for f in written:
+        if (vdir / f).read_bytes()[:4] != b"DDS " or (vdir / f).read_bytes() == (out / f).read_bytes():
+            problems.append(f"{f} is not a changed DDS")
+    log("PASS" if not problems else "FAIL", name,
+        f"{time.time() - t0:.1f}s; tagged {len(got)} meshes from collections (Helm 'wig x2' = version wig, How often 2); "
+        f"parts list weights {weights}; unchanged scene refused as a colour variant; red helmet wrote {written}"
+        + (f"; problems: {problems[:3]}" if problems else ""))
+
 if __name__ == "__main__":
     if not bpy.app.background:
         raise SystemExit("Run this from the command line with -b so it can't touch an open .blend (see the top of the file).")
