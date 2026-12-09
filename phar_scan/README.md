@@ -283,9 +283,15 @@ control. The states come from the unit, what its art and clips folders hold, and
   It reads only files written since the test started: our log, the newest `script_log*.txt`, and the game's AppData
   `crash_report` and `logs` folders (never the save folders). Then the start file and the helper pack are removed.
   **Read the game's logs** gives the same report at any time.
-- Not built (decisions for the user): straight into a prepared battle without clicking, skipping the intro, a campaign
-  test. Not yet seen in game: the battle and main-menu mod folders, the log switch and CA's crash report layout are
-  read from file names only. Files: `testbattle.py`, `testbattle_report.py`; `py test_testbattle.py` tests it with
+- **Straight into a test battle** (a tick, on by default): the helper pack also carries a battle of its own
+  (`script/unit_editor_test/test_battle.xml`, on CA's battle benchmark map with its generals): your units (up to 8)
+  against the units they were copied from. The main-menu helper starts it with `frontend.start_xml_battle`, as CA's
+  main menu starts its tutorial battles, once per run. Nothing of CA's is replaced.
+- Checked against the game's own scripts (round 10, second pass): main-menu mods load from `script/mod_frontend/`,
+  battle mods from `script/battle/mod/`; the log switch is CA's; CA's mod loader writes `lua_mod_log.txt` under
+  `%APPDATA%\The Creative Assembly\Troy\logs`, which the report reads too (errors in your mod's own scripts show
+  there). Not built (decisions for the user): skipping the intro, a campaign test. Not yet seen in game; CA's crash
+  report layout is not known yet. Files: `testbattle.py`, `testbattle_report.py`; `py test_testbattle.py` tests it with
   fakes. Design and the game files still to read: `docs/designs/testbattle.md`.
 
 ## Known limits

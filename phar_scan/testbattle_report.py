@@ -11,6 +11,10 @@ Read (only files written since the test started, never anything else):
   which the helper pack ships): Lua errors with their file.
 - The game's AppData folder (%APPDATA%\\The Creative Assembly\\PharaohDynasties): files under `crash_report` (a crash)
   and `logs`; small text files are read for lines naming a pack file or a unit. Save folders are never entered.
+- The mod loader's own log, which CA's lib_mod_loader.lua (ModLog) writes to %APPDATA%\\The Creative Assembly\\Troy\\
+  logs\\lua_mod_log.txt even in Pharaoh: "Failed to load mod file [...]" / "Failed to execute loaded mod file [...]"
+  for any mod script, the user's own included. It is rewritten each time scripts start (main menu, battle), so it
+  holds the last of them.
 Nothing is written. The file layouts of the crash report and of the AppData folder are not yet seen on the user's PC
 (design: "Game files needed"), so the reader takes any file there and reads only text it can decode.
 """
@@ -19,15 +23,18 @@ import re
 
 TEST_LOG = 'unit_editor_test_log.txt'
 APPDATA_GAME_DIRS = ('PharaohDynasties', 'Pharaoh')    # under %APPDATA%\The Creative Assembly
+MOD_LOG = ('Troy', 'logs', 'lua_mod_log.txt')          # CA's ModLog path (lib_mod_loader.lua), under the same folder
 NEVER_ENTER = ('save_games', 'save_games_cloud', 'saves', 'savegames')
 TEXT_EXT = ('.txt', '.log', '.xml', '.json', '.ini', '.csv', '')
 MAX_TEXT = 4 * 1024 * 1024
 MAX_FILES = 300
 
-STAGES = ('started', 'frontend', 'battle_loading', 'unit_found', 'battle_started', 'alive', 'battle_over')
+STAGES = ('started', 'frontend', 'test_battle_requested', 'battle_loading', 'unit_found', 'battle_started', 'alive',
+          'battle_over')
 STAGE_WORDS = {
     'started': 'the game started',
     'frontend': 'the main menu was reached with your mod loaded',
+    'test_battle_requested': 'the main menu started the test battle',
     'battle_loading': 'a battle was loading',
     'units_missing': "a battle loaded without your unit in it",
     'unit_found': 'your unit was on the battlefield (deployment)',
@@ -42,6 +49,10 @@ CRASH_WHY = {
     'frontend': ('after the main menu, before a battle\'s scripts ran: while the custom battle screen or the battle '
                  'was loading. The unit card and portrait (section 9) are shown in the custom battle screen; the model, '
                  'textures and animations (sections 7 and 10) are loaded with the battle.'),
+    'test_battle_requested': ('after the main menu started the test battle, before the battle\'s scripts ran: while the '
+                              'battle was loading. Your unit\'s model and textures (section 7) and its animations '
+                              '(section 10) are loaded then. If it happens again with Straight into a test battle '
+                              'unticked and a custom battle set up by hand, it is your unit; if not, tell the editor\'s author.'),
     'battle_loading': ('while the battle was being set up. Your unit\'s model and textures (section 7) and its '
                        'animation table and clips (section 10) are loaded now: the most likely cause is one of them.'),
     'units_missing': ('during a battle your unit wasn\'t in, so most likely not because of your unit. Test again with '
@@ -59,9 +70,13 @@ ERROR_RE = re.compile(r'script error|stack traceback|\berror\b|attempt to (?:ind
 
 
 # ---------------------------------------------------------------- reading
+def _ca_base(appdata=None):
+    return appdata if appdata is not None else os.path.join(os.environ.get('APPDATA', ''), 'The Creative Assembly')
+
+
 def appdata_dir(appdata=None):
     """The game's AppData folder, or None."""
-    base = appdata if appdata is not None else os.path.join(os.environ.get('APPDATA', ''), 'The Creative Assembly')
+    base = _ca_base(appdata)
     for n in APPDATA_GAME_DIRS:
         p = os.path.join(base, n)
         if base and os.path.isdir(p):
@@ -120,7 +135,7 @@ def parse_test_log(text, run=None):
 def gather(game_dir, since, run=None, appdata=None):
     """Everything written since `since` (epoch seconds): {'test': [...], 'script_logs': [(path, text)],
     'crash_files': [paths], 'crash_texts': [(path, text)], 'other_texts': [(path, text)], 'read': [paths]}."""
-    g = {'test': [], 'script_logs': [], 'crash_files': [], 'crash_texts': [], 'other_texts': [], 'read': []}
+    g = {'test': [], 'script_logs': [], 'crash_files': [], 'crash_texts': [], 'other_texts': [], 'mod_log': [], 'read': []}
     p = os.path.join(game_dir, TEST_LOG)
     if os.path.exists(p) and os.path.getmtime(p) >= since:
         g['test'] = parse_test_log(_text(p), run)
@@ -135,6 +150,12 @@ def gather(game_dir, since, run=None, appdata=None):
         t = _text(x)
         if t is not None:
             g['script_logs'].append((x, t)); g['read'].append(x)
+    base = _ca_base(appdata)
+    ml = os.path.join(base, *MOD_LOG) if base else ''
+    if ml and os.path.isfile(ml) and os.path.getmtime(ml) >= since:
+        t = _text(ml)
+        if t is not None:
+            g['mod_log'].append((ml, t)); g['read'].append(ml)
     ad = appdata_dir(appdata)
     if ad:
         for sub, files_key, texts_key in (('crash_report', 'crash_files', 'crash_texts'), ('logs', None, 'other_texts')):
@@ -261,13 +282,13 @@ def explain(g, units, pack_files, mod):
     stages = [e['stage'] for e in test]
     script_text = '\n'.join(t for _, t in g.get('script_logs') or [])
     crashed = bool(g.get('crash_files'))
-    any_sign = bool(test or g.get('script_logs') or crashed or g.get('other_texts'))
+    any_sign = bool(test or g.get('script_logs') or crashed or g.get('other_texts') or g.get('mod_log'))
     reached = []
     if any_sign:
         reached.append('started')
     if 'frontend' in stages or (not test and re.search(r'frontend', script_text, re.I)):
         reached.append('frontend')
-    for s in ('battle_loading', 'units_missing', 'unit_found', 'battle_started', 'alive', 'battle_over'):
+    for s in ('test_battle_requested', 'battle_loading', 'units_missing', 'unit_found', 'battle_started', 'alive', 'battle_over'):
         if s in stages:
             reached.append(s)
     last = reached[-1] if reached else None
@@ -292,19 +313,23 @@ def explain(g, units, pack_files, mod):
                   f'{alive} of {start} alive, {kills.group(1) if kills else "?"} kills')
         unit_lines.append(s + '.')
 
-    errors = _errors(g.get('script_logs') or [], mod)
+    errors = _errors(list(g.get('script_logs') or []) + list(g.get('mod_log') or []), mod)
     for e in test:
         if e['stage'] == 'helper_error':
             errors.append({'line': e['details'], 'where': "the test helper (not your mod: tell the editor's author)",
                            'source': TEST_LOG})
-    texts = list(g.get('script_logs') or []) + list(g.get('crash_texts') or []) + list(g.get('other_texts') or [])
+    texts = (list(g.get('script_logs') or []) + list(g.get('mod_log') or []) + list(g.get('crash_texts') or [])
+             + list(g.get('other_texts') or []))
     mentions = _mentions(texts, pack_files, list(names))
     notes = []
     camera_ok = any(e['stage'] == 'camera' and e['details'] != 'not moved' for e in test)
     if 'unit_found' in reached and not camera_ok:
         notes.append("The camera couldn't be moved onto your unit; look for it near your army's deployment area.")
     if test and 'frontend' not in stages and 'battle_loading' in stages:
-        notes.append('The main-menu helper left no line (the battle one did): the frontend mod folder may differ.')
+        notes.append('The main-menu helper left no line (the battle one did): the main-menu mod folder may differ.')
+    if 'frontend_back' in stages:
+        notes.append('Back in the main menu after the battle: the test battle was not started again (set up a custom '
+                     'battle to test once more, or quit and click Test in a battle).')
 
     # the verdict
     if not any_sign:
@@ -335,6 +360,10 @@ def explain(g, units, pack_files, mod):
         verdict = 'Your unit was in the battle and the game didn\'t crash; the battle was left before it ended.'
     elif 'unit_found' in reached:
         verdict = 'Your unit was on the field and the game didn\'t crash; the battle was left during deployment.'
+    elif 'test_battle_requested' in reached:
+        verdict = ('The main menu started the test battle, but no battle\'s scripts ran and the game closed without a '
+                   'crash report: the game may have refused the test battle. Untick Straight into a test battle and set '
+                   'up a custom battle by hand, and tell the editor\'s author.')
     elif 'frontend' in reached:
         verdict = 'The game reached the main menu with your mod and closed without a crash; no battle was played.'
     else:

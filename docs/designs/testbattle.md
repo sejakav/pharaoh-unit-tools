@@ -81,18 +81,13 @@ lines of the launcher's `used_mods.txt` into our start file. Read-only.
 
 ## Decisions for the user (not built)
 
-1. **Straight into a battle without clicking.** (a) The helper pack carries its own `battle_benchmark.xml` with your
-   unit against a CA unit, so *Options, Graphics, Benchmark* is the battle (CA's benchmark is untouched in normal
-   play: the helper is loaded only in test runs). (b) If the game has a start command that runs a benchmark or battle
-   file (the `.benchmark` file and CA's generator will tell), the start file can say it and the game opens in the
-   battle. (c) A frontend script that clicks through the custom battle screens: works without CA's battle files but
-   breaks when CA changes the screens. Recommended: (a), then try (b). Needs the files listed below.
+1. **Straight into a battle without clicking**: answered and built in the second pass below (no CA file replaced).
 2. **Where the helper lives.** Built: in `data/` like the mod's own pack, deleted after the run (while the game runs
    the launcher would list it, unticked). Alternative: outside `data/` via an `add_working_directory` line (the
    launcher uses this for Workshop mods; unproven for our files).
 3. **Skipping the intro movies** would mean changing the game's preferences file (the user's settings): not built.
-4. **A campaign test** (the unit in a campaign army) needs a save or a scripted new campaign: saves are off limits, so
-   not built.
+4. **A campaign test** (the unit in a campaign army): `frontend.start_xml_battle` can start a new campaign after the
+   battle (its second argument), but a new campaign writes saves (autosaves): not built.
 
 ## Game files needed (paths from pack_index; the coordinator extracts)
 
@@ -118,3 +113,48 @@ In game (next PC check): see the report.
 
 Size: M. Risks: a direct `Pharaoh.exe` start might be relaunched through Steam without our argument (the map tools'
 runs say it works); the battle and frontend mod folders and the log switch are by analogy until the files are read.
+
+## Second pass: checked against the game's own files (9 Dec, files from the user's game in ca_real3)
+
+What the first pass guessed, and what CA's files say:
+
+| Guess | CA's files | Change |
+| --- | --- | --- |
+| battle mods in `script/battle/mod/` | `lib_mod_loader.lua`: `/script/_lib/mod/`, `/script/battle/mod/` | none |
+| main-menu mods in `script/frontend/mod/` | **`/script/mod_frontend/`** | **fixed**: `script/mod_frontend/unit_editor_test_frontend.lua` |
+| `bm` exists when battle mods load | `lib_header.lua` makes `bm`, then loads the mods; `battle_manager:new()` returns the first object (docs) | none |
+| script-log switch `script/enable_console_logging` | `all_scripted.lua`: `common.filesystem_lookup("/script/", "enable_console_logging")`; log `script_log_DDMMYY_HHMM.txt` in the working folder | none |
+| `bm:alliances()...units()` | `alliances()` and `armies():item()` are used by CA's scripts; `army:units()` is not in the docs read | now `bm:num_alliances()`, `bm:num_armies_in_alliance()`, `bm:get_scriptunits_for_army()` (documented; `.unit` as CA's scripts use it), the old path only as fallback |
+| `unit:type()` is the unit key | docs: "the unit type ... from the land_units table" | none (a new unit's land unit has its key; a changed unit's land key was already looked for) |
+| `bm:time_elapsed_ms()` | not documented | **fixed**: the helper counts seconds from the start of the fight (`os.time`) |
+| `camera:move_to(pos, target, 1, false, 0)`, `v()`, `repeat_callback(f, ms, name)`, phases Deployment / Deployed / Complete | as documented and used by CA | none |
+
+Also found: CA's mod loader logs every mod script it loads or fails to load ("Failed to execute loaded mod file [...],
+error is ...") to `%APPDATA%\The Creative Assembly\Troy\logs\lua_mod_log.txt` (Troy's path, kept in Pharaoh),
+rewritten each time scripts start. The report now reads it: an error in the user's own campaign scripts shows there.
+The test checks every game function the helper calls against CA's docs and scripts (`t_real`, with `TW_CA_REAL3`).
+
+### Decision 1, worked out: the helper's own test battle (built, on by default, a tick turns it off)
+
+- **CA's benchmark (option a) is not needed.** `benchmarks/battle_benchmark.benchmark` only names
+  `script\benchmarks\battle_benchmark\battle_benchmark.xml`; overriding it would replace a CA file in the helper
+  pack and still need the Options clicks. Better: CA's main menu starts its tutorial battles with
+  **`frontend.start_xml_battle(<xml path>)`** (`frontend_prelude.lua`; `frontend.html`: "Starts a battle from xml"),
+  and the battle XML format is the one of CA's benchmark and QA battles.
+- So the helper pack carries a battle of its own, under a path of its own (`script/unit_editor_test/test_battle.xml`
+  and `test_battle.lua`), and the main-menu helper starts it 3 s after the main menu is up. Nothing of CA's is
+  replaced; the files exist only in the helper pack, which only our start file names and which is removed afterwards.
+  No launcher list, preference or save is touched (no campaign follows the battle).
+- The battle: CA's benchmark map, catchment, weather, camera and its two generals and factions (Tausret's
+  `phar_main_bodyguard_egy_taus_khopesh_light_average`, Amenmesse's `phar_main_bodyguard_egy_amen_spear_medium_large`,
+  both still in main_units), on CA's own unit places. On the player's side the mod's units (up to 8); against each
+  the unit it was copied from (a changed game unit meets itself), so the fight is even and the difference is the
+  user's model and clips. Men at 3/4 of main_units, as CA's benchmark sets every unit (120 -> 90, 90 -> 68). CA's
+  benchmark mixes units of many factions in each army, so the user's unit can stand with Tausret whatever its faction.
+- The battle script starts as CA's do (`load_script_libraries(); bm = battle_manager:new(empire_battle:new())`), which
+  also loads the battle helper: camera on the unit, the log lines. The armies fight under the game's own control.
+- Once per run: not again when the player returns to the main menu from the battle (`core:previous_game_mode_was_battle()`)
+  or when our log already has this run's request. Then the custom battle way still works, with the same helper.
+- Unknown until the PC: whether the AI side advances by itself in an XML battle without a script ordering it, and
+  whether `start_xml_battle` accepts a battle from a mod pack (it reads through the game's file system, as the log
+  switch does). The report says so when the battle was asked for and never loaded.

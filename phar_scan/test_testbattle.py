@@ -48,8 +48,8 @@ def sha(path):
 class FakeGDB:
     def __init__(self):
         self.t = {
-            'main_units': [{'unit': 'phar_main_nat_khopesh', 'land_unit': 'phar_main_nat_khopesh_land'},
-                           {'unit': 'phar_main_nat_spear', 'land_unit': 'phar_main_nat_spear'}],
+            'main_units': [{'unit': 'phar_main_nat_khopesh', 'land_unit': 'phar_main_nat_khopesh_land', 'num_men': 120},
+                           {'unit': 'phar_main_nat_spear', 'land_unit': 'phar_main_nat_spear', 'num_men': 90}],
             'units_custom_battle_permissions': [
                 {'unit': 'phar_main_nat_khopesh', 'faction': 'phar_main_ramesses'},
                 {'unit': 'phar_main_nat_khopesh', 'faction': 'phar_main_seti'},
@@ -60,7 +60,7 @@ class FakeGDB:
 
 
 NAMES = {'factions_screen_name_phar_main_ramesses': 'Ramesses', 'factions_screen_name_phar_main_seti': 'Seti',
-         'land_units_onscreen_name_phar_main_nat_spear': 'Nile Spearmen'}
+         'land_units_onscreen_name_phar_main_nat_spear': 'Nile Spearmen', 'land_units_onscreen_name_phar_main_nat_khopesh': 'Khopesh Men'}
 
 
 def name_of(prefix, key):
@@ -68,7 +68,7 @@ def name_of(prefix, key):
 
 
 SPEC = {'mod_name': 'my_units', 'units': [
-    {'key': 'my_sun_guard', 'name': 'Sun Guard', 'clone_from': 'phar_main_nat_khopesh', 'cb_same': True},
+    {'key': 'my_sun_guard', 'name': 'Sun Guard', 'clone_from': 'phar_main_nat_khopesh', 'cb_same': True, 'set': {'main_units.num_men': 100}},
     {'key': 'my_desert_bows', 'name': 'Desert Bows', 'clone_from': 'phar_main_nat_khopesh', 'custom_battle_factions': ['my_faction']},
     {'kind': 'change', 'unit': 'phar_main_nat_spear', 'set': {}},
     {'key': 'my_lonely', 'name': 'Lonely', 'clone_from': 'phar_main_nat_khopesh', 'custom_battle_factions': []}],
@@ -88,6 +88,13 @@ def t_units():
           by['phar_main_nat_spear']['keys'] == ['phar_main_nat_spear'] and by['phar_main_nat_spear']['name'] == 'Nile Spearmen', by['phar_main_nat_spear'])
     ch = tb.test_units({'units': [{'kind': 'change', 'unit': 'phar_main_nat_khopesh'}]}, FakeGDB(), name_of)[0]
     check('a changed unit whose land unit has another key: both keys', ch['keys'] == ['phar_main_nat_khopesh', 'phar_main_nat_khopesh_land'], ch['keys'])
+    check('men: the spec\'s own number, else the copied unit\'s', by['my_sun_guard']['men'] == 100 and by['my_desert_bows']['men'] == 120, by)
+    check('the test battle\'s opponent: the copied unit, with its name and men', by['my_sun_guard']['opponent'] == 'phar_main_nat_khopesh'
+          and by['my_sun_guard']['opponent_name'] == 'Khopesh Men' and by['my_sun_guard']['opponent_men'] == 120, by['my_sun_guard'])
+    check('a changed game unit meets itself', by['phar_main_nat_spear']['opponent'] == 'phar_main_nat_spear')
+    auto = tb.in_game_steps(us, auto_battle=True)
+    check('straight into the test battle: said, with who meets whom, then the custom battle way',
+          auto[0].startswith('The game goes straight') and 'Sun Guard against Khopesh Men' in auto[0] and auto[2].startswith('Battle, Custom battle'), auto[:3])
     steps = tb.in_game_steps(us)
     check('what to click names the faction and the unit', steps[0].startswith('Battle, Custom battle, choose Ramesses (or Seti')
           and 'add Sun Guard' in steps[0], steps[0])
@@ -145,8 +152,38 @@ def t_lua():
     files = tb.helper_files('20261209-010203', 'my_units', us)
     check('helper pack: battle script, main-menu script, the log switch, nothing else',
           sorted(files) == sorted([tb.BATTLE_SCRIPT, tb.FRONTEND_SCRIPT, tb.LOG_SWITCH]), sorted(files))
-    check('helper scripts sit in the mod folders, not over any CA file',
-          all(p.startswith(('script/battle/mod/', 'script/frontend/mod/')) for p in files if p.endswith('.lua')))
+    check('helper scripts sit in the mod folders CA\'s mod loader reads, not over any CA file',
+          all(p.startswith(('script/battle/mod/', 'script/mod_frontend/')) for p in files if p.endswith('.lua')))
+    auto = tb.helper_files('20261209-010203', 'my_units', us, auto_battle=True)
+    check('with the test battle: its XML and script too, under a folder of their own',
+          sorted(set(auto) - set(files)) == sorted([tb.TEST_BATTLE_XML, tb.TEST_BATTLE_LUA]) and tb.TEST_BATTLE_XML.startswith('script/unit_editor_test/'))
+    fea = auto[tb.FRONTEND_SCRIPT].decode()
+    check('main menu with the test battle: Lua balanced', not lua_problems(fea), lua_problems(fea))
+    check('main menu: starts the test battle the way CA starts its tutorial battles', 'frontend.start_xml_battle(XML)' in fea
+          and f'local XML = "{tb.TEST_BATTLE_XML}"' in fea and 'local AUTO = true' in fea)
+    check('main menu: not again after the battle, nor twice in a run', 'previous_game_mode_was_battle()' in fea
+          and 'test_battle_requested' in fea and 'asked_before()' in fea)
+    check('main menu: started through try() after the UI is up', 'try("start test battle", start_battle)' in fea
+          and 'add_ui_created_callback' in fea and 'is_ui_created()' in fea)
+    check('main menu without the test battle: AUTO off', 'local AUTO = false' in files[tb.FRONTEND_SCRIPT].decode())
+    tbl = auto[tb.TEST_BATTLE_LUA].decode()
+    check('test battle script: starts like CA\'s battle scripts, Lua balanced', tbl.count('load_script_libraries();') == 1
+          and 'bm = battle_manager:new(empire_battle:new());' in tbl and not lua_problems(tbl), lua_problems(tbl))
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(auto[tb.TEST_BATTLE_XML])
+    al = root.findall('alliance')
+    yours = [u.find('unit_type').get('type') for u in al[0].find('army').findall('unit')]
+    theirs = [u.find('unit_type').get('type') for u in al[1].find('army').findall('unit')]
+    check('test battle: your units with a CA general, against the copied units with a CA general',
+          yours == ['phar_main_bodyguard_egy_taus_khopesh_light_average', 'my_sun_guard', 'my_desert_bows', 'phar_main_nat_spear', 'my_lonely']
+          and theirs == ['phar_main_bodyguard_egy_amen_spear_medium_large', 'phar_main_nat_khopesh', 'phar_main_nat_khopesh', 'phar_main_nat_spear', 'phar_main_nat_khopesh'], (yours, theirs))
+    men = [int(u.get('num_soldiers')) for u in al[0].find('army').findall('unit')]
+    check('test battle: men at 3/4 of the table, as CA\'s benchmark', men == [68, 75, 90, 68, 90], men)
+    check('test battle: its script is the helper\'s own', root.find('battle_description/battle_script').text == 'script\\unit_editor_test\\test_battle.lua')
+    many = tb.battle_xml([dict(us[0], key=f'k{i}') for i in range(12)])
+    r2 = ET.fromstring(many)
+    pos = [(u.find('position').get('x'), u.find('position').get('y')) for u in r2.find('alliance').find('army').findall('unit')]
+    check('test battle: at most 8 of your units, each in its own place', len(pos) == 1 + tb.MAX_TEST_UNITS and len(set(pos)) == len(pos), pos)
     bat, fe = files[tb.BATTLE_SCRIPT].decode(), files[tb.FRONTEND_SCRIPT].decode()
     for name, src in (('battle', bat), ('main menu', fe)):
         p = lua_problems(src)
@@ -161,6 +198,9 @@ def t_lua():
     check('no battle-manager call outside a function or try', not [l for l in bat.splitlines() if l.startswith('bm')])
     check('camera, timer and phases go through try()', 'try("camera", look_at' in bat and 'try("timer"' in bat
           and bat.count('register_phase_change_callback') == 3)
+    check('units found through the script units CA\'s battle manager makes', 'bm:get_scriptunits_for_army(a, b)' in bat
+          and 'bm:num_alliances()' in bat and 'bm:num_armies_in_alliance(a)' in bat)
+    check('no undocumented battle clock', 'time_elapsed_ms' not in bat and 'os.time()' in bat)
     check('every unit read goes through call() (pcall)', all(f'call(u, "{m}")' in bat or f'call(f.unit, "{m}")' in bat
                                                            for m in ('type', 'number_of_men_alive', 'initial_number_of_men', 'number_of_enemies_killed', 'position')))
     check('battle script writes nothing but its own log', bat.count('io.open(') == 2 and '"a")' in bat and '"r")' in bat)
@@ -322,7 +362,7 @@ def t_report(tmp):
             'variantmeshes/wh_variantmodels/hu1/my_units/tex/sun_guard_body_base_colour.dds',
             'animations/battle/humanoid01/my_units/my_sun_guard_attack_1.anim', 'script/campaign/mod/my_units.lua']
 
-    def scenario(name, test_lines=(), script_log=None, crash=False, crash_text=None, old_log=False, other=None):
+    def scenario(name, test_lines=(), script_log=None, crash=False, crash_text=None, old_log=False, other=None, mod_log=None):
         game = os.path.join(tmp, 'r_' + name)
         ad = os.path.join(tmp, 'r_' + name + '_ad')
         os.makedirs(game); os.makedirs(os.path.join(ad, 'PharaohDynasties'))
@@ -339,6 +379,8 @@ def t_report(tmp):
                 touch(os.path.join(ad, 'PharaohDynasties', 'crash_report', 'crash_2026', 'crash.txt'), crash_text)
         if other:
             touch(os.path.join(ad, 'PharaohDynasties', 'logs', 'game.log'), other)
+        if mod_log:
+            touch(os.path.join(ad, 'Troy', 'logs', 'lua_mod_log.txt'), mod_log)
         touch(os.path.join(ad, 'PharaohDynasties', 'save_games', 'a.save'), 'failed to load variantmeshes/wh_variantmodels/hu1/my_units/sun_guard_body.rigid_model_v2')
         g = tbr.gather(game, since, run='R', appdata=ad)
         return tbr.explain(g, units, pack, 'my_units'), g
@@ -389,11 +431,95 @@ def t_report(tmp):
     check('a log line naming your script: a script of your mod', any(m['part'] == 'a script of your mod' for m in r['mentions']), r['mentions'])
     r, _ = scenario('other', ['frontend\tx'], other='warning: texture sun_guard_body_base_colour.dds is not a power of two\n')
     check('other game logs: a texture named by its file name', any(m['part'] == 'a texture of the model (section 7)' for m in r['mentions']), r['mentions'])
+    r, _ = scenario('tb_crash', ['frontend\tx', 'test_battle_requested\tscript/unit_editor_test/test_battle.xml'], crash=True)
+    check('crash after the main menu started the test battle: the unit\'s files, and how to tell', r['verdict'].startswith(
+        'The game crashed after the main menu started the test battle') and 'section 7' in r['verdict'] and 'by hand' in r['verdict'], r['verdict'])
+    r, _ = scenario('tb_refused', ['frontend\tx', 'test_battle_requested\tscript/unit_editor_test/test_battle.xml'])
+    check('the test battle asked for but never loaded: said, with the way round', 'may have refused the test battle' in r['verdict'], r['verdict'])
+    r, _ = scenario('tb_back', ['frontend\tx', 'test_battle_requested\tx', 'battle_loading\tx', 'unit_found\tmy_sun_guard\tmen=75/75\tkills=0\tt=-1',
+                                'camera\tmy_sun_guard', 'battle_started\tt=0', 'battle_over\tmy_sun_guard\tmen=70/75\tkills=12\tt=95',
+                                'battle_over\tt=95', 'frontend\tx', 'frontend_back\tback from a battle'])
+    check('back in the main menu after the test battle: a whole battle, and not started again (note)',
+          r['verdict'].startswith('Your unit fought a whole battle') and any('not started again' in n for n in r['notes']), r)
+    ml = ('****************************\nLoading Mods\nLoading mod file [script/battle/mod/unit_editor_test_battle.lua]\n'
+          'Mod [script/battle/mod/unit_editor_test_battle.lua] loaded successfully\n'
+          'Failed to execute loaded mod file [script/campaign/mod/my_units_events.lua], error is: attempt to call a nil value\n')
+    r, g = scenario('modlog', ['frontend\tx'], mod_log=ml)
+    check("the mod loader's log (CA's Troy path) is read", any(p.endswith('lua_mod_log.txt') for p in r['read']), r['read'])
+    check("a script of your mod that failed to run: yours, from the mod loader's log",
+          any(e['where'] == "your mod's script" and 'my_units_events' in e['line'] and e['source'] == 'lua_mod_log.txt' for e in r['errors']), r['errors'])
+    check('loaded-successfully lines are not errors', not any('loaded successfully' in e['line'] for e in r['errors']), r['errors'])
     check('parts: tables, clips, cards', tbr.part_of('db/main_units_tables/x') == "the main_units table (the unit's data rows)"
           and tbr.part_of('animations/battle/humanoid01/x/y.anim') == 'an animation file (section 10)'
           and tbr.part_of('ui/units/icons/x.png') == 'the unit card or portrait (section 9)'
           and tbr.part_of('animations/x.anm.meta') == 'an animation file (section 10)')
     check('a UTF-16 log is read', tbr._text(touch(os.path.join(tmp, 'u16.txt'), 'abc failed to load'.encode('utf-16'))) == 'abc failed to load')
+
+
+# ---------------------------------------------------------------- against the game's own files (when extracted)
+def t_real():
+    """The guesses of the first pass, checked against CA's scripts, docs and battle files from the user's game
+    (TW_CA_REAL3, default /home/claude/ca_real3; skipped when absent)."""
+    root = os.environ.get('TW_CA_REAL3') or '/home/claude/ca_real3'
+    if not os.path.isfile(os.path.join(root, 'script', '_lib', 'lib_mod_loader.lua')):
+        print('[SKIP] the game\'s scripts are not here (TW_CA_REAL3)')
+        return
+    rd = lambda *p: open(os.path.join(root, *p), 'rb').read()
+
+    def txt(*p):
+        b = rd(*p)
+        return b.decode('utf-16') if b[:2] in (b'\xff\xfe', b'\xfe\xff') else b.decode('utf-8', 'replace')
+    loader = txt('script', '_lib', 'lib_mod_loader.lua')
+    check("CA's mod loader reads the battle helper's folder", '"/script/battle/mod/"' in loader and tb.BATTLE_SCRIPT.startswith('script/battle/mod/'))
+    check("CA's mod loader reads the main-menu helper's folder", '"/script/mod_frontend/"' in loader and tb.FRONTEND_SCRIPT.startswith('script/mod_frontend/'))
+    check("CA's mod log path is the one the report reads", 'The Creative Assembly/Troy/logs/lua_mod_log.txt' in loader and tbr.MOD_LOG == ('Troy', 'logs', 'lua_mod_log.txt'))
+    alls = txt('script', 'all_scripted.lua')
+    check("CA's script-log switch is the helper's file", 'filesystem_lookup("/script/", "enable_console_logging")' in alls
+          and tb.LOG_SWITCH == 'script/enable_console_logging' and '"script_log_"' in alls)
+    header = txt('script', '_lib', 'lib_header.lua')
+    check('the battle manager exists before battle mods load', header.index('bm = battle_manager:new()') < header.index('force_require("lib_mod_loader")'))
+    check("CA starts battles from XML in the main menu", 'frontend.start_xml_battle(' in txt('script', 'frontend_prelude.lua'))
+    import re as _re
+    import html as _html
+
+    def doc(*p):
+        return _html.unescape(_re.sub(r'<[^>]+>', ' ', txt(*p)))
+    docs = ' '.join(doc('documentation', 'script', 'battle', f) for f in os.listdir(os.path.join(root, 'documentation', 'script', 'battle')))
+    fdocs = ' '.join(doc('documentation', 'script', 'frontend', f) for f in os.listdir(os.path.join(root, 'documentation', 'script', 'frontend')) if f.endswith('.html'))
+    scripts = loader + header + txt('script', '_lib', 'lib_core.lua') + txt('script', 'benchmarks', 'battle_benchmark', 'battle_benchmark.lua') \
+        + txt('script', 'battle', 'intro_battles', 'qa_test', 'battle_start.lua') + txt('script', 'frontend_prelude.lua')
+    us = tb.test_units(SPEC, FakeGDB(), name_of)
+    files = tb.helper_files('r', 'my_units', us, auto_battle=True)
+    lua = files[tb.BATTLE_SCRIPT].decode() + files[tb.FRONTEND_SCRIPT].decode()
+    called = set(_re.findall(r'(?:bm|core|frontend|tm|cam|bm:camera\(\)):?\.?([a-z_]+)\(', lua)) | set(_re.findall(r'call\([a-z.]+, "([a-z_]+)"\)', lua))
+    unknown = sorted(m for m in called if m not in docs + fdocs and f':{m}(' not in scripts and f'.{m}(' not in scripts)
+    check("every game function the helper calls is in CA's docs or CA's own scripts", not unknown, unknown)
+    import xml.etree.ElementTree as ET
+    bench = ET.fromstring(txt('script', 'benchmarks', 'battle_benchmark', 'battle_benchmark.xml').encode('utf-8').replace(b'<?xml version="1.0"?>', b''))
+    ours = ET.fromstring(files[tb.TEST_BATTLE_XML])
+
+    def tags(e):
+        return {c.tag for c in e}
+    check('test battle XML: the same top-level parts as CA\'s benchmark', tags(ours) == tags(bench), (tags(ours), tags(bench)))
+    check('test battle XML: armies, units and battle description shaped as CA\'s',
+          tags(ours.find('alliance/army')) == tags(bench.find('alliance/army'))
+          and tags(ours.find('alliance/army/unit')) == tags(bench.find('alliance/army/unit'))
+          and tags(ours.find('battle_description')) == tags(bench.find('battle_description'))
+          and tags(ours.find('alliance')) == tags(bench.find('alliance')))
+    check("test battle XML: CA's benchmark map, weather and camera", all(ours.find(f'battle_map_definition/{t}').text == bench.find(f'battle_map_definition/{t}').text for t in ('name', 'catchment_area', 'campaign'))
+          and [t.text for t in ours.findall("battle_map_definition/tile_upgrade")] == [t.text for t in bench.findall("battle_map_definition/tile_upgrade")]
+          and ours.find('weather/environment_key').text == bench.find('weather/environment_key').text
+          and ours.find('alliance/army/camera_start_position').attrib == bench.find('alliance/army/camera_start_position').attrib)
+    for i, a in enumerate(bench.findall('alliance')):
+        g = a.find('army/unit')
+        side = tb.BENCH['sides'][i]
+        check(f"test battle side {i + 1}: CA's faction, general and his place", a.find('army/faction').text == side['faction']
+              and g.find('unit_type').get('type') == side['general']
+              and (float(g.find('position').get('x')), float(g.find('position').get('y')), float(g.find('orientation').get('radians'))) == side['general_at'])
+    lines_ca = {(float(u.find('position').get('x')), float(u.find('position').get('y'))) for u in bench.iter('unit')}
+    check("test battle: every front-line place is one of CA's own unit places", all(p in lines_ca for s in tb.BENCH['sides'] for p in s['line']))
+    pairs = [(int(u.get('num_soldiers')), u.find('unit_type').get('type')) for u in bench.iter('unit')]
+    check("CA's benchmark: generals at 68 men (3/4 of 90)", all(n == tb.BENCH['general_men'] for n, t in pairs if 'bodyguard' in t))
 
 
 # ---------------------------------------------------------------- the editor's hooks
@@ -429,7 +555,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='tb_test_')
     try:
         for t in (t_units, lambda: t_start_file(tmp), t_lua, lambda: t_helper_pack(tmp), lambda: t_run(tmp),
-                  lambda: t_report(tmp), lambda: t_editor(tmp)):
+                  lambda: t_report(tmp), t_real, lambda: t_editor(tmp)):
             try:
                 t()
             except Exception as exc:   # a crash is a FAIL with its reason, the other parts still run

@@ -11,12 +11,27 @@ Saves are never opened: the report reads only log and crash files, and skips any
 
 What goes into the game besides the mod's own pack: a small helper pack (HELPER_PACK, in data/ next to the mod's pack,
 named only in our start file, removed when the game has closed) with a battle script that finds the mod's units,
-moves the camera onto the first one and writes one line per event to TEST_LOG in the game folder, a frontend script
-that writes one line when the main menu's scripts run, and the empty `script/enable_console_logging` that turns on
-CA's script log. Nothing of CA's is replaced. Every game call in the scripts runs inside pcall.
+moves the camera onto the first one and writes one line per event to TEST_LOG in the game folder, a main-menu script
+that writes one line and (unless the user unticks it) starts the helper's own test battle, and the empty
+`script/enable_console_logging` that turns on CA's script log. Nothing of CA's is replaced: every file has a path of
+its own. Every game call in the scripts runs inside pcall.
 
-Not built (decisions for the user, see the design): starting straight into a prepared battle, skipping the intro,
-a campaign test.
+Checked against the game's own scripts (round 10 second pass, files extracted from the user's game):
+- lib_mod_loader.lua: battle mods load from /script/battle/mod/, main-menu mods from /script/mod_frontend/ (not
+  script/frontend/mod/), both also from /script/_lib/mod/; each file once per name, in a pcall; the battle manager `bm`
+  exists before (lib_header.lua makes it, then loads the mods), and battle_manager:new() returns that same object.
+  The loader's own log (ModLog) goes to %APPDATA%\\The Creative Assembly\\Troy\\logs\\lua_mod_log.txt (CA's path).
+- all_scripted.lua: the script log is on when common.filesystem_lookup("/script/", "enable_console_logging") finds the
+  file (a pack's file counts); it is script_log_DDMMYY_HHMM.txt in the game's working folder.
+- frontend_prelude.lua starts CA's tutorial battles with frontend.start_xml_battle(<xml path>) (frontend.html: "Starts
+  a battle from xml"); the battle XML format is CA's benchmark and QA battles' (battle_benchmark.xml, qa_test/battle.xml).
+  The test battle copies the map, weather and camera of CA's battle benchmark (phar_mou_16x16_01, catchment_05).
+- battle_unit:type() is the land unit key; battle_camera:move_to(position, target, seconds, linear, fov);
+  bm:num_alliances(), bm:num_armies_in_alliance(), bm:get_scriptunits_for_army() (script_units :count/:item, .unit);
+  bm:repeat_callback(f, ms, name); bm:register_phase_change_callback("Deployment" / "Deployed" / "Complete", f);
+  v(x, y, z). There is no documented battle clock, so the helper counts seconds itself (os.time).
+
+Not built (decisions for the user, see the design): skipping the intro, a campaign test.
 """
 import hashlib
 import json
@@ -35,7 +50,10 @@ TEST_LOG = tbr.TEST_LOG                          # unit_editor_test_log.txt in t
 LAUNCHER_LIST = 'used_mods.txt'                  # the launcher's list: read only, never written
 STATE = 'testbattle_state.json'                  # in phar_scan/out
 BATTLE_SCRIPT = 'script/battle/mod/unit_editor_test_battle.lua'
-FRONTEND_SCRIPT = 'script/frontend/mod/unit_editor_test_frontend.lua'
+FRONTEND_SCRIPT = 'script/mod_frontend/unit_editor_test_frontend.lua'   # lib_mod_loader.lua: the main-menu mod folder
+TEST_BATTLE_XML = 'script/unit_editor_test/test_battle.xml'   # the helper's own battle (a path of its own)
+TEST_BATTLE_LUA = 'script/unit_editor_test/test_battle.lua'
+MAX_TEST_UNITS = 8
 LOG_SWITCH = 'script/enable_console_logging'
 ALIVE_EVERY_MS = 15000
 WATCH_EVERY_S = 10
@@ -71,14 +89,24 @@ def test_units(spec, gdb=None, name_of=None):
         if u.get('kind') == 'change' and land and land not in keys:
             keys.append(land)
         name = u.get('name') or (name_of('land_units_onscreen_name_', key) if u.get('kind') == 'change' else key)
+        opp = key if u.get('kind') == 'change' else (u.get('clone_from') or key)   # the test battle's opponent
+        men = (u.get('set') or {}).get('main_units.num_men') or (main.get(key) or main.get(opp) or {}).get('num_men')
         out.append({'key': key, 'keys': keys, 'name': name,
-                    'factions': [(f, mod_facs.get(f) or name_of('factions_screen_name_', f)) for f in facs]})
+                    'factions': [(f, mod_facs.get(f) or name_of('factions_screen_name_', f)) for f in facs],
+                    'men': int(men) if men else None, 'opponent': opp,
+                    'opponent_name': name_of('land_units_onscreen_name_', opp) if opp != key or u.get('kind') == 'change' else name,
+                    'opponent_men': int((main.get(opp) or {}).get('num_men') or men or 0) or None})
     return out
 
 
-def in_game_steps(units):
+def in_game_steps(units, auto_battle=False):
     """What to click in the game, in plain words (one line per unit)."""
     lines = []
+    if auto_battle and units:
+        vs = ', '.join(f"{u['name']} against {u.get('opponent_name') or u.get('opponent')}" for u in units[:MAX_TEST_UNITS])
+        lines.append(f"The game goes straight from the main menu into a test battle: {vs}. Click Start battle when "
+                     "you have looked at the deployment.")
+        lines.append('If no battle opens after the main menu, or to test again after the battle, set up a custom battle:')
     for u in units:
         if u['factions']:
             fac = u['factions'][0][1] + (f" (or {', '.join(n for _, n in u['factions'][1:4])})" if len(u['factions']) > 1 else '')
@@ -185,17 +213,62 @@ def _lua_common(run, mod, env):
     ]
 
 
-def frontend_lua(run, mod):
-    return '\n'.join(_lua_common(run, mod, 'main menu') + [
+def frontend_lua(run, mod, auto_battle=False):
+    """The main-menu helper: one line when it runs; with auto_battle, the helper's own test battle once per run
+    (not again when the player comes back from a battle, nor when this run already asked for it)."""
+    body = _lua_common(run, mod, 'main menu') + [
+        f'local XML = {_lua(TEST_BATTLE_XML)}',
+        f'local AUTO = {"true" if auto_battle else "false"}',
+        '-- asked for already in this run? (our own log has the line)',
+        'local function asked_before()',
+        '  local found = false',
+        '  pcall(function()',
+        '    local f = io.open(LOGFILE, "r")',
+        '    if f then',
+        '      for l in f:lines() do',
+        '        if string.find(l, RUN .. "\\t", 1, true) == 1 and string.find(l, "\\ttest_battle_requested\\t", 1, true) then found = true end',
+        '      end',
+        '      f:close()',
+        '    end',
+        '  end)',
+        '  return found',
+        'end',
+        'local function start_battle()',
+        '  if core:previous_game_mode_was_battle() then',
+        '    line("frontend_back", "back from a battle: the test battle is not started again")',
+        '    return',
+        '  end',
+        '  if asked_before() then',
+        '    line("frontend_back", "the test battle was already started in this run")',
+        '    return',
+        '  end',
+        '  line("test_battle_requested", XML)',
+        '  frontend.start_xml_battle(XML)',
+        'end',
+        'local function soon()',
+        '  if tm then',
+        '    try("timer", function() tm:callback(function() try("start test battle", start_battle) end, 3000, "unit_editor_test_start") end)',
+        '  else',
+        '    try("start test battle", start_battle)',
+        '  end',
+        'end',
         'if in_test_run() then',
         '  line("frontend", "main menu scripts ran with mod " .. MOD)',
+        '  if AUTO then',
+        '    if core:is_ui_created() then',
+        '      soon()',
+        '    else',
+        '      try("ui created", function() core:add_ui_created_callback(function() soon() end) end)',
+        '    end',
+        '  end',
         'end',
-    ]) + '\n'
+    ]
+    return '\n'.join(body) + '\n'
 
 
 def battle_lua(run, mod, units):
-    """The battle helper: find the mod's units by key, camera onto the first at deployment, men alive every 15 s,
-    the end of the battle."""
+    """The battle helper (in every battle of a test run, the custom battles too): find the mod's units by land unit key,
+    camera onto the first at deployment, men alive every 15 s, the end of the battle."""
     keys = {}
     for u in units:
         for k in u['keys']:
@@ -208,30 +281,40 @@ def battle_lua(run, mod, units):
         '  if ok then return v end',
         '  return nil',
         'end',
+        '-- no documented battle clock: count seconds from the start of the fight ourselves',
+        'local t0 = nil',
         'local function secs()',
-        '  local ok, t = pcall(function() return bm:time_elapsed_ms() end)',
-        '  if ok and t then return math.floor(t / 1000) end',
+        '  if not t0 then return -1 end',
+        '  local ok, t = pcall(function() return os.time() - t0 end)',
+        '  if ok and t then return t end',
         '  return -1',
         'end',
         'local found = {}',
+        'local seen, count = {}, 0',
+        'local function add(u, side)',
+        '  local k = call(u, "type") or "?"',
+        '  count = count + 1',
+        '  if count <= 40 then seen[#seen + 1] = k end',
+        '  if KEYS[k] then found[#found + 1] = {unit = u, key = k, side = side} end',
+        'end',
+        '-- every unit: through the script units CA\'s battle manager makes for each army (lib_battle_manager),',
+        '-- else through the alliances (as CA\'s own battle scripts reach armies)',
+        'local function army_units(a, b)',
+        '  local sus = bm:get_scriptunits_for_army(a, b)',
+        '  if sus then',
+        '    for c = 1, sus:count() do add(sus:item(c).unit, a) end',
+        '    return',
+        '  end',
+        '  local units = bm:alliances():item(a):armies():item(b):units()',
+        '  for c = 1, units:count() do add(units:item(c), a) end',
+        'end',
         'local function scan()',
-        '  found = {}',
-        '  local seen, count = {}, 0',
-        '  local alliances = bm:alliances()',
-        '  for a = 1, alliances:count() do',
-        '    local armies = alliances:item(a):armies()',
-        '    for b = 1, armies:count() do',
-        '      local units = armies:item(b):units()',
-        '      for c = 1, units:count() do',
-        '        local u = units:item(c)',
-        '        local k = call(u, "type") or "?"',
-        '        count = count + 1',
-        '        if count <= 40 then seen[#seen + 1] = k end',
-        '        if KEYS[k] then found[#found + 1] = {unit = u, key = k, side = a} end',
-        '      end',
+        '  found, seen, count = {}, {}, 0',
+        '  for a = 1, bm:num_alliances() do',
+        '    for b = 1, bm:num_armies_in_alliance(a) do',
+        '      try("units of army " .. a .. "." .. b, army_units, a, b)',
         '    end',
         '  end',
-        '  return seen, count',
         'end',
         'local function where(u)',
         '  local p = call(u, "position")',
@@ -255,7 +338,7 @@ def battle_lua(run, mod, units):
         '  bm:camera():move_to(v(x + 18, y + 14, z - 18), v(x, y + 1, z), 1, false, 0)',
         'end',
         'local function deployment()',
-        '  local seen, count = scan()',
+        '  try("scan", scan)',
         '  if #found == 0 then',
         '    line("units_missing", "none of this mod\'s units is in the battle; " .. count .. " units: " .. table.concat(seen, " "))',
         '    return',
@@ -267,7 +350,8 @@ def battle_lua(run, mod, units):
         '  report("alive")',
         'end',
         'local function started()',
-        '  line("battle_started", "t=" .. secs())',
+        '  pcall(function() t0 = os.time() end)',
+        '  line("battle_started", "t=0")',
         '  if #found == 0 then try("scan", scan) end',
         '  try("timer", function() bm:repeat_callback(function() try("alive", alive) end, ' + str(ALIVE_EVERY_MS) + ', "unit_editor_test_alive") end)',
         'end',
@@ -290,10 +374,116 @@ def battle_lua(run, mod, units):
     ]) + '\n'
 
 
-def helper_files(run, mod, units):
-    return {BATTLE_SCRIPT: battle_lua(run, mod, units).encode('utf-8'),
-            FRONTEND_SCRIPT: frontend_lua(run, mod).encode('utf-8'),
-            LOG_SWITCH: b''}
+# ---------------------------------------------------------------- the helper's own test battle
+# From CA's battle benchmark (script/benchmarks/battle_benchmark/battle_benchmark.xml, the user's game, round 10): its
+# map, catchment, weather, camera and two generals with their factions, and the places of its front lines. CA's benchmark
+# mixes units of many factions in each army, so the user's unit can stand in the first army whatever its faction.
+BENCH = {
+    'map': '\\terrain\\battles\\phar_mou_16x16_01\\', 'catchment': 'catchment_05', 'tile_map_position': ('0.515625', '0.5625'),
+    'campaign': 'phar_main', 'tile_upgrades': ('faction:emp', 'quest_battle_default', 'settlement_towers_default',
+                                               'attacker_direction_north', 'attacker_direction_north'),
+    'environment': 'Weather\\Battle\\prosperity\\phar_prosperity_day_01.environment',
+    'camera_start': ('71.75', '167.67', '188.87'), 'camera_target': ('165.71', '121.87', '229.42'),
+    'sides': (
+        {'faction': 'phar_main_tausret', 'general': 'phar_main_bodyguard_egy_taus_khopesh_light_average',
+         'general_at': (173.71, 218.00, 1.74), 'line': [(165.65, 171.68), (161.98, 150.59), (158.42, 130.11), (154.86, 109.64)],
+         'step': (-3.6, -20.5), 'facing': 1.74},
+        {'faction': 'phar_main_amenmesse', 'general': 'phar_main_bodyguard_egy_amen_spear_medium_large',
+         'general_at': (391.13, 62.87, 4.53), 'line': [(400.13, -56.56), (400.37, -38.34), (400.60, -20.12), (400.81, -3.82)],
+         'step': (0.2, 18.0), 'facing': 4.73}),
+    'scale': 0.75,          # CA's benchmark sets each unit to 3/4 of main_units.num_men (120 -> 90, 90 -> 68, 24 -> 18)
+    'general_men': 68,
+}
+
+
+def _xa(v):
+    return str(v).replace('&', '&amp;').replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def _places(side, n):
+    out = list(side['line'][:n])
+    x, y = side['line'][-1]
+    while len(out) < n:
+        x, y = x + side['step'][0], y + side['step'][1]
+        out.append((x, y))
+    return out
+
+
+def _unit_xml(key, men, x, y, facing, script_name):
+    width = max(8.0, men * 0.28)
+    return [f'\t\t\t<unit num_soldiers="{int(men)}" script_name="{_xa(script_name)}">',
+            f'\t\t\t\t<unit_type type="{_xa(key)}"/>',
+            f'\t\t\t\t<position x="{x:.2f}" y="{y:.2f}"/>',
+            f'\t\t\t\t<orientation radians="{facing:.2f}"/>',
+            f'\t\t\t\t<width metres="{width:.2f}"/>',
+            '\t\t\t\t<unit_capabilities>',
+            '\t\t\t\t\t<firing_drill>fire_volley</firing_drill>',
+            '\t\t\t\t\t<special_ability>phar_main_stance_default</special_ability>',
+            '\t\t\t\t</unit_capabilities>',
+            '\t\t\t\t<unit_experience level="0"/>',
+            '\t\t\t</unit>']
+
+
+def battle_xml(units):
+    """The helper's test battle in CA's battle XML: your units (up to MAX_TEST_UNITS) with CA's Tausret general against
+    the units they were copied from (a changed game unit: itself) with CA's Amenmesse general, on CA's benchmark map."""
+    units = list(units)[:MAX_TEST_UNITS]
+    b = BENCH
+    lines = ['<?xml version="1.0"?>', '<!-- unit_editor_test: written by the phar_scan unit editor (test helper, code by a '
+             'separate AI, builder "testbattle"); map, weather, camera and generals from CA\'s battle benchmark -->', '<battle>']
+    for i, side in enumerate(b['sides']):
+        lines += [f'\t<alliance id="{i}">', '\t\t<army>', f'\t\t\t<faction>{_xa(side["faction"])}</faction>',
+                  '\t\t\t<deployment_area>', '\t\t\t\t<centre x="0.00" y="0.00"/>', '\t\t\t\t<width metres="2047.88"/>',
+                  '\t\t\t\t<height metres="2047.88"/>', '\t\t\t\t<orientation radians="0.00"/>', '\t\t\t</deployment_area>',
+                  '\t\t\t<camera_start_position x="{}" y="{}" z="{}"/>'.format(*b['camera_start']),
+                  '\t\t\t<camera_target_position x="{}" y="{}" z="{}"/>'.format(*b['camera_target']),
+                  '\t\t\t<campaign_ai_battle_hints aggression="0.50"/>', '\t\t\t<assault_equipment></assault_equipment>']
+        gx, gy, gf = side['general_at']
+        lines += _unit_xml(side['general'], b['general_men'], gx, gy, gf, f'unit_editor_test_general_{i}')
+        for j, (u, (x, y)) in enumerate(zip(units, _places(side, len(units)))):
+            key = u['key'] if i == 0 else u.get('opponent') or u['key']
+            men = (u.get('men') if i == 0 else u.get('opponent_men') or u.get('men')) or 90
+            lines += _unit_xml(key, max(1, round(men * b['scale'])), x, y, side['facing'],
+                               f'unit_editor_test_{"yours" if i == 0 else "opponent"}_{j + 1}')
+        lines += ['\t\t</army>', '\t\t<victory_condition>', '\t\t\t<kill_or_rout_enemy></kill_or_rout_enemy>',
+                  '\t\t</victory_condition>', '\t\t<starting_tickets>0</starting_tickets>', '\t\t<rout_position x="0.00" y="0.00"/>',
+                  '\t</alliance>']
+    lines += ['\t<battle_description>',
+              f'\t\t<battle_script prepare_for_fade_in="false">{_xa(TEST_BATTLE_LUA.replace("/", chr(92)))}</battle_script>',
+              '\t\t<time_of_day>day</time_of_day>', '\t\t<season>Spring</season>', '\t\t<weather_type>dry</weather_type>',
+              '\t\t<type>land_normal</type>', '\t\t<duration>3600.00</duration>',
+              '\t\t<timeout_winning_alliance_index>1</timeout_winning_alliance_index>', '\t</battle_description>',
+              '\t<weather>', '\t\t<prevailing_wind x="1.00" y="0.00"/>', f'\t\t<environment_key>{_xa(b["environment"])}</environment_key>',
+              '\t</weather>', '\t<battle_map_definition>', f'\t\t<name>{_xa(b["map"])}</name>',
+              f'\t\t<catchment_area>{_xa(b["catchment"])}</catchment_area>',
+              '\t\t<tile_map_position x="{}" y="{}"/>'.format(*b['tile_map_position']), f'\t\t<campaign>{_xa(b["campaign"])}</campaign>']
+    lines += [f'\t\t<tile_upgrade>{_xa(t)}</tile_upgrade>' for t in b['tile_upgrades']]
+    lines += ['\t</battle_map_definition>', '\t<constructed_buildings></constructed_buildings>', '</battle>']
+    return '\n'.join(lines) + '\n'
+
+
+def test_battle_lua(run, mod):
+    """The test battle's own script, as CA's battle scripts start (default_battle/battle_start.lua, qa_test): load the
+    libraries (which also loads the battle mods, so the helper above runs) and make the battle manager. Nothing else:
+    the armies fight under the game's own control."""
+    return '\n'.join([
+        f'-- unit_editor_test (test battle script): written by the phar_scan unit editor for a test run of mod "{mod}"',
+        '-- (code by a separate AI, builder "testbattle"). Starts like CA\'s own battle scripts; the battle helper in',
+        '-- script/battle/mod/ does the rest.',
+        'load_script_libraries();',
+        'bm = battle_manager:new(empire_battle:new());',
+        f'bm:out("unit_editor_test: test battle of run {run} for mod {mod}");',
+    ]) + '\n'
+
+
+def helper_files(run, mod, units, auto_battle=False):
+    files = {BATTLE_SCRIPT: battle_lua(run, mod, units).encode('utf-8'),
+             FRONTEND_SCRIPT: frontend_lua(run, mod, auto_battle and bool(units)).encode('utf-8'),
+             LOG_SWITCH: b''}
+    if auto_battle and units:
+        files[TEST_BATTLE_XML] = battle_xml(units).encode('utf-8')
+        files[TEST_BATTLE_LUA] = test_battle_lua(run, mod).encode('utf-8')
+    return files
 
 
 # ---------------------------------------------------------------- a test run: start, watch, report, tidy up
@@ -343,9 +533,10 @@ class Runs:
     def watching(self):
         return self.thread is not None and self.thread.is_alive()
 
-    def start(self, mod, units, pack_files, launcher_mods=False, start_game=True, watch=True):
+    def start(self, mod, units, pack_files, launcher_mods=False, start_game=True, watch=True, auto_battle=True):
         """Write the helper pack and our start file, start the game (unless start_game is False: the page then shows
-        the command line), and watch for it to close. Returns the status."""
+        the command line), and watch for it to close. auto_battle: the main-menu helper starts the helper's own test
+        battle (your units against the units they were copied from). Returns the status."""
         with self.lock:
             if self.watching():
                 return dict(self.status(), problem='A test run is still going: close the game first, or click Read the game\'s logs.')
@@ -367,14 +558,15 @@ class Runs:
                     os.remove(log)
                 except OSError:
                     pass
-            self.write_pack(helper, HELPER, helper_files(run, mod, units))
+            auto_battle = bool(auto_battle and units)
+            self.write_pack(helper, HELPER, helper_files(run, mod, units, auto_battle))
             with open(start, 'w', encoding='utf-8', newline='\r\n') as fh:
                 fh.write(start_file_text(mod, extra))
             exe = game_exe(self.game)
             self.state = {'run': run, 'mod': mod, 'units': units, 'pack_files': list(pack_files or []),
                           'since': self.clock() - 5, 'helper': helper, 'helper_sha1': _digest(helper),
                           'start_file': start, 'start_sha1': _digest(start), 'command': command_line(self.game, exe),
-                          'steps': in_game_steps(units), 'notes': notes, 'status': 'ready', 'seen_running': False,
+                          'steps': in_game_steps(units, auto_battle), 'auto_battle': auto_battle, 'notes': notes, 'status': 'ready', 'seen_running': False,
                           'report': None}
             if start_game:
                 try:
@@ -454,5 +646,5 @@ class Runs:
 
     def status(self):
         st = self.state or {}
-        keep = ('run', 'mod', 'status', 'steps', 'notes', 'command', 'report', 'tidied', 'seen_running')
+        keep = ('run', 'mod', 'status', 'steps', 'notes', 'command', 'report', 'tidied', 'seen_running', 'auto_battle')
         return {k: st.get(k) for k in keep if k in st}
