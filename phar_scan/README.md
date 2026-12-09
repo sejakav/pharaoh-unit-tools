@@ -263,6 +263,15 @@ them names the first step that needs you. Click a step to jump to its section, w
 control. The states come from the unit, what its art and clips folders hold, and the last check of the mod
 (`unit_steps.py`, `POST /api/unit/steps`); nothing is changed by looking. `py test_steps.py` tests it without the game.
 
+## Unit editor: faction colours (added by a separate AI, builder "factioncolours", round 10)
+
+unit_colours.py. A new unit's parts take each faction's colours where the Blender add-on's masks say (its texture
+sets' `_mask.dds` go into each material's `t_colour_mask_map`, as before). New: a copied unit keeps the copied unit's
+own special colours (its `unit_variants_colours` rows are copied for the new unit's renamed variant; nothing when CA
+has none); the build notes say which masks carry faction colour, or that none does (every faction's unit would look
+the same), and flag a mask over 60% of a part (CA's armour: 1-17%); opening the editor saves `out/faction_colours.json`
+(each faction's army colours from `faction_uniform_colours`) for the add-on's preview. Test: test_factioncolours.py.
+
 ## Known limits
 
 Direct references only (variant to model chain not followed yet). Art files live in game packs, not the
