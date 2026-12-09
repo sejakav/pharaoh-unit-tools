@@ -7,10 +7,19 @@ extracted) is used to show the mask reaching t_colour_mask_map.
 
     py test_factioncolours.py
 Prints PASS / FAIL lines and exits with 1 on a FAIL.
+
+With TW_CA_REAL3 (or TW_STATS_DB) set to a folder of files extracted from the game (db/<table>_tables/<file>, and
+variantmeshes/... models with materials and masks; the coordinator's /home/claude/ca_real3), the real files are
+checked too (added 9 Dec): every material with a mask points t_colour_mask_map at it; the masks use red and green
+only, one per pixel; CA's diffuse under them is grey at the brightness the add-on aims for; unit_variants_colours
+rows name unit_variants records and are copied for real chariot units; the add-on's colour sets are the game's
+faction_uniform_colours. Skipped without the folder.
 """
+import glob
 import importlib.util
 import json
 import os
+import pickle
 import sys
 import tempfile
 import types
@@ -101,7 +110,7 @@ def main():
           and got[0]['unit_variant'] == NEW and got[0]['primary_colour_r'] == 200 and got[0]['key'] not in (7, 8)
           and got[0]['faction'] == 'phar_main_ramesses', str(got))
     check('own colours: CA\'s rows unchanged, a note says so', g.t['unit_variants_colours'][0]['unit_variant'] == SRC
-          and any('own colours kept' in x for x in log.get('notes', [])), str(log))
+          and any('special colours kept' in x for x in log.get('notes', [])), str(log))
     rows2, log2 = new_rows(), {}
     n2 = ucol.copy_variant_colours(G(colours=False), SRC, NEW, rows2, log2)
     check('own colours: nothing added when CA has no special colours', n2 == 0 and 'unit_variants_colours' not in rows2
@@ -188,8 +197,137 @@ def main():
         check('CA\'s masks: one channel per pixel, alpha unused, under 30% marked', ok, '; '.join(lines))
     else:
         print(f'[INFO] no CA masks under {CA_PARTS} (set TW_CA_PARTS): not decoded')
+    real_files(fc)
     print(f"{sum(RESULTS)}/{len(RESULTS)} passed")
     return 0 if all(RESULTS) else 1
+
+
+REAL = os.environ.get('TW_CA_REAL3') or os.environ.get('TW_STATS_DB') or ''
+SCHEMA = os.environ.get('TW_SCHEMA') or next((p for p in (os.path.join(HERE, 'schema_ph_dyn.ron'),
+    '/mnt/user-data/uploads/Total War PHARAOH DYNASTIES/phar_scan/schema_ph_dyn.ron') if os.path.isfile(p)), '')
+
+
+class LooseFiles:
+    """packindex.GameFiles-like over a folder of extracted files (db/<table>_tables/<file>)."""
+
+    def __init__(self, root):
+        self.root, self.where = root, {}
+        for dp, _d, names in os.walk(os.path.join(root, 'db')):
+            for n in names:
+                rel = os.path.relpath(os.path.join(dp, n), root).replace('\\', '/').lower()
+                self.where[rel] = ('loose', (rel, 0, False, 0))
+
+    def read(self, path):
+        return open(os.path.join(self.root, path), 'rb').read()
+
+    def exists(self, path):
+        return True
+
+
+def _defs():
+    import ron
+    cache = os.path.join(tempfile.gettempdir(), 'test_factioncolours_schema.pkl')
+    if os.path.exists(cache) and os.path.getmtime(cache) > os.path.getmtime(SCHEMA):
+        return pickle.load(open(cache, 'rb'))['definitions']
+    s = ron.load(SCHEMA)
+    pickle.dump(s, open(cache, 'wb'))
+    return s['definitions']
+
+
+def _resize_to(img, shape):
+    ys = (np.arange(shape[0]) * img.shape[0]) // shape[0]
+    xs = (np.arange(shape[1]) * img.shape[1]) // shape[1]
+    return img[ys][:, xs]
+
+
+def real_files(fc):
+    if not REAL or not os.path.isdir(REAL):
+        print('[INFO] TW_CA_REAL3 / TW_STATS_DB not set: the game\'s own tables and masks not checked')
+        return
+    # the masks, their materials and the grey under them
+    mats = glob.glob(os.path.join(REAL, 'variantmeshes', '**', '*.xml.material'), recursive=True)
+    masked, lines, lums, ok = 0, [], [], True
+    for m in sorted(mats):
+        text = open(m, encoding='utf-8', errors='replace').read()
+        src = text.split('<slot>t_colour_mask_map</slot>')[1].split('</source>')[0].split('<source>')[-1] \
+            if '<slot>t_colour_mask_map</slot>' in text else ''
+        if not src or 'default_black' in src.lower():
+            continue
+        masked += 1
+        path = os.path.join(REAL, *src.replace('\\', '/').lower().split('/'))
+        if not os.path.isfile(path):
+            path = next((p for p in glob.glob(os.path.join(REAL, '**', os.path.basename(src)), recursive=True)), '')
+        ok &= bool(path)
+    for mpath in sorted(glob.glob(os.path.join(REAL, 'variantmeshes', '**', '*_mask.dds'), recursive=True)):
+        dpath = mpath[:-len('mask.dds')] + 'diffuse.dds'
+        if not os.path.isfile(dpath):
+            continue
+        mk = ucol.decode_dds(open(mpath, 'rb').read())
+        df = _resize_to(ucol.decode_dds(open(dpath, 'rb').read()), mk.shape[:2])
+        on = mk[..., :3] > 0.5
+        sel = mk[..., :3].max(-1) > 0.75
+        if not sel.any():           # CA ships some all-black masks (a horse's): no faction colour there
+            ok &= float(mk[..., 3].mean()) < 0.05
+            lines.append(f"{os.path.basename(mpath)}: all black")
+            continue
+        rgb = df[..., :3][sel]
+        sat = (rgb.max(-1) - rgb.min(-1)) / np.maximum(rgb.max(-1), 1e-4)
+        lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+        lum = float(np.median(lin @ np.array([0.2126, 0.7152, 0.0722])))
+        lums.append(lum)
+        ok &= not (on.sum(-1) > 1).any() and not on[..., 2].any() and float(mk[..., 3].mean()) < 0.05 \
+            and float(np.median(sat)) < 0.05
+        lines.append(f"{os.path.basename(mpath)}: R {on[..., 0].mean():.1%} G {on[..., 1].mean():.1%} "
+                     f"B {on[..., 2].mean():.1%}, under it saturation {np.median(sat):.3f}, {lum:.3f} linear")
+    check(f'real masks: {masked} material(s) point t_colour_mask_map at their mask; red and green only, one per pixel; '
+          f'grey under them', masked and lums and ok, '; '.join(lines))
+    if lums:
+        check('real masks: the add-on\'s grey target lies within CA\'s brightness under the mask',
+              min(lums) - 0.01 <= fc.CA_GREY_LINEAR <= max(lums) + 0.01, f'{fc.CA_GREY_LINEAR} in {min(lums):.3f}-{max(lums):.3f}')
+    # the tables
+    if not SCHEMA or not os.path.isdir(os.path.join(REAL, 'db')):
+        print('[INFO] no schema or no db folder: the game\'s tables not checked')
+        return
+    import unit_creator as uc
+    defs = _defs()
+    g = uc.GameDB(LooseFiles(REAL), defs)
+    uv, uvc = g.table('unit_variants')['rows'], g.table('unit_variants_colours')['rows']
+    names = {r['name'] for r in uv}
+    check('real tables: every unit_variants_colours row names a unit_variants record (by name)',
+          uvc and all(r['unit_variant'] in names for r in uvc),
+          f"{len(uvc)} rows, {len({r['unit_variant'] for r in uvc})} unit variants, soldier types "
+          f"{sorted({r['soldier_type'] for r in uvc})}")
+    prof = {'unit': {'groups': {k: {'tables': [{'table': 'unit_variants', 'field': 'unit', 'class': 'always'}]}
+                                for k in ('regular_units', 'lord_units', 'hero_units')}}}
+    counts = {}
+    for r in uvc:
+        counts[r['unit_variant']] = counts.get(r['unit_variant'], 0) + 1
+    mu = {r['unit'] for r in g.table('main_units')['rows']}
+    picks = [u for u in sorted(counts, key=lambda u: -counts[u]) if u in mu][:2]
+    plain = next((r['unit'] for r in g.table('main_units')['rows'] if r['unit'] not in counts
+                  and r['unit'].startswith('phar_main_nat_')), None)
+    for src in picks + ([plain] if plain else []):
+        key = 'my_mod_fc_' + src[-20:]
+        log = {}
+        rows, _loc = uc.clone_unit(g, defs, prof, {'clone_from': src, 'key': key, 'name': 'Test'}, log)
+        n = ucol.copy_variant_colours(g, src, key, rows, log)
+        got = rows.get('unit_variants_colours', [])
+        want = counts.get(src, 0)
+        keys = {r['key'] for r in got}
+        probs = uc.check(g, defs, {k: rows[k] for k in ('unit_variants', 'unit_variants_colours', 'land_units',
+                                                        'main_units') if k in rows}, LooseFiles(REAL), prof, [])
+        bad = [p for p in probs if 'unit_variants_colours' in p]
+        check(f'real copy: {src} ({want} colour rows in the game)', n == want and len(keys) == len(got)
+              and not keys & g.keys_of('unit_variants_colours', 'key') and all(r['unit_variant'] == key for r in got)
+              and not bad, f'{n} copied, problems {bad[:2]}; ' + '; '.join(log.get('notes', [])))
+    # the add-on's colour sets are the game's
+    fu = {r['faction_name']: r for r in g.table('faction_uniform_colours')['rows']}
+    diff = [k for k, (_n, cols) in fc.PRESETS.items() if k not in fu or [list(c) for c in cols] != [
+        [fu[k][f'{p}_colour_{c}'] for c in 'rgb'] for p in ('primary', 'secondary', 'tertiary')]]
+    check('real tables: the add-on\'s faction colour sets are the game\'s faction_uniform_colours', not diff, str(diff))
+    fl = ucol.faction_list(g)
+    check('real tables: the faction list for Blender', len(fl) > 200 and any(f['key'] == 'phar_main_ramesses' for f in fl),
+          f'{len(fl)} factions')
 
 
 if __name__ == '__main__':

@@ -95,3 +95,21 @@ the grey hook), __init__.py (import, one draw line, CLASSES line, one line in Fa
 Editor: unit_colours.py; editor.py (import, one line in init, one line in the build loop). Real check: CA's Sherden
 leather armour imported as reference and again as "your" part without its mask: Auto gave back CA's mask with
 IoU 0.98 (red) and 0.996 (green) in 1.9 s.
+
+## Addendum, 9 Dec 2026: checked on the game's own files (the coordinator's extract, ca_real3)
+- **Masks.** Three more of CA's masks with their materials: Sea Peoples' bronze armour (red 7.9%, green 5.5%), the
+  Sherden leather armour (red 13.4%, green 1.5%) and the maryannu-of-the-king shield (red 3.2%, shader
+  rigid_standard_alpha_test). Each material's `t_colour_mask_map` names its mask. Blue is used in none of the six
+  masks seen (nor alpha); one pixel never has two colours. One horse coat's mask is all black.
+- **Grey under the mask** confirmed: saturation median 0.012-0.016 at 0.19-0.29 linear. Over the five masks with
+  colour the medians are 0.16-0.29 linear, middle 0.19: the add-on's target moved from 0.17 to 0.19.
+- **unit_variants_colours** (table version 2, no subculture column): 1,171 rows, all naming a `unit_variants.name`
+  (which is the unit's own key in 2,344 of 3,099 records), and **every one has soldier_type `mount`**: they give 84
+  chariot and cavalry units' mounts each faction's colours (e.g. 90 rows, 89 factions, for the Hittite royal
+  chariots), while the soldiers take `faction_uniform_colours`. clone_unit renames the copied unit's record
+  (name = unit key) to the new key, so before this round a copied chariot or horse unit lost its mount colours. The
+  copy needed no fix: run with clone_unit on two real chariot units it adds 90 rows each (fresh keys, no clash,
+  references resolve); a foot unit gets none. The build note now says it is the chariot's or horse's colours.
+- **Colour sets** are now the playable leaders' army colours from `faction_uniform_colours`: Ramesses, Seti,
+  Tausret, Hatti, Irsu, Bay, Peleset, Sherden (the magnifier still lists all 302 factions via the editor).
+- Tests: test_factioncolours.py checks all of this with TW_CA_REAL3 (or TW_STATS_DB) set, and skips it without.

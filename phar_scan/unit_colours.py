@@ -12,6 +12,12 @@ unit_variants.name) and the faction or subculture.
   - copy_variant_colours: clone_unit renames the copied unit's own unit_variants record (name = its land unit) to the
     new key; CA's unit_variants_colours rows for the old name are copied for the new one (fresh keys), so the new unit
     keeps the copied unit's special colours. Nothing happens when there are none.
+    Checked 9 Dec on the game's tables (the coordinator's extract): all 1,171 unit_variants_colours rows (table version
+    2: no subculture column) name a unit_variants.name, which is the unit's key in 2,344 of 3,099 records; every one has
+    soldier_type 'mount': they colour the chariot or horse of 84 mounted units per faction (e.g. 90 rows, 89 factions,
+    for the Hittite royal chariots), while the soldiers take faction_uniform_colours. A copied chariot or cavalry unit
+    lost its mount's colours before this; the copy (clone_unit + this) was run on two real chariot units: 90 rows
+    each, fresh keys, no clash, references resolve.
   - mask_notes: the masks going into the pack, decoded: all black = "no faction colours"; one set over 60% marked =
     far more than CA's armour (1-17%).
   - save_for_blender: out/faction_colours.json, every faction's name and army colours, for the add-on's preview.
@@ -55,9 +61,11 @@ def copy_variant_colours(gdb, src_unit, new_key, rows, log):
         y['key'] = uc.fresh_int(f'unit_variants_colours:{new_key}:{i}', used)
         used.add(y['key'])
         out.append(y)
+    kinds = sorted({r.get('soldier_type') or 'all' for r in src_rows})
+    what = "its chariot's or horse's colours" if kinds == ['mount'] else f"its own colours ({', '.join(kinds)})"
     log.setdefault('notes', []).append(
-        f"faction colours: the copied unit's own colours kept ({len(src_rows)} unit_variants_colours row(s), for "
-        f"{len({r.get('faction') or r.get('subculture') for r in src_rows})} faction(s) or culture(s))")
+        f"faction colours: the copied unit's special colours kept, {what} per faction ({len(src_rows)} "
+        f"unit_variants_colours row(s), {len({r.get('faction') or r.get('subculture') for r in src_rows})} faction(s))")
     return len(src_rows)
 
 

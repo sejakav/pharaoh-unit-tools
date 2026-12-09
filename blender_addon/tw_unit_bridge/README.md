@@ -689,7 +689,7 @@ Checked by check 14 of the check script.
 
 CA's soldiers wear each faction's colours on their bands, plumes and cloth: the game multiplies a part's colour by the
 faction's first, second or third colour where the part's mask texture is red, green or blue (CA's masks: one colour
-per pixel, on 1-17% of an armour; the cloth under them is grey, about 0.45 sRGB). In the "Pharaoh look" box, under
+per pixel, red and green only, on 1-17% of an armour; the cloth under them is grey, 0.42-0.57 sRGB). In the "Pharaoh look" box, under
 the faction paint buttons:
 
 - **Auto Faction Colours** (select your meshes): where CA's parts are in the scene (Import CA Model of the unit you
@@ -703,7 +703,8 @@ the faction paint buttons:
 - **Grey Under Faction Colour** (on by default, in the redo panel): the marked material is exported with its colour
   made grey under the mask, at CA's brightness, so the faction colour comes out clean (a red cloth under a blue
   faction colour would be near black). Materials not marked by these buttons export as before.
-- **Red / Blue / Green / Purple** set the preview colours; the magnifier lists every game faction's own colours once
+- **Ramesses, Seti, Tausret, Hatti, Irsu, Bay, Peleset, Sherden** set the preview to that faction's army colours
+  (from the game's faction_uniform_colours); the magnifier lists every game faction's own colours once
   the unit editor has been opened (it saves out/faction_colours.json; set the Unit Editor Folder in the preferences).
 
 Masks are kept in the .blend. The unit editor puts each texture set's mask into the part's material

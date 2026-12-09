@@ -5356,7 +5356,7 @@ def c_faction_colours(name):
                     for r_ in res2 for p in r_.files)
     if not same_prev or "Grey" not in node.inputs or node.inputs["Grey"].default_value != 1.0 or grp is None:
         problems.append(f"preview: export changed {not same_prev}, grey input {('Grey' in node.inputs)}")
-    notes.append(f"export: grey under the mask (saturation {np.median(sat):.3f}, {lum:.3f} linear; CA's 0.02, "
+    notes.append(f"export: grey under the mask (saturation {np.median(sat):.3f}, {lum:.3f} linear; CA's 0.01-0.03, "
                  f"{fc.CA_GREY_LINEAR}), bronze mask second colour {g_share:.1%}, unmarked material same bytes "
                  f"{same}, preview leaves the export unchanged {same_prev}")
 
@@ -5369,7 +5369,7 @@ def c_faction_colours(name):
         (ed / "out" / "faction_colours.json").write_text(json.dumps({"factions": [
             {"key": "phar_main_seti", "name": "Seti", "army": [[30, 60, 140], [230, 220, 200], [200, 150, 40]]}]}))
         pr.phar_scan_folder = str(ed)
-        r1 = bpy.ops.tw_bridge.faction_preset(preset="BLUE")
+        r1 = bpy.ops.tw_bridge.faction_preset(preset="phar_main_ramesses")
         p_ = bpy.context.scene.tw_bridge
         blue = tuple(round(x, 3) for x in p_.faction_primary)
         r2 = bpy.ops.tw_bridge.faction_game(faction="phar_main_seti")

@@ -9,8 +9,10 @@ What CA's files say (measured 8-9 Dec 2026, see the design):
     green = secondary, blue = tertiary, c = lerp(c, c x colour, mask) in linear light; alpha is unused;
   - CA's masks use one channel per pixel (no overlap), soft edges; the khopesh guards' armour has red on 1.3%,
     the Sherden leather armour red on 13.5% and green on 1.5%;
-  - under the mask CA's diffuse is grey (saturation median 0.02) of middle brightness (0.42-0.48 sRGB, about 0.17
-    linear), so the faction colour is the cloth's colour. GREY: Export does the same to a marked material.
+  - under the mask CA's diffuse is grey (saturation median 0.01-0.03) of middle brightness (0.42-0.57 sRGB, 0.16-0.29
+    linear, middle of five masks 0.19), so the faction colour is the cloth's colour. GREY: Export does the same to a
+    marked material. 9 Dec, with the coordinator's extract (ca_real3): six masks (khopesh guards' and Sherden leather
+    armour, Sea Peoples' bronze armour, the maryannu shield, the Hittite chariot) use red and green, never blue.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ import numpy as np
 
 from . import dds_bc3 as dds
 
-CA_GREY_LINEAR = 0.17          # CA's diffuse under the mask, middle (see the docstring)
+CA_GREY_LINEAR = 0.19          # CA's diffuse under the mask, middle of five masks' medians (see the docstring)
 LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 GREY = "tw_faction_grey"       # material flag: Export makes the diffuse grey under the mask
 LIFT = "tw_faction_lift"       # material: the brightness factor Export will use (for the preview)
@@ -34,13 +36,18 @@ TRIM = ("trim", "stripe", "border", "band", "plume", "feather", "crest", "tassel
 REACH = 0.04                   # metres: how far CA's part may be from yours for its mask to count
 WORK = 512                     # the CA transfer is worked out at most this size, then scaled up
 BLEED = 2                      # pixels of bleed into empty texture around marked faces (no seams in the mip maps)
-# Preview presets (sRGB 0-255), named by colour: CA's own faction colours come from the unit editor's
-# faction_colours.json (every faction's faction_uniform_colours row), when it has written one.
+# Preview colour sets: the playable leaders' army colours, faction_uniform_colours (primary, secondary, tertiary,
+# sRGB 0-255) as read from the game's data_db.pack on 9 Dec 2026. Every faction's own colours come from the unit
+# editor's faction_colours.json, when it has written one.
 PRESETS = {
-    "RED": ("Red, cream, blue", ((170, 44, 39), (219, 204, 161), (29, 60, 124))),   # the card renderer's
-    "BLUE": ("Blue, white, gold", ((38, 74, 150), (232, 226, 210), (198, 154, 52))),
-    "GREEN": ("Green, gold, black", ((48, 112, 62), (204, 172, 82), (32, 32, 32))),
-    "PURPLE": ("Purple, white, red", ((102, 42, 122), (226, 220, 206), (162, 32, 32))),
+    "phar_main_ramesses": ("Ramesses", ((100, 90, 170), (155, 44, 44), (128, 128, 128))),
+    "phar_main_seti": ("Seti", ((130, 95, 150), (184, 122, 12), (148, 47, 22))),
+    "phar_main_tausret": ("Tausret", ((80, 165, 118), (104, 39, 137), (201, 92, 92))),
+    "phar_main_suppiluliuma": ("Hatti", ((26, 99, 147), (105, 176, 236), (101, 56, 117))),
+    "phar_main_irsu": ("Irsu", ((98, 36, 2), (202, 139, 26), (128, 128, 128))),
+    "phar_main_bay": ("Bay", ((88, 97, 11), (184, 122, 12), (159, 186, 95))),
+    "phar_sea_peleset": ("Peleset", ((200, 130, 55), (96, 52, 17), (193, 109, 37))),
+    "phar_sea_sherden": ("Sherden", ((2, 34, 47), (167, 87, 45), (193, 109, 37))),
 }
 EDITOR_FILE = "faction_colours.json"
 
