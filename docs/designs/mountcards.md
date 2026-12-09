@@ -154,3 +154,25 @@ side by side with ours (sheet in the report). What CA does, and what changed her
   stay as they were (they may now look brighter than the cards; no CA portrait was here to measure). Clip previews
   are grey Workbench renders with their own studio light: unchanged. Both are cached by the script's bytes, so they
   render once more, looking the same.
+
+## 10. General portraits checked against CA's (9 Dec 2026; six generic generals' portraits in ca_real3)
+- **CA's framing** (measured on all six): `portholes` 675x1016 and `portholes/large` 1350x2032 (the same picture at
+  twice the size) show the **whole general standing**, from just above the ankles to a little over the head (the
+  skull's top about 17-19% down, plumes and crowns above it), near-frontal and centred, **empty-handed** (no weapon or
+  shield, though the looks have them); `minspec_portholes` 568x600 shows him **from the waist up** (skull top about
+  25% down). Our renderer 1 drew the head and shoulders for all three (and squeezed it into minspec's shape).
+- **Now** (`main_portrait`, `PORTRAIT_RENDERER` 2, so existing portraits render once more): two framings
+  (`PORTRAIT_FRAMES`: full = bottom 7% of the figure's height, skull top 18% down; bust = bottom 47%, skull top 25%
+  down), each rendered at its own largest size; models at attach points left out (a note says which); the upper body
+  not turned (portrait_twist 0), azimuth -8, 2 degrees above; centred between hips and head; the card's shared lights
+  (`card_lights`, dimmed in section 9) instead of the portrait's own copy of the old ones.
+- **Brightness** (mean luminance of opaque pixels; ours with the Royal Khopesh Guards' bare body standing in):
+  portholes ours 0.302 vs CA's mean 0.309 (0.257-0.400 over the six); minspec 0.338 vs 0.326. Before: the portrait
+  used the old card lights, about twice as bright (as the cards were).
+- **Masks** (`<card>_mask1.png`, `_mask2.png` beside a portrait, each the size of its picture): as on cards, white
+  pictures whose alpha (soft-edged) marks where the UI tints the portrait in the faction's first and second colour
+  (headbands, sashes, plumes). Optional: 2 of the 6 (can_bay, seti) have none, and portholes/large of the egy/hitt
+  generals none either. "Copy" (unit_portrait) copies CA's masks under the unit's card name; "Render" writes none
+  (as for cards). A later step could render them from the models' colour masks.
+- Checked by `test_portrait.py --render` (framings, nothing held, brightness within 15% of CA's mean when
+  `TW_CA_REAL3` has CA's portraits).

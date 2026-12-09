@@ -11,7 +11,7 @@ unit's own (rendered, or the user's picture: unit_card.py) has none, so the gene
 Spec field on a copied general unit:
   "portrait": {"mode": "copy" | "render"}      none: "copy"
 "copy":   CA's portrait files of the copied general's card go into the pack under the unit's card name.
-"render": Blender renders a head-and-shoulders picture of the unit (unit_card_render.render_portrait), at the pixel
+"render": Blender renders a picture of the unit (round 10, a separate AI "mountcards": framed as CA's, whole figure / waist up) (unit_card_render.render_portrait), at the pixel
           sizes of CA's portraits read from the PNG headers on the PC; if that fails, CA's is copied and a warning says why.
 A unit whose card already has a portrait (the copied card, or one picked from the game's general cards) needs neither.
 """

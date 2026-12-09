@@ -11,6 +11,7 @@ the Royal Khopesh Guards' models (phar_scan's "Extract unit art samples" puts th
 animations/skeletons/humanoid01s.anim. <blender.exe> may be a wrapper that runs Blender as a Python module.
 Prints PASS / FAIL lines and exits with 1 on a FAIL.
 """
+import glob
 import os
 import shutil
 import struct
@@ -228,6 +229,12 @@ def t_steps():
     check('steps: a picked game card says its own portrait is used if it has one', 'uses its own' in s['line'], s['line'])
 
 
+def png_lum(path):
+    """Mean luminance of the opaque pixels of an 8-bit RGBA PNG (test_mountcards' reader)."""
+    import test_mountcards
+    return test_mountcards.png_luminance(path)
+
+
 def t_render_job(blender, roots):
     """The real renderer: unit_card_render.render_portrait over CA's sample Royal Khopesh Guards."""
     import unit_card
@@ -261,7 +268,8 @@ def t_render_job(blender, roots):
     try:
         with open(os.path.join(tmp, 'blender_path.txt'), 'w') as fh:
             fh.write(blender)
-        sizes = {'portholes': (256, 256), 'portholes/large': (384, 384), 'minspec_portholes': (128, 128)}
+        # CA's shapes at half size (portholes 675x1016, portholes/large 1350x2032, minspec_portholes 568x600)
+        sizes = {'portholes': (338, 508), 'portholes/large': (675, 1016), 'minspec_portholes': (284, 300)}
         cards, jobs = os.path.join(tmp, 'cards'), os.path.join(tmp, 'jobs')
         os.makedirs(cards); os.makedirs(jobs)
         pid, notes = ucr.render_portrait(F(), g, u, r, {}, sizes, cards, jobs, tmp, do_render=False)
@@ -271,9 +279,29 @@ def t_render_job(blender, roots):
         check('render job: one PNG per portrait folder at the asked sizes', got == sizes, str(got))
         import json
         info = json.load(open(os.path.join(cards, pid, 'portrait.json')))
-        lo, hi = info['frame_m']
-        check('render job: framed head and shoulders (about 0.7 m from chest to above the head)',
-              0.5 < hi - lo < 0.9 and hi > 1.6, f'{lo} .. {hi} m, camera {info["camera_distance"]} m, {info["engine"]}')
+        full, bust = info['frames']['full'], info['frames']['bust']
+        lo, hi = full['frame_m']
+        check('render job (round 10, CA\'s framing): portholes show the whole general, ankles to above the head',
+              lo < 0.25 and hi > 1.8 and sorted(full['folders']) == ['portholes', 'portholes/large'],
+              f'{lo} .. {hi} m, camera {full["camera_distance"]} m, {info["engine"]}')
+        lo, hi = bust['frame_m']
+        check('render job: minspec_portholes show him from the waist up', 0.6 < lo < 1.2 and hi > 1.8, f'{lo} .. {hi} m')
+        check('render job: he holds nothing, as on CA\'s portraits', any('holds nothing' in n for n in info['notes']),
+              str(info['notes']))
+        ca = os.environ.get('TW_CA_REAL3') or '/home/claude/ca_real3'
+        means = {}
+        for f in ('portholes', 'minspec_portholes'):
+            got = [png_lum(p) for p in sorted(glob.glob(os.path.join(ca, 'ui', 'units', f, '*.png'))) if 'mask' not in p]
+            got = [x for x in got if x is not None]
+            if got:
+                means[f] = sum(got) / len(got)
+        if means:
+            ours = {'portholes': full['luminance'], 'minspec_portholes': bust['luminance']}
+            check('render job: as bright as CA\'s portraits (mean of theirs, within 15%)',
+                  all(abs(ours[f] / means[f] - 1) <= 0.15 for f in means),
+                  ', '.join(f'{f}: ours {ours[f]:.3f} CA {means[f]:.3f}' for f in means))
+        else:
+            print('[SKIP] brightness against CA\'s portraits: none here (TW_CA_REAL3)')
         try:
             import numpy as np
             import bpy
